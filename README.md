@@ -25,11 +25,11 @@ Als **Startgröße für einen kleinen Pilotbetrieb** sind zusätzlich zum Betrie
 
 | Rolle | CPU | Freier Arbeitsspeicher | Freier Speicherplatz |
 | --- | --- | --- | --- |
-| Zentrale mit Beispielmodell | 1 vCPU | 512 MiB | 1 GiB für Programm, Zustand und erste Versandbelege |
+| Zentrale mit Beispielmodell | 1 vCPU | 512 MiB | 1 GiB für Programm und ersten Zustand, zusätzlich Platz für die Ereignishistorie |
 | Lokaler Sammler | 1 geteilter CPU-Kern | 128 MiB je laufender Quelle | 50 MiB für Programm, Zertifikate und Lesepositionen, zuzüglich Quellprotokolle |
 | Ziel mit Direktzugriff | Bereits vorhandener SSH-Dienst und Systemwerkzeuge | Kein zusätzlicher Monitor-Prozess auf dem Ziel | Platz für den öffentlichen Schlüssel und die Systemprotokolle |
 
-Auf einem Mac mit Apple M5 Pro lag die aktuelle macOS-Binärdatei bei rund 13 MiB und das [Beispielmodell](examples/transformer/model.json) bei rund 181 KiB. Die Konsolendemo und das Training mit 152 Sitzungen belegten im Einzeltest etwa 17 bis 18 MiB maximalen residenten Speicher (`/usr/bin/time -l`). Das ist ein Funktionstest mit synthetischen Daten. Für den Dauerbetrieb zusätzlich Platz für Logrotation, Sicherungen und Versandbelege einplanen. Die Zentrale hält die letzten 300 Meldungen im Webprotokoll und löscht Versandbelege nicht automatisch.
+Der macOS-Build für Apple Silicon belegt mit eingebettetem SQLite rund 19 MiB, das [Beispielmodell](examples/transformer/model.json) rund 181 KiB. Für den Dauerbetrieb zusätzlichen Platz für die Ereignisdatenbank, Logrotation, Sicherungen und Versandbelege einplanen. Den tatsächlichen Zuwachs im Pilotbetrieb messen und die [Aufbewahrungsfristen](#aufbewahrung-der-sicherheitsvorfälle) darauf abstimmen.
 
 ### Erforderliche Verbindungen
 
@@ -58,7 +58,7 @@ Für eine neue Installation auf jedem Rechner das passende Programm starten. Fü
 2. **Dienstkonto** und einen neuen Installationsordner wählen. Anschließend den ausgegebenen Startbefehl verwenden. Ohne Dienst im **neuen Ordner** `./monitor start` oder `.\monitor.exe start` ausführen. Die Konfiguration liegt neben dem installierten Programm in `installation.json`. Die Installation kontaktiert keine Clients und startet keine Überwachung.
 3. Am Server die [Webverwaltung](http://127.0.0.1:8787/) öffnen. Benutzername ist `admin`. Das zufällig erzeugte Passwort steht im Installationsordner unter `private/admin-password.txt`. Bei einem bereits belegten Port vor der Installation beispielsweise `monitor install -web 8789` aufrufen. Die Webverwaltung ist beim Assistenten nur lokal erreichbar.
 4. Unter **Server → Server hinzufügen** den Zielrechner mit passendem Betriebssystem anlegen. **Lokaler Sammler mit Zertifikat (Client)** wählen und die gewünschten Quellen markieren. Unter **Einrichten** die Serveradresse ablesen und **Zertifikat erstellen und herunterladen** wählen. Das ZIP enthält den privaten Schlüssel für genau diesen Rechner.
-5. [Alarmregeln](#alarmregeln) und [GroupAlarm](#groupalarm-einrichten) auf dem Server konfigurieren. Die beiden HTTPS-Trigger für Alarm und Messenger bleiben bei der Erstinstallation ausgeschaltet. Auf dem Server läuft die adaptive Analyse. Für ein zusätzliches geprüftes Modell vor dem Start eine für das Dienstkonto lesbare Datei `private/model.json` bereitstellen.
+5. [Alarmregeln](#alarmregeln) und [GroupAlarm](#groupalarm-einrichten) auf dem Server konfigurieren. Die beiden HTTPS-Trigger für Alarm und Messenger bleiben bei der Erstinstallation ausgeschaltet. Auf dem Server läuft die adaptive Analyse. Für den [Hybridbetrieb](#hybridbetrieb) vor dem Start die geprüften Dateien `private/model.json` und `private/training.txt` für das Dienstkonto lesbar bereitstellen. Jede Datei funktioniert auch einzeln.
 
 ### Dann die Clients verbinden
 
@@ -113,7 +113,7 @@ export MONITOR_ADMIN_PASSWORD
 ./bin/monitor serve -config "" -listen 10.40.0.10:9443 -web 8787
 ```
 
-Ein zufälliges Passwort mit mindestens 16 Zeichen eingeben. Als `admin` auf der [Serverseite](http://127.0.0.1:8787/#network) anmelden. Wer ausschließlich SSH-Ziele nutzt, kann `-listen` weglassen. Für die zusätzliche Modellbewertung beim Start `-model` mit einer geprüften Gewichtsdatei angeben. Der erste Start ist im Vorschaumodus.
+Ein zufälliges Passwort mit mindestens 16 Zeichen eingeben. Als `admin` auf der [Serverseite](http://127.0.0.1:8787/#network) anmelden. Wer ausschließlich SSH-Ziele nutzt, kann `-listen` weglassen. Für die zusätzliche Modellbewertung die [Startoptionen für den Hybridbetrieb](#hybridbetrieb) wählen. Der erste Start ist im Vorschaumodus.
 
 1. **Server → Server hinzufügen** öffnen. Alias und Betriebssystem wählen. Den Alias dauerhaft eindeutig halten, weil er auch zur Zuordnung von Ereignissen und Belegen dient.
 2. **Direktzugriff über SSH** oder **Lokaler Sammler mit Zertifikat** auswählen. Pro Alias ist eine Methode aktiv. Ein Wechsel erfolgt unter **Einrichten → Server bearbeiten**. Für Linux steht auch [Benutzername und Passwort](#linux-mit-benutzername-und-passwort) zur Wahl.
@@ -124,7 +124,7 @@ Die Webeinträge stehen in `state/settings.json`. Ein vorhandenes `policy.json` 
 
 ## Lokale Verhaltensanalyse
 
-**Im Normalfall genügen Server und Datenquellen.** Für SSH braucht die Zentrale ein Lesekonto, für einen Sammler ein Zertifikat. Die Beschäftigten der Feuerwehr müssen nicht einzeln erfasst werden. Unter [Lernen](http://127.0.0.1:8787/#learning) stehen der Fortschritt je Server, die geladenen Analysequellen und die lokalen Profile. Die Gründe für eine konkrete Bewertung stehen unter **Ereignisse**.
+**Im Normalfall genügen Server und Datenquellen.** Für SSH braucht die Zentrale ein Lesekonto, für einen Sammler ein Zertifikat. Die Beschäftigten der Feuerwehr müssen nicht einzeln erfasst werden. Unter [Lernen](http://127.0.0.1:8787/#learning) stehen der Fortschritt je Server, die geladenen Analysequellen und die lokalen Profile. Die Gründe für eine konkrete Bewertung stehen unter **Ereignisse** und im Verlauf unter **Sicherheitsvorfälle**.
 
 ### Was die Zentrale lernt
 
@@ -157,17 +157,106 @@ Die folgenden Beispiele gelten bei unveränderten Vorgaben.
 | Kritisch | Drei Fehlanmeldungen, erfolgreiche Anmeldung und anschließend eine privilegierte Aktion wie eine Rollenzuweisung | IT-Alarm |
 | Kritisch | Dieselbe verknüpfte Identität greift erfolgreich auf zwei weitere Server und anschließend auf Kubernetes-Secrets zu | IT-Alarm |
 
-Bei Fehlanmeldungen zählt die Zentrale getrennt nach Server, Dienst, Bereich, Konto, Quell-IP und gegebenenfalls Client-ID. Die Schwellen für den ersten Hinweis und den Brute-Force-Verdacht lassen sich ändern. Die erste muss unter der zweiten liegen. Für einen Brute-Force-Alarm müssen Konto und IP vorliegen. Jede Stufe wird pro Serie für zehn Minuten zusammengefasst. Ein Erfolg beendet die Serie. Die anschließende Erfolgsmeldung wird auch dann ausgelöst, wenn die ersten Fehlversuche gerade aus dem Zeitfenster gefallen sind. Beide Stufen laufen unabhängig von der allgemeinen Versandsperrzeit, auch in der Lernphase und bei manuellen Freigaben. Der Zähler umfasst bis zu 4.096 Ereignisse pro Server im Arbeitsspeicher. Ein Neustart setzt ihn zurück.
+Bei Fehlanmeldungen zählt die Zentrale getrennt nach Server, Dienst, Bereich, Konto, Quell-IP und gegebenenfalls Client-ID. Die Schwellen für den ersten Hinweis und den Brute-Force-Verdacht lassen sich ändern. Die erste muss unter der zweiten liegen. Für einen Brute-Force-Alarm müssen Konto und IP vorliegen. Jede Stufe wird pro Serie für zehn Minuten zusammengefasst. Ein Erfolg beendet die Serie. Die anschließende Erfolgsmeldung wird auch dann ausgelöst, wenn die ersten Fehlversuche gerade aus dem Zeitfenster gefallen sind. Beide Stufen laufen unabhängig von der allgemeinen Versandsperrzeit, auch in der Lernphase und bei manuellen Freigaben. Der Zähler umfasst bis zu 4.096 Ereignisse pro Server im Arbeitsspeicher. Nach einem Neustart stellt die Zentrale die jüngsten Versuche für weiterhin aktive Quellen desselben Servers wieder her.
 
-Für die Erkennung einer Rechteerweiterung nach einem Login und den Zugriff auf Kubernetes-Secrets gilt ein Zeitfenster von zehn Minuten. Die erste Folge verlangt dieselbe Identität und übereinstimmende Quelladresse, fehlende Adressen passen nur zu ebenfalls fehlenden. Für die zweite reichen gleiche Kontonamen oder eine gemeinsame IP nicht aus. Eine gemeinsame IP kann eine Messenger-Prüfung auslösen. Die Zentrale hält bis zu 8.192 Vorgänge für diese Korrelation im Arbeitsspeicher. Nach einem Neustart beginnt diese kurze Historie neu.
+Für die Erkennung einer Rechteerweiterung nach einem Login und den Zugriff auf Kubernetes-Secrets gilt ein Zeitfenster von zehn Minuten. Die erste Folge verlangt dieselbe Identität und übereinstimmende Quelladresse, fehlende Adressen passen nur zu ebenfalls fehlenden. Für die zweite reichen gleiche Kontonamen oder eine gemeinsame IP nicht aus. Eine gemeinsame IP kann eine Messenger-Prüfung auslösen. Die Zentrale hält bis zu 8.192 Vorgänge für diese Korrelation im Arbeitsspeicher. Beim Neustart rekonstruiert sie die letzten zehn Minuten aus dem Archiv. Geänderte Kontozuordnungen schließen die betroffenen alten Verknüpfungen von der weiteren Auswertung aus.
 
 Die **Empfindlichkeit** beeinflusst, welche Kombinationen ungewohnter Merkmale eine Warnung auslösen. Bei **Kritisches System** genügt eine geringere Abweichung. Weitere Auffälligkeiten werden auch bei bekannten Konten und bestätigten Profilen geprüft. Ein einzelner Modellwert löst keinen kritischen Alarm aus.
 
+### Ausfall und Rückkehr einer Quelle
+
+Unter **Alarmregeln → Selbstüberwachung** lassen sich „Überwachungsquelle ausgefallen“ und „Überwachungsquelle wieder erreichbar“ getrennt einstellen. Beide Regeln sind anfangs nur lokal aktiv. Für eine Benachrichtigung den gewünschten Meldeweg wählen und unter **GroupAlarm** den zugehörigen Versand einschalten.
+
+Die Zentrale prüft jede eingeschaltete Quelle einzeln. Meldet ein Sammler einen Lesefehler, erkennt die Zentrale den Ausfall beim Statuswechsel zu `error`. Nach 90 Sekunden ohne Kontakt gilt eine Quelle als `missing`, wenn sie seit der Aktivierung noch nie erreichbar war, sonst als `offline`. Der reguläre Prüftakt beträgt 15 Sekunden. Bei SSH zählt eine erfolgreiche Protokollabfrage als Kontakt.
+
+Je durchgehendem Ausfall entsteht eine Meldung. Wechselt der Status beispielsweise von `error` zu `offline`, bleibt es bei der ersten Meldung. Erst der nächste erfolgreiche Kontakt nach einem Ausfall löst die Rückkehrregel aus. Ausschalten und der erste reguläre Kontakt nach dem Einschalten bleiben ohne Benachrichtigung.
+
+Nach einem Neustart der Zentrale beginnt die Frist erneut. Bei einem andauernden Ausfall kann daher eine neue Meldung entstehen. Ein erfolgreicher Kontakt belegt die Erreichbarkeit des Lesers. Ob ein vorgeschalteter Export weiterhin alle Ereignisse liefert, muss der Betreiber gesondert prüfen. Den Ausfall der Zentrale selbst kann nur eine unabhängige Überwachung melden.
+
+### Sicherheitsvorfälle und Versandstatus
+
+**Ereignisse** zeigt die letzten 300 Protokollmeldungen. Unter **Sicherheitsvorfälle** findest du die gespeicherten Entscheidungen der Zentrale. Die erste Ansicht enthält Warnungen und kritische Vorfälle. Wähle **Alle Ereignisse** für einzelne Fehlversuche, normale Anmeldungen und die Rückkehr einer ausgefallenen Quelle. Server und Konto müssen genau zum gespeicherten Eintrag passen. Zeiten werden im Browser in Ortszeit angezeigt. Die Liste ist nach Eingang sortiert und zeigt 50 Einträge je Seite.
+
+Öffne einen Eintrag, um Regel, Begründung, Versand und die zehn Minuten davor und danach zu prüfen. Bei einer bestätigten gemeinsamen Kennung umfasst der Verlauf auch andere Server und Konten. Maßgeblich ist die Zuordnung zum Zeitpunkt des Ereignisses. Ohne Verknüpfung gilt die Auswahl für denselben Server und, soweit vorhanden, denselben Kontonamen. Über **Zeitraum in der Liste öffnen** erreichst du alle Treffer.
+
+| Anzeige je Meldeweg | Bedeutung |
+| --- | --- |
+| Vorschau | Die Regel hat diesen Kanal ausgewählt. Der Versand war ausgeschaltet. |
+| Angenommen | Der HTTP-Endpunkt hat mit 2xx geantwortet. Ausführung des Flows und Zustellung in GroupAlarm separat prüfen. |
+| Ungeklärt | Der Versand ist noch offen oder die Bestätigung fehlt. Mit der Vorgangs-ID den Flow-Verlauf und den lokalen Beleg prüfen. |
+
+Der Zähler für offene Vorgänge zählt jeden Eintrag einmal, auch wenn beide Kanäle offen sind. Bei einem Fehler im Verbindungsaufbau versucht die Zentrale den Aufbau einmal nach 250 Millisekunden erneut, innerhalb des gemeinsamen Zeitlimits von sechs Sekunden. Bei unklarer Übertragung, ausbleibender Antwort oder einem HTTP-Fehler erfolgt keine automatische Wiederholung.
+
+Die Zentrale gleicht Belege in `state/alerts` beim Start und täglich ab. Sie übernimmt auch offene Belege früherer Versionen. Bei bestätigter HTTP-Annahme kann die Administration den zugehörigen Beleg von `.pending.json` in `.accepted.json` umbenennen. Zuerst den Kanal und die Vorgangs-ID abgleichen. Einen Beleg niemals als angenommen markieren, solange die Annahme ungeklärt ist. Allein durch den Neustart wird kein alter Versand ausgelöst.
+
+### Risikowert und manuelle Bewertung
+
+Unter **Sicherheitsvorfälle** stehen Quell-IP, Risikostufe und Punkte direkt beim Eintrag. Der Wert von 0 bis 100 hilft beim Sortieren nach Dringlichkeit. Er sagt nichts darüber aus, mit welcher Wahrscheinlichkeit ein Angriff vorliegt. Für die Benachrichtigung zählt weiterhin die auslösende [Alarmregel](#alarmregeln).
+
+- Die Regelentscheidung setzt den Grundwert auf 0, 30, 60 oder 80 Punkte für geringes, mittleres, hohes oder kritisches Risiko.
+- Fehlanmeldungen und fehlgeschlagene sudo-Versuche im jeweiligen Regelkontext zählen je einen weiteren Punkt, bis zu zehn je Serie. Ein Erfolg nach Brute-Force-Verdacht zählt fünf weitere Punkte.
+- Jedes Modell, das die aktuelle Aktion als selten einstuft, trägt fünf Punkte bei. Die Summe bleibt innerhalb der von den Regeln festgelegten Stufe. Die Obergrenzen liegen bei 29, 59, 79 und 100 Punkten. Die Detailansicht zeigt die angerechneten Beiträge.
+- Frühere Einträge behalten ihre ursprüngliche Bewertung. Die Zentrale berechnet für sie keine nachträglichen Modellwerte.
+
+Öffne einen Vorgang, wähle unter **Manuelle Bewertung** ein Urteil und klicke auf **Bewertung speichern**. Zur Auswahl stehen **Berechtigter Zugriff**, **Bestätigter Sicherheitsvorfall**, **Fehlalarm**, **Geplante Wartung** und **Ungeklärt**. **Unbewertet** bezeichnet einen Eintrag ohne Rückmeldung. Für eine Prüfung aller Einträge nach ihrem Urteil die Auswahl auf **Alle Ereignisse** stellen und nach **Bewertung** filtern.
+
+Die Zentrale speichert das letzte Urteil mit Zeit und Versionsnummer in derselben lokalen Datenbank. Wenn zwei Personen gleichzeitig entscheiden, muss die zweite Person den neueren Stand prüfen und die Änderung bestätigen. Das Urteil erteilt keine Freigabe und ändert weder Lernprofile noch Modellgewichte, bestehende Alarme oder den künftigen Versand. Es wird zusammen mit dem Ereignis gelöscht. Die Zähler beziehen sich auf alle gespeicherten Einträge, einschließlich Wiederholungen.
+
+**Modellvergleich** zeigt, wie häufig jedes Modell die letzte Aktion eines bewerteten Vorgangs ungewöhnlich fand. Berücksichtigt werden die bis zu 1.000 zuletzt bearbeiteten Bewertungen und daraus nur die beim Eingang im Hybridmodus analysierten Ereignisse. Einzelmodelle ohne ausreichenden Kontext werden für die jeweilige Auswertung ausgelassen. Die gespeicherten Urteile können aus verschiedenen Modellversionen stammen. Die Stichprobe ist von der Auswahl durch die Administration abhängig. Sie erlaubt keine Aussage zur allgemeinen Erkennungsrate. Die Detailansicht hilft, Beispiele für eine getrennte lokale Prüfung auszuwählen.
+
+### Aufbewahrung der Sicherheitsvorfälle
+
+Bei `serve` und auf einem installierten Server entsteht im lokalen Datenverzeichnis `state/incidents.sqlite`. Sammler und Demo benötigen keine Ereignisdatenbank. Der Verlauf beginnt mit der aktualisierten Version. Ereignisse aus einem früheren Arbeitsspeicher lassen sich nachträglich nicht einlesen.
+
+Die Datenbank enthält unter anderem Zeitstempel, Quelladressen, Konten, Dienste, Aktionen, Bereiche, Regelentscheidungen, Folgen von Ereignistypen, Modellwerte und manuelle Bewertungen im Klartext. Zur Verknüpfung der Historie speichert sie einen Vergleichswert der bestätigten Kennung. Rohprotokolle, Passwörter und Trigger-URLs gehören nicht ins Archiv. Das Datenverzeichnis auf das Dienstkonto beschränken, unter Unix mit `0700` für das Verzeichnis und `0600` für die Datenbank. Unter Windows die NTFS-Berechtigungen entsprechend setzen. Für eine Dateisicherung die Zentrale geordnet beenden und den gesamten Zustand sichern. Die Dateien `-wal` und `-shm` gehören zur laufenden Datenbank.
+
+Optional lassen sich die Fristen in `state/retention.json` ändern. Die folgenden Werte sind die Voreinstellungen in Tagen. Alle vier Felder sind erforderlich. Erlaubt sind ganze Zahlen von 1 bis 3650. Änderungen gelten ab dem nächsten Start.
+
+```json
+{"normal": 30, "warning": 90, "incident": 365, "receipts": 365}
+```
+
+- `normal` gilt für geringes Risiko, `warning` für mittleres und hohes Risiko, `incident` für kritische Ereignisse. Die Zentrale bereinigt nach lokaler Eingangszeit beim Start und alle 15 Minuten. Der Versandweg ändert die Frist nicht.
+- `receipts` gilt für angenommene Versandbelege nach Dateialter, auch für Belege älterer Versionen. Offene Belege und Einträge mit offenem Versand bleiben bis zur Klärung erhalten. Fristen vor dem ersten Start prüfen und ausreichend Speicherplatz einplanen.
+- Für den Wiederanlauf liest die Zentrale höchstens die letzte Stunde des zusätzlichen Kontexts, etwa Sitzungsmerkmale und Kontozuordnungen. Älterer Kontext wird bei der nächsten Bereinigung entfernt. Die jeweiligen Regelzeitfenster bleiben unverändert. Wiederhergestellte Daten trainieren keine Profile und lösen selbst keinen Versand aus.
+- Ist die Datenbank nicht beschreibbar, bestätigt die Zentrale dem Sammler die Verarbeitung eines neuen Ereignisses nicht. Die Leseposition bleibt stehen. Freien Speicher, Dateirechte und Protokoll der Zentrale prüfen.
+
 ### Konten und Ausnahmen
 
-Für einen automatischen Abgleich mit Active Directory, LDAP oder Keycloak beim Start von `serve` zusätzlich `-directory private/directory.json` angeben. [Einrichtung und lokale Exporte](docs/directory.md) beschreiben auch Linux- und Windows-Lokalkonten sowie Kubernetes-Servicekonten. Bei einem Ausfall bleibt der Status unbekannt. Die Auswertung der übrigen Signale läuft weiter. Ein aktives Konto und ein bekanntes Muster belegen keine Berechtigung für eine konkrete Aktion.
+Für einen automatischen Abgleich mit Active Directory, LDAP oder Keycloak beim Start von `serve` zusätzlich `-directory private/directory.json` angeben. Ein mit `monitor start` gestarteter Server lädt diese Datei automatisch, wenn sie im Installationsordner vorhanden ist. [Einrichtung und lokale Exporte](docs/directory.md) beschreiben auch Linux- und Windows-Lokalkonten sowie Kubernetes-Servicekonten. Bei einem Ausfall bleibt der Status unbekannt. Die Auswertung der übrigen Signale läuft weiter. Ein aktives Konto und ein bekanntes Muster belegen keine Berechtigung für eine konkrete Aktion.
 
 Im adaptiven Modus sind **Freigaben** optional. Eine passende Freigabe kann eine erwartete sensible Einzelaktion wie ein bestimmtes MQTT-Abo kennzeichnen. Ein erfolgreicher Zugriff außerhalb der für diese Aktion ausdrücklich festgelegten Quellnetze bleibt ein kritischer Verstoß. Weitere Konten und Aktionen bewertet der Monitor anhand ihres Verhaltens. Wer ausschließlich aufgelistete Zugriffe zulassen möchte, wählt **Manuelle Freigaben**. Beide Verfahren überwachen passiv.
+
+### Konten über mehrere Dienste verknüpfen
+
+Wähle beim Bearbeiten eines Servers **Lokale Verhaltensanalyse → Konten verknüpfen → + Zuordnung**. Trage den Dienst, das Konto aus dem Protokoll und eine gemeinsame Kennung ein. Mit **Server speichern** bestätigst du die Zuordnung. Schalte die Überwachung anschließend wieder ein. Wiederhole das für jeden beteiligten Dienst auf dem jeweiligen Server.
+
+Wenn die Administration geprüft hat, dass die folgenden Konten derselben Person gehören, kann sie zum Beispiel überall `person-41` verwenden.
+
+| Server | Dienst | Konto im Protokoll | Bereich | Gemeinsame Kennung |
+| --- | --- | --- | --- | --- |
+| Leitstelle | RDP | `WACHE\Anna` | – | `person-41` |
+| Wartungsserver | SSH | `wartung-41` | – | `person-41` |
+| Anmeldeportal | Keycloak | `u-41` | `wache` | `person-41` |
+
+Die Kennung gilt in der gesamten Zentrale. Sie darf 1 bis 63 Kleinbuchstaben, Ziffern oder Bindestriche enthalten und muss mit einem Buchstaben oder einer Ziffer beginnen. Verwende eine eigene Kennung für jedes gemeinsam genutzte Dienstkonto. Gleiche Benutzernamen allein verknüpfen keine Dienste.
+
+- Die Zuordnung dient der gemeinsamen Auswertung. Sie erteilt keine Freigabe und ändert den Kontostatus im Verzeichnis nicht.
+- Windows-Systemanmeldungen berücksichtigen die Domäne und ignorieren Groß- und Kleinschreibung. RDP, Netzwerkanmeldung und interaktive Anmeldung sind getrennte Dienste. Bei SSH und Anwendungen zählt die genaue Schreibweise.
+- Für Keycloak sind `userId` und `realmId` aus dem Ereignis erforderlich. Bei Anwendungen gilt ein leerer Bereich nur für Ereignisse ohne `scope`. Bei MQTT gehört die exakte Client-ID zur Zuordnung. Topics und Kubernetes-Objektpfade gehören zur Aktion.
+- Eine Kennung in einer bestehenden Freigabe bleibt wirksam. Widersprüchliche Angaben zum selben Konto werden abgewiesen. Ohne explizite Kennung kann die Zentrale eine eindeutige aktive [Verzeichniszuordnung](docs/directory.md) nutzen. Dort vergebene Kennungen sind von den manuell vergebenen getrennt.
+
+In der Startkonfiguration steht die Zuordnung direkt am adaptiven Host im Feld `identities`, getrennt von `allow`.
+
+```json
+{
+  "name": "wartungsserver",
+  "platform": "linux",
+  "detection": "adaptive",
+  "identities": [{"service": "ssh", "user": "wartung-41", "principal": "person-41"}],
+  "allow": []
+}
+```
 
 ### Speicherung und Grenzen
 
@@ -478,7 +567,34 @@ Das Beispiel hat 6.188 trainierbare Parameter, vier Attention-Köpfe und ein Kon
 ./bin/monitor demo -model state/transformer.json
 ```
 
-Der Befehl überschreibt keine vorhandenen Modelle. Zum Start der Zentrale dem bestehenden `serve`-Befehl `-model state/transformer.json` hinzufügen. Alternativ aktiviert `-training examples/sequences.txt` das ältere Häufigkeitsmodell mit bis zu zwei Vorgängern und mindestens fünf Beobachtungen. Die adaptive Verhaltensanalyse, Korrelation, Freigaben und IP-Sperren funktionieren unabhängig von diesen Optionen.
+Der Befehl überschreibt keine vorhandenen Modelle. Mit `-eval` vergleicht er den neu trainierten Transformer, das aus denselben Sitzungen berechnete Häufigkeitsmodell und die gemeinsame Entscheidung.
+
+### Hybridbetrieb
+
+Unter **Lernen** siehst du, welche Modelle die Zentrale geladen hat. Die [synthetische Demo](#demo-auf-dem-eigenen-rechner) lädt standardmäßig beide Modelle. Für den regulären Betrieb wählt die Administration die Eingaben selbst. Fehlende oder fehlerhafte ausdrücklich angegebene Dateien verhindern den Start.
+
+| Auswertung | Zusätzliche Argumente für `serve` | Dateien beim installierten Server mit `start` |
+| --- | --- | --- |
+| Regeln und konfigurierte Verhaltensanalyse | Keine | Keine Modelldatei |
+| Zusätzlich Transformer | `-model private/model.json` | `private/model.json` |
+| Zusätzlich Häufigkeitsmodell | `-training private/training.txt` | `private/training.txt` |
+| Beide Modelle gemeinsam | `-model private/model.json -training private/training.txt` | Beide Dateien |
+
+Der folgende Aufruf nutzt nur die mitgelieferten Beispiele. Die Demo sendet keine Benachrichtigungen.
+
+```sh
+./bin/monitor demo -model examples/transformer/model.json -training examples/transformer/train.txt
+```
+
+Der Transformer verwendet bis zu 16 Vorgänger. Das Häufigkeitsmodell sucht die längste passende Folge aus bis zu drei Vorgängern, zu der mindestens fünf Beobachtungen vorliegen. Es weicht bei Bedarf auf kürzere bekannte Folgen aus. Bei einem unbekannten Ereignistyp im betrachteten Fenster enthält es sich. Die Statistik entsteht bei jedem Start aus der angegebenen Datei. Diese darf höchstens 32 MiB, 100.000 Sitzungen, 1.024 Ereignistypen und 262.144 unterschiedliche Übergänge über alle Kontextlängen enthalten.
+
+Jedes Modell schätzt, wie wahrscheinlich die beobachtete nächste Aktion im bisherigen Ablauf war. Unter 10 % gilt sie für dieses Modell als ungewöhnlich. Die Zentrale wertet beide Einschätzungen für dasselbe Ereignis gemeinsam aus.
+
+- Beide Modelle sehen eine ungewöhnliche Aktion. Es entsteht ein Modellhinweis nach der Regel für ungewöhnliche Ereignisfolgen.
+- Die Modelle widersprechen sich. Die Zentrale dokumentiert beide Werte unter **Sicherheitsvorfälle → Alle Ereignisse**, lernt den Vorgang nicht als Normalverhalten und verschickt allein wegen des Widerspruchs keine Warnung.
+- Nur ein Modell kann die Aktion einordnen. Dessen Ergebnis gilt für den Modellhinweis. Fehlen beide Werte, entscheiden die übrigen Prüfungen.
+
+Fehlanmeldungen werden weiterhin nach den eingestellten Schwellen bewertet. Unabhängige Regeln etwa für Kontoübernahme, sudo oder eine Rechteerweiterung bleiben wirksam. Die Modellergebnisse ändern keine Berechtigungen. Modellwerte oder Feedback werden nicht an GroupAlarm übertragen.
 
 Für das eigene Training nur geprüfte Normalabläufe verwenden. Eine Sitzung pro Zeile mit 2 bis 17 durch Leerzeichen getrennten Ereignissen, zum Beispiel `keycloak.login.ok javascript.dashboard_open.ok`. Keine Namen, IP-Adressen oder Rohprotokolle eingeben. Die Zentrale verknüpft Konten über Dienste hinweg über dieselbe ausdrücklich vergebene Kennung (`principal`) oder im adaptiven Modus über eine eindeutige Verzeichniszuordnung. Nach mehr als zehn Minuten Pause beginnt eine neue Folge. Ein unbekannter Ereignistyp unterbricht die auswertbare Folge. Der laufende Betrieb trainiert die Gewichte nicht nach.
 
@@ -487,7 +603,10 @@ Ein Modellwert unter 10 % ist ein Prüfhinweis. Der Wert beschreibt die geschät
 | Modell | Auffällige Folgen erkannt | Normale Folgen fälschlich markiert |
 | --- | ---: | ---: |
 | Smart PSA Event Transformer | 18 von 20 | 2 von 20 |
-| Häufigkeitsmodell | 12 von 20 | 0 von 20 |
+| Häufigkeitsmodell mit drei Vorgängern | 20 von 20 | 0 von 20 |
+| Hybridentscheidung | 18 von 20 | 0 von 20 |
+
+Im Kontrollsatz widersprachen sich die Modelle in vier Fällen. Die gemeinsame Entscheidung vermied die zwei Fehlmarkierungen des Transformers und übersah zwei Auffälligkeiten, die das Häufigkeitsmodell allein erkannt hatte. Alle ungewöhnlichen Schlussaktionen in diesem Satz sind Exporte. Beim zusätzlichen [Test mit MQTT und Kubernetes](examples/transformer/extra-check.txt) mit 12 Epochen erkannten alle drei Verfahren 6 von 6 ungewöhnlichen Aktionen. Das Häufigkeitsmodell markierte zusätzlich einen der sechs normalen Abläufe. Der Transformer und die Hybridentscheidung markierten keinen davon.
 
 Das Beispieltraining enthält höchstens neun Vorgänger je Vorhersage. Die Ergebnisse erlauben keine Aussage zur Erkennungsrate im Feuerwehrnetz. Vor dem Messenger-Versand eigene Abläufe mit gesonderten Prüfdaten und im Vorschaumodus bewerten.
 
@@ -505,7 +624,7 @@ cp -n examples/transformer/extra-check.txt local/pruefung.txt
   -eval local/pruefung.txt -epochs 12 -out state/standort-v1.json
 ```
 
-Die [Erweiterung](examples/transformer/extra.txt) zeigt MQTT und Kubernetes. Die 12 Epochen wurden an den beiliegenden Übungsfällen erprobt. Für den Betrieb die Kopien mit eigenen, anonymisierten Sitzungen und unabhängigen Prüffällen befüllen. Beispiele für Normalabläufe und Tests getrennt halten. Testzeilen beginnen mit `normal` oder `unusual`. Nach Prüfung die Zentrale mit `-model state/standort-v1.json` starten. Neue Versionen unter neuem Namen ablegen, damit ein Neustart mit der vorherigen Datei möglich bleibt.
+Die [Erweiterung](examples/transformer/extra.txt) zeigt MQTT und Kubernetes. Die 12 Epochen wurden an den beiliegenden Übungsfällen erprobt. Für den Betrieb die Kopien mit eigenen, anonymisierten Sitzungen und unabhängigen Prüffällen befüllen. Beispiele für Normalabläufe und Tests getrennt halten. Testzeilen beginnen mit `normal` oder `unusual`. Nach Prüfung kann die Zentrale mit `-model state/standort-v1.json` starten. Für den Hybridbetrieb zusätzlich mit `-training` eine Datei aus denselben geprüften Normalfolgen beider Trainingsdateien angeben. Neue Versionen unter neuem Namen ablegen, damit ein Neustart mit der vorherigen Datei möglich bleibt.
 
 **Freigaben und Training sind getrennt.** Ein neuer erlaubter Zugriff wird über die Serververwaltung eingerichtet. Ein normales Trainingsbeispiel erteilt keine Berechtigung und hebt keinen Regelverstoß auf.
 
@@ -513,7 +632,7 @@ Die [Erweiterung](examples/transformer/extra.txt) zeigt MQTT und Kubernetes. Die
 
 Das öffentliche MIT-Projekt enthält Quellcode, synthetische Beispiele, das daraus trainierte Demomodell und bereinigte Flow-Vorlagen. Ein öffentliches Modell zeigt, welche Ereignisse und Muster bewertet werden. Auch ein Binärformat bietet dafür keinen Geheimschutz. Standortmodelle können Rückschlüsse auf lokale Abläufe zulassen.
 
-Betriebsmodelle, Lernprofile, Kontoverzeichnisse, echte Trainingsdaten, Freigaben, Serverzugänge, Trigger-URLs und Logs bleiben privat. Für lokale Ergänzungen `local/`, für Modellversionen und Betriebszustand `state/` und für Zertifikate `private/` nutzen. Diese Verzeichnisse und die lokale `policy.json` sind von Git ausgenommen. Unter `examples/` ausschließlich synthetische Dateien pflegen. Beim Build werden ausschließlich die Beispielrichtlinie und das Demomodell aus diesem Verzeichnis eingebettet.
+Betriebsmodelle, Lernprofile, Kontoverzeichnisse, echte Trainingsdaten, Freigaben, Serverzugänge, Trigger-URLs und Logs bleiben privat. Für lokale Ergänzungen `local/`, für Modellversionen und Betriebszustand `state/` und für Zertifikate `private/` nutzen. Diese Verzeichnisse und die lokale `policy.json` sind von Git ausgenommen. Unter `examples/` ausschließlich synthetische Dateien pflegen. Für die Demo sind Beispielrichtlinie, Demomodell und synthetische Normalfolgen in die Programmdatei eingebettet.
 
 Git-Ausschlüsse sind kein Zugriffsschutz. Dateirechte auf das Dienstkonto begrenzen und Sicherungen geschützt ablegen. Die Webverwaltung stellt keine Modelle oder Trainingsdateien zum Download bereit. Der Monitor übermittelt sie auch nicht an Smart PSA. Eine Akkreditierung gewährt keinen automatischen Zugriff auf Standortdaten. Hinweise zum Umgang mit Modellartefakten bietet [OWASP](https://cheatsheetseries.owasp.org/cheatsheets/Secure_AI_Model_Ops_Cheat_Sheet.html#3-model-storage-artifacts).
 

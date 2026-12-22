@@ -58,9 +58,13 @@ func startInstallation(ctx context.Context, args []string, out io.Writer) error 
 		}
 		command := []string{"serve", "-config", "", "-listen", c.Server, "-web", strconv.Itoa(c.Web),
 			"-identity", filepath.Join(private, "server"), "-state", state}
-		model := filepath.Join(private, "model.json")
-		if _, err := os.Stat(model); !errors.Is(err, os.ErrNotExist) {
-			command = append(command, "-model", model)
+		for _, option := range []struct{ flag, name string }{
+			{"-model", "model.json"}, {"-training", "training.txt"}, {"-directory", "directory.json"},
+		} {
+			path := filepath.Join(private, option.name)
+			if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+				command = append(command, option.flag, path)
+			}
 		}
 		return runCommand(ctx, command, out, &installedServer{password: strings.TrimSpace(string(password)), ready: ready})
 	}

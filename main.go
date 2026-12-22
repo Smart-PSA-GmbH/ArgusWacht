@@ -30,6 +30,7 @@ import (
 	"feuerwache.local/monitor/internal/control"
 	"feuerwache.local/monitor/internal/directory"
 	"feuerwache.local/monitor/internal/identity"
+	"feuerwache.local/monitor/internal/incidents"
 	"feuerwache.local/monitor/internal/link"
 	"feuerwache.local/monitor/internal/monitor"
 	"feuerwache.local/monitor/internal/policy"
@@ -44,6 +45,9 @@ var example []byte
 
 //go:embed examples/transformer/model.json
 var demoWeights []byte
+
+//go:embed examples/transformer/train.txt
+var demoSequences []byte
 
 const usage = `Aufruf: monitor <Aktion> [Optionen]
   install    Diesen Rechner als Server oder Client einrichten
@@ -113,9 +117,8 @@ func runCommand(ctx context.Context, args []string, out io.Writer, installed *in
 	case "serve":
 		f.StringVar(&listen, "listen", "127.0.0.1:9443", "Empfang für Sammler mit mTLS")
 		f.StringVar(&dir, "identity", "private/server", "Zertifikate der Zentrale")
-		f.StringVar(&state, "state", "state", "Lokale Einstellungen und Versandbelege")
+		f.StringVar(&state, "state", "state", "Lokale Einstellungen, Ereignisdatenbank und Versandbelege")
 		f.StringVar(&directoryPath, "directory", "", "Optionale lokale Konfiguration für Kontoverzeichnisse")
-		f.StringVar(&corpus, "training", "", "Geprüfte normale Ereignisfolgen als Textdatei")
 		f.StringVar(&origin, "relay-origin", "", "Optionaler HTTP(S)-Relay mit Schema, Host und ggf. Port")
 		f.IntVar(&port, "web", 8787, "Verwaltungsport")
 		f.StringVar(&webIP, "web-ip", "", "Optional per HTTPS an eine private LAN-IP des Serverzertifikats binden")
@@ -131,7 +134,8 @@ func runCommand(ctx context.Context, args []string, out io.Writer, installed *in
 		f.StringVar(&file, "log", "", "Logdatei für fail2ban, ipban oder Mosquitto (mqtt)")
 	}
 	if args[0] == "serve" || args[0] == "demo" {
-		f.StringVar(&modelPath, "model", "", "Eigene trainierte Transformer-Datei")
+		f.StringVar(&modelPath, "model", "", "Trainierte Transformer-Datei, mit -training für Hybridbetrieb")
+		f.StringVar(&corpus, "training", "", "Geprüfte Normalfolgen für das Häufigkeitsmodell, mit -model für Hybridbetrieb")
 	}
 	if err := f.Parse(args[1:]); err != nil {
 		return err
@@ -166,16 +170,12 @@ func runCommand(ctx context.Context, args []string, out io.Writer, installed *in
 	}
 	isDemo := args[0] == "demo"
 	var hosts policy.Hosts
-	var model monitor.Scorer
 	var err error
 	var settings, receipts, status string
 	if isDemo {
 		hosts, err = policy.Read(bytes.NewReader(example))
 		if err == nil && port != 0 {
 			hosts["wache-demo"] = policy.Host{Name: "wache-demo", Platform: "windows", Detection: "adaptive", Collectors: []string{"native", "mqtt", "keycloak"}, Critical: true}
-		}
-		if err == nil && modelPath == "" {
-			model, err = transformer.Load(bytes.NewReader(demoWeights))
 		}
 	} else {
 		hosts = make(policy.Hosts)
@@ -214,25 +214,9 @@ func runCommand(ctx context.Context, args []string, out io.Writer, installed *in
 	if !isDemo && len(password) < 16 {
 		return errors.New("MONITOR_ADMIN_PASSWORD für admin mit mindestens 16 Zeichen setzen")
 	}
-	if modelPath != "" {
-		if corpus != "" {
-			return errors.New("-model und -training können nicht gleichzeitig verwendet werden")
-		}
-		model, err = loadModel(modelPath)
-		if err != nil {
-			return err
-		}
-	}
-	if corpus != "" {
-		file, err := os.Open(corpus)
-		if err != nil {
-			return err
-		}
-		model, err = sequence.Train(file)
-		file.Close()
-		if err != nil {
-			return err
-		}
+	model, err := loadDetectors(modelPath, corpus, isDemo)
+	if err != nil {
+		return err
 	}
 	cfg, err := control.Open(settings, hosts, origin, isDemo)
 	if err != nil {
@@ -276,6 +260,7 @@ func runCommand(ctx context.Context, args []string, out io.Writer, installed *in
 	var serverCA []byte
 	var collectorAddress string
 	var contact func(string, string)
+	var archive *incidents.Store
 	if !isDemo {
 		tlsConfig, err := identity.Server(dir)
 		if err != nil {
@@ -286,9 +271,7 @@ func runCommand(ctx context.Context, args []string, out io.Writer, installed *in
 		if err != nil {
 			return err
 		}
-		var handler http.Handler
-		handler, contact = link.Handler(ctx, cfg, m.Process, log, status)
-		ingress := newServer(listen, handler)
+		ingress := newServer(listen, nil)
 		ingress.TLSConfig = identity.Dynamic(tlsConfig, cfg.Certificates)
 		servers = append(servers, ingress)
 		log.Info("Lokale Zentrale", "listen", listen, "hosts", len(cfg.Hosts()), "groupalarm_live", cfg.View().Enabled, "sequence_model", model != nil)
@@ -326,6 +309,21 @@ func runCommand(ctx context.Context, args []string, out io.Writer, installed *in
 		}
 		listeners = append(listeners, ln)
 	}
+	if !isDemo {
+		archive, err = incidents.Open(state)
+		if err != nil {
+			return err
+		}
+		defer func() { runErr = errors.Join(runErr, archive.Close()) }()
+		if err := archive.Receipts(receipts, time.Now()); err != nil {
+			return fmt.Errorf("Versandbelege abgleichen: %w", err)
+		}
+		if err := m.Attach(archive); err != nil {
+			return fmt.Errorf("Ereignisverlauf wiederherstellen: %w", err)
+		}
+		learning.Archive = archive
+		servers[0].Handler, contact = link.Handler(ctx, cfg, m.Process, log, status, m.SourceStatus)
+	}
 	web.Handler = console.HandlerWithLearning(serverCA, cfg, &logs, status, password, log, learning, collectorAddress, lanHost)
 	done := make(chan error, len(servers))
 	for i, s := range servers {
@@ -358,6 +356,8 @@ func runCommand(ctx context.Context, args []string, out io.Writer, installed *in
 	}
 	ticker := time.NewTicker(15 * time.Second)
 	defer ticker.Stop()
+	nextPrune := time.Now().Add(15 * time.Minute)
+	nextReceipts := time.Now().Add(24 * time.Hour)
 wait:
 	for {
 		select {
@@ -365,7 +365,19 @@ wait:
 			break wait
 		case <-ctx.Done():
 			break wait
-		case <-ticker.C:
+		case now := <-ticker.C:
+			if archive != nil && !now.Before(nextPrune) {
+				if err := archive.Prune(now); err != nil {
+					log.Error("Ereignisdatenbank konnte nicht bereinigt werden", "error", err)
+				}
+				nextPrune = now.Add(15 * time.Minute)
+			}
+			if archive != nil && !now.Before(nextReceipts) {
+				if err := archive.Receipts(receipts, now); err != nil {
+					log.Error("Versandbelege konnten nicht abgeglichen werden", "error", err)
+				}
+				nextReceipts = now.Add(24 * time.Hour)
+			}
 			if err := profiles.Flush(cfg.Hosts); err != nil {
 				log.Error("Lernprofile konnten nicht gespeichert werden")
 			}
@@ -376,6 +388,42 @@ wait:
 		err = errors.Join(err, s.Shutdown(context.Background()))
 	}
 	return err
+}
+
+// Production uses only explicitly provided inputs. Missing or invalid
+// requested inputs must never silently switch the decision policy.
+func loadDetectors(modelPath, corpus string, demo bool) (monitor.Scorer, error) {
+	var neural, frequency monitor.Scorer
+	var err error
+	if demo && modelPath == "" && corpus == "" {
+		neural, err = transformer.Load(bytes.NewReader(demoWeights))
+		if err != nil {
+			return nil, err
+		}
+		frequency, err = sequence.Train(bytes.NewReader(demoSequences))
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		if modelPath != "" {
+			neural, err = loadModel(modelPath)
+			if err != nil {
+				return nil, fmt.Errorf("Transformer laden: %w", err)
+			}
+		}
+		if corpus != "" {
+			file, err := os.Open(corpus)
+			if err != nil {
+				return nil, err
+			}
+			defer file.Close()
+			frequency, err = sequence.Train(file)
+			if err != nil {
+				return nil, fmt.Errorf("Häufigkeitsmodell laden: %w", err)
+			}
+		}
+	}
+	return monitor.Combine(neural, frequency), nil
 }
 
 // Browser administration and collector authentication use separate listeners.

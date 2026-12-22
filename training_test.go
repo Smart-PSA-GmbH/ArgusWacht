@@ -26,7 +26,7 @@ func TestTrainExamples(t *testing.T) {
 	if err := train(context.Background(), args, &output); err != nil {
 		t.Fatal(err)
 	}
-	for _, part := range []string{"20 Epochen", "Seed 42", "Kreuzentropie", "Transformer (normal)", "Transformer (unusual)", "Häufigkeitsmodell (normal)", "Häufigkeitsmodell (unusual)", "ohne Bewertung", dst} {
+	for _, part := range []string{"20 Epochen", "Seed 42", "Kreuzentropie", "Transformer (normal)", "Transformer (unusual)", "Häufigkeitsmodell (normal)", "Häufigkeitsmodell (unusual)", "Hybrid (normal)", "Hybrid (unusual)", "ohne Bewertung", dst} {
 		if !strings.Contains(output.String(), part) {
 			t.Fatalf("missing %q in %s", part, output.String())
 		}
@@ -115,7 +115,7 @@ func TestEvaluationOnlyScoresLastTokenAndCountsAbstentions(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, part := range []string{"(normal)  0 auffällig, 1 unauffällig, 0 ohne Bewertung", "(unusual)  1 auffällig, 0 unauffällig, 1 ohne Bewertung"} {
-		if strings.Count(report.String(), part) != 2 {
+		if strings.Count(report.String(), part) != 3 {
 			t.Fatalf("unexpected report %s", report.String())
 		}
 	}
@@ -134,6 +134,70 @@ func TestLocalExtension(t *testing.T) {
 	for _, pair := range [][2]string{{"mqtt.connect.ok", "mqtt.publish.ok"}, {"kubernetes.get.ok", "kubernetes.patch.ok"}, {"keycloak.login.ok", "javascript.dashboard_open.ok"}} {
 		if _, ok := model.Score([]string{pair[0]}, pair[1]); !ok {
 			t.Errorf("missing vocabulary for %v", pair)
+		}
+	}
+}
+
+func TestDetectorSelectionAndDemoIsolation(t *testing.T) {
+	const weights = "examples/transformer/model.json"
+	const corpus = "examples/transformer/train.txt"
+	for _, tc := range []struct {
+		model, training string
+		demo            bool
+		name            string
+		window          int
+	}{
+		{"", "", false, "", 0},
+		{"", "", true, "Hybrid", transformer.Window},
+		{weights, "", false, "Smart PSA Event Transformer", transformer.Window},
+		{"", corpus, false, "Häufigkeitsmodell", 3},
+		{weights, corpus, false, "Hybrid", transformer.Window},
+	} {
+		m, err := loadDetectors(tc.model, tc.training, tc.demo)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tc.window == 0 {
+			if m != nil {
+				t.Fatal("synthetic model in production without configuration")
+			}
+		} else if m == nil || m.ContextSize() != tc.window || !strings.HasPrefix(m.Name(), tc.name) {
+			t.Fatalf("unexpected detector for %+v", tc)
+		}
+	}
+	missing := filepath.Join(t.TempDir(), "missing")
+	for _, pair := range [][2]string{{weights, missing}, {missing, corpus}, {weights, weights}, {corpus, corpus}} {
+		if m, err := loadDetectors(pair[0], pair[1], false); m != nil || err == nil {
+			t.Fatalf("invalid pair accepted: %+v", pair)
+		}
+	}
+	var out bytes.Buffer
+	if err := run(t.Context(), []string{"demo", "-model", weights, "-training", corpus}, &out); err != nil || !strings.Contains(out.String(), "Hybrid") {
+		t.Fatalf("hybrid demo: %v", err)
+	}
+}
+
+func TestHybridControlSet(t *testing.T) {
+	neural, err := loadDetectors("examples/transformer/model.json", "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	frequency, err := loadDetectors("", "examples/transformer/train.txt", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests, err := os.Open("examples/transformer/check.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tests.Close()
+	var report strings.Builder
+	if err := evaluate(t.Context(), tests, [2]monitor.Scorer{neural, frequency}, &report); err != nil {
+		t.Fatal(err)
+	}
+	for _, part := range []string{"Transformer (normal)  2 auffällig", "Häufigkeitsmodell (unusual)  20 auffällig", "Hybrid (normal)  0 auffällig, 20 unauffällig", "Hybrid (unusual)  18 auffällig, 2 unauffällig", "unterschiedliche Urteile 4"} {
+		if !strings.Contains(report.String(), part) {
+			t.Fatal(report.String())
 		}
 	}
 }

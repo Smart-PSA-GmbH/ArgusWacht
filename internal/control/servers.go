@@ -92,6 +92,9 @@ func (r Registration) validate(demo bool) error {
 		return errors.New("Netzangaben prüfen")
 	}
 	if _, err = policy.Read(bytes.NewReader(data)); err != nil {
+		if errors.Is(err, policy.ErrIdentity) {
+			return err
+		}
 		return errors.New("Alias, Plattform, Quellen, Konten und Freigaben prüfen. Für SSH, RDP und Netzwerk ist ein ausgerichtetes Quellnetz erforderlich.")
 	}
 	if r.Method == "collector" {

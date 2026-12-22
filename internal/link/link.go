@@ -31,6 +31,9 @@ import (
 
 type Process func(context.Context, string, event.Record) error
 
+// HealthHandler receives one change per outage and one on recovery.
+type HealthHandler func(ctx context.Context, host, source, status string, at time.Time)
+
 const heartbeatInterval = 30 * time.Second
 const lostAfter = 3 * heartbeatInterval
 
@@ -39,6 +42,7 @@ type origin struct{ host, source string }
 type sourceStatus struct {
 	Status   string     `json:"status"`
 	LastSeen *time.Time `json:"last_seen,omitempty"`
+	period   *activation
 }
 
 type hostStatus struct {
@@ -52,9 +56,24 @@ type inventory struct {
 	Hosts     map[string]hostStatus `json:"hosts"`
 }
 
+// A new activation must be distinguishable even with identical clock readings.
+type activation struct{ instance int }
+
 type activity struct {
 	enabledAt, seen time.Time
 	failed          bool
+	period          *activation
+}
+
+func unavailable(status string) bool {
+	return status == "missing" || status == "offline" || status == "error"
+}
+
+// Switching between failure reasons is still one outage. A fresh activation
+// has no previous outage, even when reusing an existing server alias.
+func healthTransition(old, current sourceStatus) bool {
+	down := old.period == current.period && unavailable(old.Status)
+	return !down && unavailable(current.Status) || down && current.Status == "online"
 }
 
 func inputEnabled(reg Registry, h policy.Host, input string) bool {
@@ -84,11 +103,17 @@ func snapshot(reg Registry, active map[origin]activity, now time.Time) inventory
 			enabled++
 			key := origin{name, input}
 			a := active[key]
+			if a.period != nil && a.period.instance != h.Instance {
+				a = activity{}
+			}
+			if a.period == nil {
+				a.period = &activation{h.Instance}
+			}
 			if a.enabledAt.IsZero() {
 				a.enabledAt = now
-				active[key] = a
 			}
-			source := sourceStatus{Status: "waiting"}
+			active[key] = a
+			source := sourceStatus{Status: "waiting", period: a.period}
 			if !a.seen.IsZero() {
 				stamp := a.seen.UTC()
 				source.LastSeen = &stamp
@@ -125,25 +150,64 @@ func snapshot(reg Registry, active map[origin]activity, now time.Time) inventory
 	return result
 }
 
-func track(ctx context.Context, hosts Registry, log *slog.Logger, path string) func(origin, bool) {
+func track(ctx context.Context, hosts Registry, log *slog.Logger, path string, health ...HealthHandler) func(origin, bool) {
 	var mu sync.Mutex
 	active := make(map[origin]activity)
 	changed := make(chan struct{}, 1)
+	type transition struct {
+		key    origin
+		source sourceStatus
+		at     time.Time
+	}
+	// Slow outbound flows must not block heartbeats or reorder a recovery
+	// ahead of its outage. One bounded worker also limits concurrent sends.
+	var queue chan transition
+	if len(health) != 0 {
+		queue = make(chan transition, 256)
+		go func() {
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case change := <-queue:
+					key := change.key
+					mu.Lock()
+					a, activeNow := active[key]
+					mu.Unlock()
+					h, exists := hosts.Hosts()[key.host]
+					if !activeNow || a.period != change.source.period || !exists ||
+						a.period.instance != h.Instance || !slices.Contains(h.Inputs(), key.source) || !inputEnabled(hosts, h, key.source) {
+						continue
+					}
+					for _, notify := range health {
+						if notify != nil && ctx.Err() == nil {
+							notify(ctx, key.host, key.source, change.source.Status, change.at)
+						}
+					}
+				}
+			}
+		}()
+	}
 	var previous inventory
 	report := func() {
 		mu.Lock()
 		current := snapshot(hosts, active, time.Now())
 		mu.Unlock()
+		var changes []transition
 		for name, h := range current.Hosts {
 			for input, s := range h.Sources {
-				if previous.Hosts[name].Sources[input].Status == s.Status {
+				old := previous.Hosts[name].Sources[input]
+				if old.Status == s.Status && old.period == s.period {
 					continue
 				}
 				level := slog.LevelInfo
-				if s.Status == "missing" || s.Status == "offline" || s.Status == "error" {
+				if unavailable(s.Status) {
 					level = slog.LevelError
 				}
 				log.Log(ctx, level, "Sammlerstatus", "host", name, "source", input, "status", s.Status)
+				if queue != nil && healthTransition(old, s) {
+					changes = append(changes, transition{origin{name, input}, s, current.UpdatedAt})
+				}
 			}
 		}
 		previous = current
@@ -154,6 +218,23 @@ func track(ctx context.Context, hosts Registry, log *slog.Logger, path string) f
 			}
 			if err != nil {
 				log.Error("Sammlerstatus konnte nicht gespeichert werden", "error", err)
+			}
+		}
+		warned := false
+		for i, change := range changes {
+			select {
+			case queue <- change:
+				continue
+			default:
+				if !warned {
+					log.Warn("Warteschlange der Selbstüberwachung voll, weitere Statusmeldungen verzögern sich", "capacity", cap(queue), "waiting", len(changes)-i)
+					warned = true
+				}
+			}
+			select {
+			case queue <- change:
+			case <-ctx.Done():
+				return
 			}
 		}
 	}
@@ -177,12 +258,13 @@ func track(ctx context.Context, hosts Registry, log *slog.Logger, path string) f
 	return func(key origin, failed bool) {
 		mu.Lock()
 		a, ok := active[key]
-		if !ok {
-			h, exists := hosts.Hosts()[key.host]
+		h, exists := hosts.Hosts()[key.host]
+		if !ok || !exists || a.period.instance != h.Instance {
 			if !exists || !slices.Contains(h.Inputs(), key.source) || !inputEnabled(hosts, h, key.source) {
 				mu.Unlock()
 				return
 			}
+			a = activity{period: &activation{h.Instance}}
 		}
 		prev, changedState := a.seen, a.failed != failed
 		a.failed = failed
@@ -237,8 +319,8 @@ type Registry interface {
 }
 
 // Handler derives the machine identity exclusively from a verified client certificate.
-func Handler(ctx context.Context, hosts Registry, process Process, log *slog.Logger, statusPath string) (http.Handler, func(string, string)) {
-	contact := track(ctx, hosts, log, statusPath)
+func Handler(ctx context.Context, hosts Registry, process Process, log *slog.Logger, statusPath string, health ...HealthHandler) (http.Handler, func(string, string)) {
+	contact := track(ctx, hosts, log, statusPath, health...)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/{platform}/sources", sourcePlan(hosts))
 	mux.HandleFunc("POST /v1/{platform}/{source}/{action}", func(w http.ResponseWriter, r *http.Request) {

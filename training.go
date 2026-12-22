@@ -151,7 +151,8 @@ func evaluate(ctx context.Context, r io.Reader, models [2]monitor.Scorer, report
 	scanner := bufio.NewScanner(input)
 	scanner.Buffer(make([]byte, 4096), 4096)
 	seen := make(map[string]bool)
-	results := map[string]*[2]classification{"normal": {}, "unusual": {}}
+	results := map[string]*[3]classification{"normal": {}, "unusual": {}}
+	var disagreement, single int
 	for line := 1; scanner.Scan(); line++ {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -174,8 +175,15 @@ func evaluate(ctx context.Context, r io.Reader, models [2]monitor.Scorer, report
 		}
 		seen[row] = true
 		history, next := tokens[:len(tokens)-1], tokens[len(tokens)-1]
-		for i, model := range models {
-			results[label][i].add(model.Score(history, next))
+		predictions, joint, known := monitor.Compare(models, history, next)
+		for i, v := range predictions {
+			results[label][i].add(v.Probability, v.Known)
+		}
+		results[label][2].add(joint, known)
+		if predictions[0].Known != predictions[1].Known {
+			single++
+		} else if predictions[0].Unusual != predictions[1].Unusual {
+			disagreement++
 		}
 	}
 	if err := scanner.Err(); err != nil {
@@ -188,13 +196,14 @@ func evaluate(ctx context.Context, r io.Reader, models [2]monitor.Scorer, report
 		return errors.New("Testdatei enthält keine Fälle")
 	}
 	fmt.Fprintf(report, "Auswertung des letzten Ereignisses je Testfall (auffällig bei p < %.0f %%)\n", monitor.UnusualThreshold*100)
-	for i, model := range models {
+	for i, name := range []string{models[0].Name(), models[1].Name(), "Hybrid"} {
 		for _, label := range []string{"normal", "unusual"} {
 			c := results[label][i]
 			if c != (classification{}) {
-				fmt.Fprintf(report, "%s (%s)  %d auffällig, %d unauffällig, %d ohne Bewertung\n", model.Name(), label, c.flagged, c.ordinary, c.skipped)
+				fmt.Fprintf(report, "%s (%s)  %d auffällig, %d unauffällig, %d ohne Bewertung\n", name, label, c.flagged, c.ordinary, c.skipped)
 			}
 		}
 	}
+	fmt.Fprintf(report, "Modellvergleich · unterschiedliche Urteile %d · nur ein Modellwert %d\n", disagreement, single)
 	return nil
 }

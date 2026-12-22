@@ -14,22 +14,31 @@ import (
 	"strings"
 )
 
-const minObservations = 5
+const (
+	contextSize     = 3
+	minObservations = 5
+	maxDataBytes    = 32 << 20
+	maxSequences    = 100_000
+	maxEvents       = 17
+	maxVocabulary   = 1024
+	maxTransitions  = 1 << 18
+)
 
 var validToken = regexp.MustCompile(`^[a-z0-9._-]{1,160}$`)
 
-// The empty first label denotes a one-event context.
-type suffix [2]string
+// Newest label first. Vocabulary IDs start at one, leaving zero for padding.
+type suffix [contextSize]uint16
 
-type counts struct {
-	total uint64
-	next  map[string]uint64
+type transition struct {
+	history suffix
+	next    uint16
 }
 
 // Model is read-only after training and can be shared by concurrent callers.
 type Model struct {
-	vocabulary  map[string]bool
-	transitions map[suffix]*counts
+	vocabulary  map[string]uint16
+	totals      map[suffix]uint32
+	transitions map[transition]uint32
 }
 
 // Train expects one independent sequence per line. Labels are event types,
@@ -38,44 +47,58 @@ func Train(r io.Reader) (*Model, error) {
 	if r == nil {
 		return nil, errors.New("Trainingsdaten fehlen")
 	}
-	m := &Model{vocabulary: make(map[string]bool), transitions: make(map[suffix]*counts)}
-	observe := func(key suffix, next string) {
-		c := m.transitions[key]
-		if c == nil {
-			c = &counts{next: make(map[string]uint64)}
-			m.transitions[key] = c
-		}
-		c.total++
-		c.next[next]++
+	m := &Model{
+		vocabulary:  make(map[string]uint16),
+		totals:      make(map[suffix]uint32),
+		transitions: make(map[transition]uint32),
 	}
-
-	scanner := bufio.NewScanner(r)
+	input := &io.LimitedReader{R: r, N: maxDataBytes + 1}
+	scanner := bufio.NewScanner(input)
+	scanner.Buffer(make([]byte, 4096), 4096)
+	sequences := 0
 	for line := 1; scanner.Scan(); line++ {
 		tokens := strings.FieldsFunc(scanner.Text(), func(r rune) bool { return r == ' ' })
 		if len(tokens) == 0 {
 			continue
 		}
-		if len(tokens) < 2 {
-			return nil, fmt.Errorf("Zeile %d benötigt mindestens zwei Ereignisse", line)
+		if len(tokens) < 2 || len(tokens) > maxEvents {
+			return nil, fmt.Errorf("Zeile %d benötigt 2 bis %d Ereignisse", line, maxEvents)
 		}
-		var previous suffix
-		for _, token := range tokens {
-			if !validToken.MatchString(token) {
-				return nil, fmt.Errorf("ungültiges Ereignis in Zeile %d", line)
+		sequences++
+		if sequences > maxSequences {
+			return nil, fmt.Errorf("höchstens %d Trainingssequenzen erlaubt", maxSequences)
+		}
+		var ids [maxEvents]uint16
+		for i, token := range tokens {
+			id := m.vocabulary[token]
+			if id == 0 {
+				if !validToken.MatchString(token) {
+					return nil, fmt.Errorf("ungültiges Ereignis in Zeile %d", line)
+				}
+				if len(m.vocabulary) >= maxVocabulary {
+					return nil, fmt.Errorf("höchstens %d verschiedene Ereignisse erlaubt", maxVocabulary)
+				}
+				id = uint16(len(m.vocabulary) + 1)
+				m.vocabulary[strings.Clone(token)] = id
 			}
-			token = strings.Clone(token)
-			m.vocabulary[token] = true
-			if previous[1] != "" {
-				observe(suffix{"", previous[1]}, token)
+			ids[i] = id
+			var history suffix
+			for depth := 0; depth < min(i, contextSize); depth++ {
+				history[depth] = ids[i-1-depth]
+				key := transition{history, id}
+				if len(m.transitions) >= maxTransitions && m.transitions[key] == 0 {
+					return nil, fmt.Errorf("höchstens %d verschiedene Übergänge erlaubt", maxTransitions)
+				}
+				m.totals[history]++
+				m.transitions[key]++
 			}
-			if previous[0] != "" {
-				observe(previous, token)
-			}
-			previous = suffix{previous[1], token}
 		}
 	}
 	if scanner.Err() != nil {
 		return nil, errors.New("Fehler beim Lesen der Trainingsdaten oder zu lange Zeile")
+	}
+	if input.N == 0 {
+		return nil, errors.New("Trainingsdaten überschreiten 32 MiB")
 	}
 	if len(m.transitions) == 0 {
 		return nil, errors.New("keine Trainingssequenzen vorhanden")
@@ -83,31 +106,31 @@ func Train(r io.Reader) (*Model, error) {
 	return m, nil
 }
 
-// Score uses the longest sufficiently observed suffix of up to two labels.
+// Score uses the longest sufficiently observed suffix of up to three labels.
 // A single pseudo-observation is distributed uniformly over the vocabulary.
 // Unknown labels in that window or insufficient evidence yield (0, false).
 func (m *Model) Score(history []string, next string) (float64, bool) {
-	if m == nil || len(history) == 0 || !m.vocabulary[next] {
+	if m == nil || len(history) == 0 || m.vocabulary[next] == 0 {
 		return 0, false
 	}
-	window := history[max(0, len(history)-2):]
+	n := min(len(history), contextSize)
 	var key suffix
-	for _, label := range window {
-		if !m.vocabulary[label] {
+	for i := range n {
+		key[i] = m.vocabulary[history[len(history)-1-i]]
+		if key[i] == 0 {
 			return 0, false
 		}
-		key = suffix{key[1], label}
 	}
-	c := m.transitions[key]
-	if c == nil || c.total < minObservations {
-		c = m.transitions[suffix{"", key[1]}]
+	for ; n > 0; n-- {
+		if total := m.totals[key]; total >= minObservations {
+			count := m.transitions[transition{key, m.vocabulary[next]}]
+			prior := 1 / float64(len(m.vocabulary))
+			return (float64(count) + prior) / (float64(total) + 1), true
+		}
+		key[n-1] = 0
 	}
-	if c == nil || c.total < minObservations {
-		return 0, false
-	}
-	prior := 1 / float64(len(m.vocabulary))
-	return (float64(c.next[next]) + prior) / (float64(c.total) + 1), true
+	return 0, false
 }
 
-func (*Model) ContextSize() int { return 2 }
+func (*Model) ContextSize() int { return contextSize }
 func (*Model) Name() string     { return "Häufigkeitsmodell" }

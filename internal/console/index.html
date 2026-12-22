@@ -23,6 +23,7 @@
           <a href="#network" data-icon="server">Server</a>
           <a href="#learning" data-icon="learn">Lernen</a>
           <a href="#events" data-icon="log">Ereignisse</a>
+          <a href="#incidents" data-icon="history">Sicherheitsvorfälle</a>
           <a href="#rules" data-icon="shield">Alarmregeln</a>
           <a href="#groupalarm" data-icon="bell">GroupAlarm</a>
         </nav>
@@ -55,12 +56,15 @@
             <h2 data-icon="shield">Kritische Ereignisse</h2>
             <span id="violations" class="count">0</span>
           </div>
-          <div id="incidents"></div>
+          <div id="recentCritical"></div>
           <div class="heading warningHeading">
             <h2 data-icon="info">Letzte Prüfhinweise</h2>
             <span id="warningCount" class="count hintTag" title="Prüfhinweise im aktuellen Protokoll">0</span>
           </div>
           <div id="warnings"></div>
+          <div class="foot">
+            <a href="#incidents">Sicherheitsvorfälle durchsuchen →</a>
+          </div>
           <a class="target" href="#groupalarm"
             ><span data-icon="bell">GroupAlarm</span><strong id="sendState"></strong
             ><span data-icon="next"></span
@@ -197,6 +201,100 @@
         <div class="foot">
           <span id="shown"></span><a id="seeAll" href="#events">Alle Ereignisse anzeigen →</a>
         </div>
+      </section>
+      <section id="incidents" hidden>
+        <article class="card">
+          <div class="heading">
+            <h2 data-icon="history">Sicherheitsdatenbank</h2>
+            <span class="status" id="incidentStore" role="status">Wird geprüft</span>
+            <button type="button" class="textAction" id="incidentPending" hidden></button>
+            <button type="button" class="textAction" id="incidentRefresh">Aktualisieren</button>
+          </div>
+          <div id="incidentRetention" class="minor" hidden></div>
+          <div id="incidentFeedbackSummary" class="minor" hidden></div>
+          <details id="incidentModels" hidden>
+            <summary>Modellvergleich</summary>
+            <div class="actions">
+              <span class="minor" id="incidentModelStatus" role="status"></span>
+              <button type="button" class="textAction" id="incidentModelRefresh">Vergleich aktualisieren</button>
+            </div>
+            <div id="incidentModelResults" hidden>
+              <p>„1 von 3“ bedeutet, dass das Modell bei drei auswertbaren Fällen die letzte Aktion einmal als auffällig einstufte.
+                „–“ steht für fehlende Vergleichsdaten.</p>
+              <table aria-label="Auffällige letzte Aktionen nach manueller Bewertung">
+                <thead>
+                  <tr>
+                    <th scope="col">Manuelle Bewertung</th>
+                    <th scope="col">Fälle</th>
+                    <th scope="col">Transformer</th>
+                    <th scope="col">Statistik</th>
+                    <th scope="col">Hybrid</th>
+                    <th scope="col">Uneinig</th>
+                  </tr>
+                </thead>
+                <tbody id="incidentModelGroups"></tbody>
+              </table>
+              <p class="minor">„Uneinig“ zählt Fälle, in denen beide Einzelmodelle ein Urteil abgegeben haben
+                und nur eines die Aktion auffällig fand. Aus dieser Auswahl lassen sich keine allgemeinen
+                Erkennungsraten ableiten. Die Alarmregeln gelten unabhängig vom Modellvergleich.</p>
+            </div>
+          </details>
+          <p id="incidentError" class="error" role="alert" hidden></p>
+          <div id="incidentUnavailable" class="empty" hidden></div>
+          <form id="incidentFilters" autocomplete="off" hidden>
+            <label>Auswahl
+              <select id="incidentLevel">
+                <option value="incident">Hinweise und kritische Vorfälle</option>
+                <option value="critical">Nur kritische Vorfälle</option>
+                <option value="pending">Versand ungeklärt</option>
+                <option value="all">Alle Ereignisse</option>
+              </select>
+            </label>
+            <label>Bewertung
+              <select id="incidentFeedback">
+                <option value="">Alle Bewertungen</option>
+              </select>
+            </label>
+            <label>Server
+              <input id="incidentHost" type="search" list="incidentHosts" placeholder="Alle Server" maxlength="63" />
+              <datalist id="incidentHosts"></datalist>
+            </label>
+            <label>Konto
+              <input id="incidentAccount" type="search" placeholder="Alle Konten" maxlength="512" />
+            </label>
+            <label>Von <input id="incidentSince" type="datetime-local" /></label>
+            <label>Bis <input id="incidentUntil" type="datetime-local" /></label>
+            <div class="actions">
+              <button class="primary" type="submit">Filtern</button>
+              <button class="textAction" type="button" id="incidentReset">Zurücksetzen</button>
+              <button class="textAction" type="button" id="incidentLinkedFilter" hidden></button>
+              <span class="minor" id="incidentDraft" hidden>Geänderte Filter mit „Filtern“ anwenden.</span>
+            </div>
+          </form>
+        </article>
+        <article class="card" id="incidentResults" hidden>
+          <div class="heading">
+            <h2 data-icon="shield" id="incidentHeading" tabindex="-1">Einträge</h2>
+            <span class="minor" id="incidentUpdated"></span>
+            <button type="button" class="textAction" id="incidentChanges" hidden>Änderungen anzeigen</button>
+          </div>
+          <div class="incidentLine labels">
+            <span>Ortszeit</span><span>Risiko</span><span>Server / Konto / IP</span>
+            <span>Aktion / Bewertung</span><span>Versand</span>
+          </div>
+          <div id="incidentRows"></div>
+          <div class="foot">
+            <span id="incidentCount" role="status"></span>
+            <div class="actions">
+              <button type="button" class="textAction" id="incidentPrevious" disabled>← Zurück</button>
+              <button type="button" class="textAction" id="incidentNext" disabled>Weiter →</button>
+            </div>
+          </div>
+          <div class="hint" data-icon="info">
+            <span>„Angenommen“ bedeutet, dass der HTTP-Endpunkt mit 2xx geantwortet hat.
+              Ob eine Person die Nachricht erhalten hat, bleibt offen.</span>
+          </div>
+        </article>
       </section>
       <section id="rules" hidden>
         <p class="minor">
@@ -494,6 +592,17 @@
             Beim Wechsel zu manuellen Freigaben oder zu einem anderen Ziel gehen die bisherigen Lernprofile
             dieses Servers verloren.
           </p>
+          <fieldset id="identityFields" hidden disabled>
+            <div class="ruleHead">
+              <h3>Konten verknüpfen</h3>
+              <button class="textAction" id="addIdentity" type="button">+ Zuordnung</button>
+            </div>
+            <p>
+              Vergib dieselbe Kennung pro Dienst und Server nur für Konten, die nachweislich zusammengehören.
+              Mit dem Speichern bestätigst du die Zuordnung für die Verhaltensanalyse. Sie erteilt keine Freigabe.
+            </p>
+            <div id="identities"></div>
+          </fieldset>
           <div class="ruleHead">
             <h3 id="grantTitle">Erlaubte Zugriffe</h3>
             <button class="textAction" id="addGrant" type="button">+ Freigabe</button>

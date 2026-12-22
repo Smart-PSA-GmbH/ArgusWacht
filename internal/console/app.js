@@ -10,6 +10,7 @@ const paths = {
   bell: 'M19 11a7 7 0 0 0-14 0c0 3-1 5-2 6h18c-1-1-2-3-2-6M10 21h4M12 2v2',
   server: 'M3 3h18v7H3zM3 14h18v7H3zM6 6.5h2M6 17.5h2',
   learn: 'M3 19V5M3 19h18M6 14l4-5 4 3 6-7M16 5h4v4',
+  history: 'M3 4v5h5M3 9a9 9 0 1 1 0 6M12 7v5l3 2',
   shield: 'M12 2 3 6v5c0 5 5 10 9 11 4-1 9-6 9-11V6zM12 8v5M12 16h.01',
   next: 'm9 6 6 6-6 6',
   down: 'm6 9 6 6 6-6',
@@ -84,6 +85,7 @@ const titles = {
   overview: 'Systemüberwachung',
   learning: 'Lokale Verhaltensanalyse',
   events: 'Ereignisse',
+  incidents: 'Sicherheitsvorfälle',
   rules: 'Alarmregeln',
   groupalarm: 'GroupAlarm',
 };
@@ -124,6 +126,7 @@ function route() {
   $('network').hidden = page !== 'network';
   $('rules').hidden = page !== 'rules';
   $('learning').hidden = page !== 'learning';
+  $('incidents').hidden = page !== 'incidents';
   $('events').hidden = page !== 'overview' && page !== 'events';
   $('seeAll').hidden = page !== 'overview';
   document.querySelectorAll('nav a').forEach((a) => {
@@ -133,7 +136,9 @@ function route() {
     else a.removeAttribute('aria-current');
   });
   if (page === 'learning') loadLearning();
-  $('clock').hidden = page === 'learning';
+  if (page === 'incidents' && state) loadIncidents();
+  else stopIncidents();
+  $('clock').hidden = page === 'learning' || page === 'incidents';
   lastLogs = '';
   resetFlows();
   if (state) render();
@@ -159,6 +164,7 @@ async function refresh() {
     $('connection').textContent = 'Zentrale verbunden';
     $('clock').textContent = 'Aktualisiert um ' + formatTime(Date.now()) + ' Uhr';
     render();
+    if (!previous && page === 'incidents') loadIncidents();
   } catch (err) {
     $('error').hidden = false;
     $('error').textContent = 'Daten konnten nicht aktualisiert werden. Die Anzeige kann veraltet sein.';
@@ -708,7 +714,7 @@ function show(entry) {
 const noticeSignatures = new Map();
 function notices(entries, level) {
   const critical = level === 'risk';
-  const list = $(critical ? 'incidents' : 'warnings');
+  const list = $(critical ? 'recentCritical' : 'warnings');
   const matches = entries.filter((e) => kind(e)[0] === level);
   $(critical ? 'violations' : 'warningCount').textContent = matches.length;
   const recent = matches.slice(0, critical ? 8 : 3);
@@ -1109,11 +1115,13 @@ function render() {
     network: 'Zugänge einrichten, Prüfverfahren wählen und die Überwachung starten.',
     learning: 'Prüfe, welche Zugriffe auf deinen Servern üblich sind.',
     events: 'Die letzten 300 Meldungen der Zentrale. Einträge öffnen für Details.',
+    incidents: 'Durchsuche lokale Aufzeichnungen und öffne einen Eintrag für den zeitlichen Verlauf.',
     rules: 'Schwellen und Versandwege für alle überwachten Server festlegen.',
     groupalarm: 'Separate HTTP-Trigger für Alarme und Messenger-Warnungen',
   }[page];
   $('sendState').textContent = channels || 'Vorschau';
   if (page === 'learning') return;
+  if (page === 'incidents') return suggestIncidentHosts();
   if (page === 'rules') return renderRules();
   if (page === 'network') accessList();
   else if (page === 'groupalarm') form();
@@ -1236,6 +1244,7 @@ const apps = () =>
 function detectionFields() {
   $('sensitivityLabel').hidden = $('adaptiveFields').hidden = $('adaptiveHelp').hidden = !adaptive();
   $('manualHelp').hidden = adaptive();
+  $('identityFields').disabled = $('identityFields').hidden = !adaptive();
   $('grantTitle').textContent = adaptive() ? 'Freigaben (optional)' : 'Erlaubte Zugriffe';
   $('resetLearning').hidden = editing?.detection !== 'adaptive';
 }
@@ -1287,7 +1296,8 @@ function serverFields() {
     ? 'ssh-keygen -lf "%ProgramData%\\ssh\\ssh_host_ed25519_key.pub"'
     : 'ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub';
   $('banTitle').textContent = win() ? 'IPBan' : 'Fail2Ban';
-  for (const row of $('grants').children) grantServices(row, row.querySelector('select').value);
+  for (const row of $('grants').children) accountServices(row, row.querySelector('select').value);
+  for (const row of $('identities').children) accountServices(row, row.querySelector('select').value, true);
 }
 
 function editServer(h) {
@@ -1317,13 +1327,15 @@ function editServer(h) {
   $('ssoInput').checked = h?.collectors.includes('keycloak') || false;
   $('applications').value = (h?.applications || []).join(', ');
   $('grants').replaceChildren();
+  $('identities').replaceChildren();
   serverFields();
-  for (const g of h?.allow || []) addGrant(g);
+  for (const id of h?.identities || []) addAccount(id, true);
+  for (const g of h?.allow || []) addAccount(g);
   $('serverEditor').showModal();
   $('serverEditor').scrollTop = 0;
 }
 
-function grantServices(row, selected) {
+function accountServices(row, selected, identity = false) {
   const select = row.querySelector('select'),
     choices = [];
   if (direct() || $('nativeInput').checked)
@@ -1335,9 +1347,11 @@ function grantServices(row, selected) {
     choices.push(...workloadSources.filter((name) => $(name + 'Input').checked), ...apps());
   }
   select.replaceChildren();
-  if (!choices.length || (selected && !choices.includes(selected)))
+  if (identity || !choices.length || (selected && !choices.includes(selected)))
     select.append(new Option('Dienst auswählen', ''));
-  for (const value of choices) select.append(new Option(service(value), value));
+  for (const value of choices) {
+    if (!identity || value !== 'docker') select.append(new Option(service(value), value));
+  }
   if (choices.includes(selected)) select.value = selected;
   select.onchange();
 }
@@ -1348,7 +1362,7 @@ function actionButton(text, action, cls = 'textAction') {
   el.onclick = action;
   return el;
 }
-function addGrant(g = {}) {
+function addAccount(g = {}, identity = false) {
   const row = node('div', 'grant');
   function field(caption, name, initial, placeholder, tag = 'input') {
     const label = node('label', '', caption);
@@ -1366,11 +1380,47 @@ function addGrant(g = {}) {
     container.append(a, b);
     return container;
   };
+  const lookup = (name) => row.querySelector('[name="' + name + '"]');
+  function hide(name, yes) {
+    const input = lookup(name);
+    input.disabled = input.parentElement.hidden = yes;
+  }
   row.append(
     pair(
       field('Dienst', 'service', '', '', 'select'),
-      field('Freigegebenes Konto', 'user', g.user, win() ? 'WACHE\\dienst' : 'dienst'),
+      field(identity ? 'Konto im Protokoll' : 'Freigegebenes Konto', 'user', g.user, win() ? 'WACHE\\dienst' : 'dienst'),
     ),
+  );
+  const sel = lookup('service');
+  sel.required = lookup('user').required = true;
+  if (identity) {
+    row.append(
+      field('Bereich (optional)', 'scope', g.scope, 'wache'),
+      field('MQTT-Client-ID', 'client_id', g.client_id, 'sensor-01'),
+      field('Gemeinsame Kennung', 'principal', g.principal, 'dienst-41'),
+      actionButton('Zuordnung entfernen', () => row.remove()),
+    );
+    const actor = lookup('principal');
+    actor.required = true;
+    actor.maxLength = 63;
+    actor.pattern = '[a-z0-9][a-z0-9\\-]{0,62}';
+    actor.title = 'Kleinbuchstaben, Ziffern und Bindestriche. Mit Buchstabe oder Ziffer beginnen.';
+    sel.onchange = () => {
+      const kind = sel.value;
+      const realm = kind === 'keycloak';
+      const native = ['ssh', 'rdp', 'network', 'interactive'].includes(kind);
+      lookup('user').placeholder = realm ? 'userId' : native && win() ? 'WACHE\\dienst' : 'dienst';
+      lookup('scope').parentElement.firstChild.textContent = realm ? 'Keycloak-Realm-ID' : 'Bereich (optional)';
+      lookup('scope').required = realm;
+      lookup('client_id').required = kind === 'mqtt';
+      hide('scope', !kind || native || workloadSources.includes(kind));
+      hide('client_id', kind !== 'mqtt');
+    };
+    accountServices(row, g.service, true);
+    $('identities').append(row);
+    return;
+  }
+  row.append(
     field('Quellnetze (CIDR, durch Komma getrennt)', 'sources', g.sources?.join(', '), '10.40.0.10/32'),
     pair(
       field('Aktion', 'action', g.action, 'login'),
@@ -1380,19 +1430,12 @@ function addGrant(g = {}) {
     field('Gemeinsame Kennung für mehrere Dienste (optional)', 'principal', g.principal, 'dienst-41'),
     actionButton('Freigabe entfernen', () => row.remove()),
   );
-  const lookup = (name) => row.querySelector('[name="' + name + '"]');
-  const sel = lookup('service');
-  sel.required = lookup('user').required = true;
   sel.onchange = () => {
     const native = ['ssh', 'rdp', 'network', 'interactive'].includes(sel.value);
     const kind = sel.value,
       docker = kind === 'docker',
       mqtt = kind === 'mqtt',
       kube = kind === 'kubernetes';
-    function hide(name, yes) {
-      const input = lookup(name);
-      input.disabled = input.parentElement.hidden = yes;
-    }
     hide('sources', docker || kind === 'interactive');
     hide('principal', docker);
     hide('user', docker);
@@ -1437,7 +1480,7 @@ function addGrant(g = {}) {
     };
     action.onchange();
   };
-  grantServices(row, g.service);
+  accountServices(row, g.service);
   $('grants').append(row);
 }
 function registration() {
@@ -1446,7 +1489,6 @@ function registration() {
     platform: $('platform').value,
     method: $('method').value,
     collectors: [],
-    allow: [],
   };
   if (!editing || editing.detection || adaptive()) r.detection = $('detection').value;
   if (adaptive()) {
@@ -1477,7 +1519,13 @@ function registration() {
     }
     if (!r.collectors.length) throw Error('Bitte eine Quelle für den Sammler auswählen.');
   }
-  for (const row of $('grants').children) {
+  r.allow = readAccounts('grants');
+  if (adaptive()) r.identities = readAccounts('identities');
+  return r;
+}
+
+function readAccounts(container) {
+  return Array.from($(container).children, (row) => {
     const g = {};
     for (const el of row.querySelectorAll('input,select')) {
       const value =
@@ -1485,9 +1533,8 @@ function registration() {
       if (el.disabled || !value) continue;
       g[el.name] = el.name === 'sources' ? value.split(/[\s,]+/).filter(Boolean) : value;
     }
-    r.allow.push(g);
-  }
-  return r;
+    return g;
+  });
 }
 
 async function changeServer(operation, server, revision = state.config.revision, password) {
@@ -1797,7 +1844,8 @@ function closeEditor() {
 for (const el of document.querySelectorAll('.addServer')) el.onclick = () => editServer();
 $('cancelServer').onclick = $('discardServer').onclick = closeEditor;
 $('serverEditor').oncancel = () => ($('sshPassword').value = '');
-$('addGrant').onclick = () => addGrant();
+$('addIdentity').onclick = () => addAccount({}, true);
+$('addGrant').onclick = () => addAccount();
 $('detection').onchange = detectionFields;
 $('publicSSH').onchange = () => {
   $('fingerprint').value = '';
@@ -1830,7 +1878,11 @@ $('serverForm').onsubmit = async (e) => {
       ['detection', 'method', 'address', 'port', 'fingerprint', 'public_ssh'].some(
         (key) => (editing[key] || '') !== (server[key] || ''),
       ) &&
-      !confirm('Diese Änderung löscht die Lernprofile dieses Servers. Trotzdem speichern?')
+      !confirm(
+        !adaptive() && editing.identities?.length
+          ? 'Diese Änderung löscht die Lernprofile und Kontozuordnungen dieses Servers. Trotzdem speichern?'
+          : 'Diese Änderung löscht die Lernprofile dieses Servers. Trotzdem speichern?',
+      )
     )
       return;
     const password = passwordLogin() && !state.config.demo ? $('sshPassword').value || undefined : undefined;
@@ -2023,6 +2075,561 @@ $('nextProfiles').onclick = () => moveProfiles(1);
 $('refreshLearning').onclick = () => loadLearning();
 $('approveProfiles').onclick = () => loadLearning('approve');
 $('discardProfiles').onclick = () => loadLearning('discard');
+
+// Keep submitted filters separate from the form while the operator edits it.
+// Pagination uses the server's receipt order, independently of event times.
+let incidentQuery = { level: 'incident' };
+let incidentPages = [0];
+let incidentNext = 0;
+let incidentRequest, historyRequest, historyRow, comparisonRequest;
+const incidentItems = new WeakMap();
+const feedbackEditors = new WeakMap();
+const feedbackPath = '/api/incidents/feedback';
+const feedbackLabels = {
+  unreviewed: 'Unbewertet',
+  legitimate: 'Berechtigter Zugriff',
+  incident: 'Bestätigter Sicherheitsvorfall',
+  false_positive: 'Fehlalarm',
+  maintenance: 'Geplante Wartung',
+  unclear: 'Ungeklärt',
+};
+for (const [value, label] of Object.entries(feedbackLabels))
+  $('incidentFeedback').append(new Option(label, value));
+const deliveryLabels = { pending: 'Ungeklärt', accepted: 'Angenommen', preview: 'Vorschau' };
+const incidentResults = {
+  allowed: 'Freigegeben', failed: 'Fehlversuch', adaptive: 'Verhaltensanalyse',
+  observed_allowed: 'Beobachtet und freigegeben', observed_unverified: 'Ausgang ungeklärt',
+  ban: 'IP-Sperre', unban: 'IP-Sperre aufgehoben', container_review: 'Containeraktion prüfen',
+};
+function suggestIncidentHosts() {
+  const list = $('incidentHosts');
+  const hosts = state.hosts.map((h) => h.name);
+  if (list.options.length !== hosts.length || hosts.some((name, i) => list.options[i].value !== name))
+    list.replaceChildren(...hosts.map((name) => new Option(name, name)));
+}
+function stopIncidents() {
+  incidentRequest?.abort();
+  historyRequest?.abort();
+  closeModelComparison();
+}
+function incidentPage(filters, before, signal) {
+  const query = new URLSearchParams({ limit: '50', ...filters });
+  if (before) query.set('before', String(before));
+  return request('/api/incidents?' + query, { headers: { 'X-Monitor': '1' }, signal });
+}
+async function loadFeedbackSummary(signal) {
+  const box = $('incidentFeedbackSummary');
+  try {
+    const data = await request(feedbackPath, { headers: { 'X-Monitor': '1' }, signal });
+    if (signal.aborted) return;
+    const counts = Object.entries(feedbackLabels).map(([key, label]) => {
+      const count = node('span');
+      count.append(node('strong', '', data[key].toLocaleString('de-DE')), ' ' + label);
+      return count;
+    });
+    box.replaceChildren(node('strong', '', 'Bewertungen im gesamten Archiv'), ...counts);
+  } catch {
+    if (!signal.aborted) box.textContent = 'Die Übersicht der Bewertungen ist derzeit nicht verfügbar.';
+  }
+}
+function closeModelComparison() {
+  comparisonRequest?.abort();
+  $('incidentModels').open = false;
+  $('incidentModelGroups').replaceChildren();
+  $('incidentModelResults').hidden = true;
+  $('incidentModelStatus').textContent = '';
+}
+function showModelComparison(data) {
+  const headers = $('incidentModelResults').querySelectorAll('thead th');
+  const rows = $('incidentModelGroups');
+  rows.replaceChildren();
+  const count = (value) => value.toLocaleString('de-DE');
+  const verdicts = (item) => item.known ? count(item.unusual) + ' von ' + count(item.known) : '–';
+  for (const [label, name] of Object.entries(feedbackLabels)) {
+    const group = data.groups?.[label];
+    if (label === 'unreviewed' || !group?.total) continue;
+    const row = node('tr');
+    const heading = node('th', '', name);
+    heading.scope = 'row';
+    row.append(heading);
+    const cells = [count(group.total), verdicts(group.transformer), verdicts(group.frequency),
+      verdicts(group.combined), count(group.disagreements)];
+    cells.forEach((value, i) => {
+      const cell = node('td', '', value);
+      cell.dataset.label = headers[i + 1].textContent;
+      row.append(cell);
+    });
+    rows.append(row);
+  }
+  const empty = !rows.childElementCount;
+  $('incidentModelResults').hidden = empty;
+  const status = 'Bis zu ' + count(data.limit) + ' zuletzt geänderte Bewertungen im gesamten Archiv · ' +
+    count(data.reviewed) + ' geprüft · ' + count(data.hybrid) + ' mit beiden Modellen';
+  $('incidentModelStatus').textContent = status + (empty
+    ? '. Für den Vergleich einen Eintrag aus dem Hybridbetrieb öffnen und die manuelle Bewertung speichern.'
+    : ' · Stand ' + formatTime(Date.now()) + ' Uhr');
+}
+async function loadModelComparison() {
+  const panel = $('incidentModels');
+  if (page !== 'incidents' || panel.hidden || !panel.open) return;
+  comparisonRequest?.abort();
+  const controller = new AbortController();
+  comparisonRequest = controller;
+  const status = $('incidentModelStatus');
+  status.textContent = 'Modellvergleich wird geladen …';
+  try {
+    const data = await request(feedbackPath + '/models', { headers: { 'X-Monitor': '1' }, signal: controller.signal });
+    if (!controller.signal.aborted) showModelComparison(data);
+  } catch {
+    if (controller.signal.aborted) return;
+    $('incidentModelResults').hidden = true;
+    status.textContent = 'Modellvergleich konnte nicht geladen werden. Bitte erneut aktualisieren.';
+  }
+}
+$('incidentModels').ontoggle = () => {
+  if ($('incidentModels').open) loadModelComparison();
+  else closeModelComparison();
+};
+$('incidentModelRefresh').onclick = loadModelComparison;
+
+function incidentAnalysis(analysis) {
+  const box = node('div', 'incidentAnalysis');
+  if (!analysis) {
+    box.hidden = true;
+    return box;
+  }
+  const score = node('div');
+  score.append(node('strong', '', 'Risikowert · ' + analysis.score + ' von 100 Punkten'),
+    node('p', 'minor', 'Die Regeln vergeben Punkte. Der Wert ist keine Angriffswahrscheinlichkeit.'));
+  for (const factor of analysis.factors || []) {
+    const line = node('div', 'incidentFactor');
+    line.append(node('span', '', factor.label), node('strong', '', (factor.points > 0 ? '+' : '') + factor.points));
+    score.append(line);
+  }
+  box.append(score);
+  if (analysis.models?.length || analysis.explanation || analysis.sequence?.length) {
+    const context = node('div');
+    context.append(node('strong', '', 'Modellanalyse'));
+    if (analysis.explanation) context.append(node('p', '', analysis.explanation));
+    if (analysis.sequence?.length) context.append(node('p', 'minor', 'Ablauf · ' + analysis.sequence.join(' → ')));
+    if (analysis.models?.some((model) => model.known))
+      context.append(node('p', 'minor', 'Die Modelle schätzen, wie wahrscheinlich die nächste Aktion im beobachteten Ablauf war. Die Prozentwerte geben keine Angriffswahrscheinlichkeit an.'));
+    for (const model of analysis.models || []) {
+      const line = node('div', 'incidentFactor');
+      line.append(node('span', '', model.name));
+      if (model.known && Number.isFinite(model.probability)) {
+        const probability = model.probability.toLocaleString('de-DE', { style: 'percent', maximumSignificantDigits: 3 });
+        line.append(node('strong', model.unusual ? 'hintTag' : '', probability + (model.unusual ? ' · Auffällig' : ' · Unauffällig')));
+      } else line.append(node('span', 'minor', 'Keine Vergleichsdaten'));
+      context.append(line);
+    }
+    box.append(context);
+  }
+  return box;
+}
+
+// Keep the operator's draft separate from snapshots arriving via both polls.
+function createFeedbackEditor(row) {
+  const form = node('form', 'incidentReview');
+  const label = node('label', '', 'Manuelle Bewertung');
+  const select = node('select');
+  const save = node('button', 'primary', 'Bewertung speichern');
+  const status = node('span', 'minor');
+  status.setAttribute('role', 'status');
+  select.append(new Option('Bewertung auswählen', ''));
+  select.required = true;
+  for (const [key, name] of Object.entries(feedbackLabels)) {
+    if (key !== 'unreviewed') select.append(new Option(name, key));
+  }
+  label.append(select);
+  form.append(status, label, save, node('span', 'minor', 'Die Bewertung erteilt keine Freigabe und trainiert kein Modell.'));
+  row.querySelector('.incidentAnalysis').after(form);
+  const current = () => incidentItems.get(row).item;
+  let draft, savedRevision, saving = false, problem = '';
+  function sync() {
+    const feedback = current().feedback;
+    if (draft && draft.label === feedback?.label) draft = null;
+    const conflict = draft && draft.revision !== (feedback?.revision || 0);
+    const saved = feedback ? feedbackLabels[feedback.label] + ' · ' + new Date(feedback.updated_at).toLocaleString('de-DE') : 'Unbewertet';
+    const value = draft?.label || feedback?.label || '';
+    if (select.value !== value) select.value = value;
+    select.disabled = saving;
+    save.disabled = saving || !draft || value === feedback?.label;
+    save.textContent = saving ? 'Speichert …' : conflict ? 'Änderung bestätigen' : 'Bewertung speichern';
+    form.toggleAttribute('data-draft', !!draft);
+    const note = problem || (conflict ? 'Bewertung wurde inzwischen geändert.' :
+      savedRevision && feedback?.revision === savedRevision ? 'Bewertung gespeichert' : '');
+    status.className = conflict || problem ? 'minor hintTag' : 'minor';
+    status.textContent = [note, draft ? 'Aktueller Stand' : '', saved].filter(Boolean).join(' · ');
+  }
+  select.onchange = () => {
+    const feedback = current().feedback;
+    draft = select.value && select.value !== feedback?.label
+      ? { label: select.value, revision: feedback?.revision || 0 } : null;
+    problem = '';
+    savedRevision = null;
+    sync();
+  };
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    if (save.disabled || !draft || saving) return;
+    const { seq, id, feedback } = current();
+    saving = true;
+    problem = '';
+    sync();
+    try {
+      const response = await fetch(feedbackPath, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Monitor': '1' },
+        body: JSON.stringify({ seq, id, label: draft.label, revision: feedback?.revision || 0 }),
+      });
+      if (response.status === 409) {
+        // The current feedback filter may now exclude this event entirely.
+        const data = await incidentPage({ level: 'all', limit: '1' }, seq + 1);
+        const latest = data.items[0];
+        if (latest?.seq !== seq || latest.id !== id) throw Error();
+        updateIncidentRow(row, latest);
+        problem = 'Nicht gespeichert. Bitte die aktuelle Bewertung prüfen.';
+      } else {
+        if (!response.ok) throw Error();
+        const stored = await response.json();
+        draft = null;
+        updateIncidentRow(row, { ...current(), feedback: stored });
+        savedRevision = stored.revision;
+        loadModelComparison();
+      }
+      loadIncidents(true);
+    } catch {
+      problem = 'Speichern nicht bestätigt. Bitte aktualisieren und die Bewertung prüfen.';
+    } finally {
+      saving = false;
+      sync();
+    }
+  };
+  feedbackEditors.set(row, sync);
+  sync();
+}
+function deliveryText(value) {
+  return value ? (Object.hasOwn(deliveryLabels, value) ? deliveryLabels[value] : 'Unbekannt') : 'Kein Versand';
+}
+function incidentTitle(item) {
+  return state?.config.rules?.find((r) => r.code === item.rule)?.title ||
+    item.reason || item.rule ||
+    (Object.hasOwn(incidentResults, item.result) ? incidentResults[item.result] : item.result) ||
+    item.action || 'Ereignis';
+}
+function incidentRisk(item) {
+  const cls = item.risk === 'critical' ? 'risk' : ['medium', 'high'].includes(item.risk) ? 'hintTag' : 'info';
+  return node('span', 'tag ' + cls, Object.hasOwn(riskLabels, item.risk) ? riskLabels[item.risk] : 'Unbekannt');
+}
+function incidentDelivery(item) {
+  const delivery = node('span', 'incidentDelivery');
+  for (const [name, value] of [['Alarm', item.alarm], ['Messenger', item.messenger]]) {
+    if (value) delivery.append(node('span', value === 'pending' ? 'hintTag' : '', name + ' · ' + deliveryText(value)));
+  }
+  if (!delivery.childElementCount) delivery.textContent = item.suppressed ? 'Wiederholung' : 'Kein Versand';
+  return delivery;
+}
+function incidentRow(item) {
+  const row = node('details');
+  row.name = 'incident';
+  const summary = node('summary', 'incidentLine');
+  const body = node('div', 'incidentBody');
+  const heading = node('div', 'actions');
+  heading.append(
+    node('strong', '', 'Zeitlicher Verlauf'),
+    node('span', 'minor', (item.linked ? 'Verknüpfte Konten auf allen Servern' :
+      item.account ? 'Gleicher Server und gleiches Konto' : 'Gleicher Server') + ' · 10 Min. davor und danach'),
+    actionButton('Zeitraum in der Liste öffnen', () => openIncidentWindow(item)),
+  );
+  body.append(node('dl'), incidentAnalysis(item.analysis), heading, node('div', 'incidentHistory'));
+  row.append(summary, body);
+  row.ontoggle = () => {
+    if (!row.open) {
+      if (historyRow === row) {
+        historyRequest?.abort();
+        historyRow = null;
+      }
+      return;
+    }
+    if (!row.isConnected || page !== 'incidents') return;
+    if (historyRow && historyRow !== row) historyRow.open = false;
+    historyRow = row;
+    if (!feedbackEditors.has(row)) createFeedbackEditor(row);
+    loadIncidentHistory(row);
+  };
+  updateIncidentRow(row, item);
+  return row;
+}
+function updateIncidentRow(row, item) {
+  const title = incidentTitle(item);
+  const old = incidentItems.get(row);
+  // A slow GET can complete after a newer feedback revision has been saved.
+  if (old?.item.feedback?.revision > (item.feedback?.revision || 0))
+    item = { ...item, feedback: old.item.feedback };
+  if (old && old.title === title && JSON.stringify(old.item) === JSON.stringify(item)) return;
+  incidentItems.set(row, { item, title });
+  feedbackEditors.get(row)?.();
+  if (old && JSON.stringify(old.item.analysis) !== JSON.stringify(item.analysis))
+    row.querySelector('.incidentAnalysis').replaceWith(incidentAnalysis(item.analysis));
+  const stamp = node('time', '', formatTime(item.at));
+  stamp.dateTime = item.at;
+  stamp.append(node('small', '', new Date(item.at).toLocaleDateString('de-DE')));
+  const identity = node('span');
+  identity.append(node('strong', '', item.host || '–'), node('small', '', item.account || 'Ohne Konto'));
+  if (item.ip) identity.append(node('small', '', item.ip));
+  const risk = node('span');
+  risk.append(incidentRisk(item));
+  if (item.analysis) risk.append(node('small', '', item.analysis.score + ' / 100'));
+  const detail = node('span', 'incidentSummary');
+  detail.append(node('strong', '', title), node('small', '', [service(item.service), item.action].filter(Boolean).join(' · ')));
+  if (item.feedback) detail.append(node('small', 'incidentVerdict', feedbackLabels[item.feedback.label]));
+  row.querySelector('summary').replaceChildren(stamp, risk, identity, detail, incidentDelivery(item), icon('next'));
+  const facts = row.querySelector('dl');
+  facts.replaceChildren();
+  for (const [label, value] of [
+    ['Ereigniszeit', new Date(item.at).toLocaleString('de-DE')], ['Quelladresse', item.ip],
+    ['Bereich', item.scope], ['Ergebnis', item.result], ['Regelcode', item.rule],
+    ['Begründung', item.reason], ['Versandweg nach Regel', fact('route', item.route)],
+    ['Alarm', deliveryText(item.alarm)], ['Messenger', deliveryText(item.messenger)],
+    ['Wiederholung unterdrückt', item.suppressed ? 'Ja' : 'Nein'], ['Ereignis-ID', item.id],
+  ]) {
+    if (value) facts.append(node('dt', '', label), node('dd', '', value));
+  }
+}
+function incidentWindow(item) {
+  const at = Date.parse(item.at);
+  const filters = {
+    level: 'all',
+    since: new Date(at - 600000).toISOString(),
+    until: new Date(at + 600000).toISOString(),
+  };
+  if (item.linked) filters.related_to = item.seq;
+  else {
+    filters.host = item.host;
+    if (item.account) filters.account = item.account;
+  }
+  return filters;
+}
+async function loadIncidentHistory(row) {
+  historyRequest?.abort();
+  const controller = new AbortController();
+  historyRequest = controller;
+  const entry = incidentItems.get(row).item;
+  const box = row.querySelector('.incidentHistory');
+  if (!box.childNodes.length) box.textContent = 'Verlauf wird geladen …';
+  try {
+    const data = await incidentPage(incidentWindow(entry), 0, controller.signal);
+    if (controller.signal.aborted || row !== historyRow || !row.open) return;
+    if (!data.available) throw Error();
+    const at = Date.parse(entry.at);
+    const currentEntry = data.items.find((item) => item.seq === entry.seq) || entry;
+    updateIncidentRow(row, currentEntry);
+    const related = data.items.filter((item) => item.seq !== entry.seq);
+    const distance = (item) => Math.abs(Date.parse(item.at) - at);
+    const nearby = related.sort((a, b) => distance(a) - distance(b)).slice(0, 8);
+    nearby.push(currentEntry);
+    nearby.sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || a.seq - b.seq);
+    const list = node('ol');
+    for (const item of nearby) {
+      const current = item.seq === entry.seq;
+      const line = node('li', current ? 'current' : '');
+      const time = node('time', '', formatTime(item.at));
+      if (new Date(item.at).toDateString() !== new Date(entry.at).toDateString())
+        time.append(node('small', '', new Date(item.at).toLocaleDateString('de-DE')));
+      time.dateTime = item.at;
+      time.title = new Date(item.at).toLocaleString('de-DE');
+      line.append(time, incidentRisk(item), node('span', '', [entry.linked && item.host, entry.linked && item.account,
+        service(item.service), item.action, item.ip].filter(Boolean).join(' · ')),
+        node('span', '', (current ? 'Auswahl · ' : '') + incidentTitle(item)));
+      list.append(line);
+    }
+    box.replaceChildren(list);
+    if (data.next || related.length > 8)
+      box.append(node('p', 'minor', 'Ausschnitt aus den jüngsten Treffern. Öffne den Zeitraum in der Liste, um alle Seiten zu sehen.'));
+    else if (!related.length) box.append(node('p', 'minor', 'Keine weiteren passenden Ereignisse in diesem Zeitraum.'));
+  } catch {
+    if (!controller.signal.aborted) box.textContent = 'Verlauf konnte nicht geladen werden.';
+  } finally {
+    if (historyRequest === controller) historyRequest = null;
+  }
+}
+function showIncidentPage(data, automatic) {
+  const rows = $('incidentRows');
+  rows.querySelector('.incidentLoading')?.remove();
+  const previous = [...rows.querySelectorAll('details')];
+  const bySeq = new Map(data.items.map((item) => [item.seq, item]));
+  const same = previous.length === data.items.length &&
+    previous.every((row, i) => incidentItems.get(row).item.seq === data.items[i].seq);
+  // A new event must never move a focused row, close its details or change
+  // the cursor attached to the visible page while someone is reading it.
+  const reading = rows.contains(document.activeElement) || rows.querySelector('details[open], [data-draft]');
+  const defer = automatic && !same && reading;
+  $('incidentChanges').hidden = !defer;
+  if (defer || same) {
+    for (const row of previous) {
+      const item = bySeq.get(incidentItems.get(row).item.seq);
+      if (item) updateIncidentRow(row, item);
+    }
+    if (historyRow?.open && !historyRequest) loadIncidentHistory(historyRow);
+    if (defer) return;
+  } else {
+    historyRequest?.abort();
+    historyRow = null;
+    rows.replaceChildren(...data.items.map(incidentRow));
+  }
+  if (!data.items.length && !rows.querySelector('.empty')) rows.replaceChildren(empty('Keine Einträge für diese Auswahl.'));
+  incidentNext = data.next || 0;
+  $('incidentPrevious').disabled = incidentPages.length === 1;
+  $('incidentNext').disabled = !incidentNext;
+  $('incidentCount').textContent = 'Seite ' + incidentPages.length + ' · ' + data.items.length +
+    (data.items.length === 1 ? ' Eintrag' : ' Einträge');
+  $('incidentUpdated').textContent = 'Nach Eingang, neueste zuerst · Stand ' + formatTime(Date.now()) + ' Uhr';
+}
+async function loadIncidents(automatic = false) {
+  if (!state || page !== 'incidents') return;
+  incidentRequest?.abort();
+  const controller = new AbortController();
+  incidentRequest = controller;
+  const store = $('incidentStore');
+  try {
+    const data = await incidentPage(incidentQuery, incidentPages.at(-1), controller.signal);
+    if (controller.signal.aborted) return;
+    $('incidentError').hidden = true;
+    store.className = 'status ' + (data.available ? 'online' : 'disabled');
+    store.textContent = data.available ? 'Verfügbar' : 'Inaktiv';
+    $('incidentUnavailable').hidden = data.available;
+    $('incidentPending').hidden = $('incidentRetention').hidden = $('incidentFeedbackSummary').hidden =
+      $('incidentModels').hidden = $('incidentFilters').hidden = $('incidentResults').hidden = !data.available;
+    if (!data.available) {
+      closeModelComparison();
+      historyRequest?.abort();
+      historyRow = null;
+      $('incidentRows').replaceChildren();
+      $('incidentUnavailable').textContent = state?.config.demo
+        ? 'Die Demo speichert keine Sicherheitsvorfälle. Beispieldaten findest du unter Ereignisse.'
+        : 'Die Sicherheitsdatenbank ist deaktiviert. Das Live-Protokoll findest du unter Ereignisse.';
+      return;
+    }
+    const { pending, retention } = data;
+    $('incidentPending').textContent = pending === 1 ? '1 Eintrag mit offenem Versand' : pending + ' Einträge mit offenem Versand';
+    $('incidentPending').className = 'textAction' + (pending ? ' hintTag' : '');
+    $('incidentRetention').textContent = 'Aufbewahrung in Tagen · Normale Ereignisse ' + retention.normal +
+      ' · Warnungen ' + retention.warning + ' · Vorfälle ' + retention.incident + ' · Versandbelege ' + retention.receipts;
+    showIncidentPage(data, automatic);
+    await loadFeedbackSummary(controller.signal);
+  } catch {
+    if (controller.signal.aborted) return;
+    store.className = 'status error';
+    store.textContent = 'Abfrage fehlgeschlagen';
+    $('incidentRows').querySelector('.incidentLoading')?.remove();
+    $('incidentError').textContent = 'Die Sicherheitsdatenbank konnte nicht abgefragt werden. Die Anzeige kann veraltet sein.';
+    $('incidentError').hidden = false;
+  } finally {
+    if (incidentRequest === controller) incidentRequest = null;
+  }
+}
+function browseIncidents(reset) {
+  if (reset) incidentPages = [0];
+  incidentNext = 0;
+  historyRequest?.abort();
+  historyRow = null;
+  $('incidentRows').replaceChildren(node('div', 'empty incidentLoading', 'Einträge werden geladen …'));
+  $('incidentNext').disabled = true;
+  $('incidentPrevious').disabled = incidentPages.length === 1;
+  $('incidentUpdated').textContent = $('incidentCount').textContent = '';
+  $('incidentChanges').hidden = true;
+  loadIncidents();
+}
+function openIncidentWindow(item) {
+  const period = incidentWindow(item);
+  const local = (iso) => {
+    const date = new Date(iso);
+    return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  };
+  $('incidentHost').value = period.host || '';
+  $('incidentAccount').value = period.account || '';
+  $('incidentAccount').setCustomValidity('');
+  const link = $('incidentLinkedFilter');
+  link.hidden = !item.linked;
+  link.dataset.seq = period.related_to || '';
+  link.textContent = 'Verknüpfte Konten für ' + item.account + ' · Filter entfernen';
+  $('incidentLevel').value = 'all';
+  $('incidentFeedback').value = '';
+  $('incidentSince').value = local(period.since);
+  $('incidentUntil').value = local(period.until);
+  $('incidentUntil').setCustomValidity('');
+  $('incidentFilters').requestSubmit();
+  $('incidentHost').focus({ preventScroll: true });
+  $('incidentFilters').scrollIntoView();
+}
+$('incidentFilters').oninput = () => {
+  $('incidentAccount').setCustomValidity('');
+  $('incidentUntil').setCustomValidity('');
+  $('incidentDraft').hidden = false;
+};
+$('incidentFilters').onsubmit = (event) => {
+  event.preventDefault();
+  const since = $('incidentSince').value;
+  const until = $('incidentUntil').value;
+  if ((since && !Number.isFinite(Date.parse(since))) || (until && !Number.isFinite(Date.parse(until)))) {
+    $('incidentUntil').setCustomValidity('Bitte einen gültigen Zeitraum wählen.');
+    $('incidentUntil').reportValidity();
+    return;
+  }
+  if (since && until && Date.parse(since) > Date.parse(until)) {
+    $('incidentUntil').setCustomValidity('Das Ende muss nach dem Beginn liegen.');
+    $('incidentUntil').reportValidity();
+    return;
+  }
+  const filters = { level: $('incidentLevel').value };
+  if ($('incidentFeedback').value) filters.feedback = $('incidentFeedback').value;
+  const host = $('incidentHost').value.trim(), account = $('incidentAccount').value.trim();
+  if (!$('incidentLinkedFilter').hidden) filters.related_to = $('incidentLinkedFilter').dataset.seq;
+  if (new TextEncoder().encode(account).length > 512) {
+    $('incidentAccount').setCustomValidity('Der Kontoname darf in UTF-8 höchstens 512 Byte lang sein.');
+    $('incidentAccount').reportValidity();
+    return;
+  }
+  if (host) filters.host = host;
+  if (account) filters.account = account;
+  if (since) filters.since = new Date(since).toISOString();
+  if (until) filters.until = new Date(Date.parse(until) + 59999).toISOString();
+  incidentQuery = filters;
+  $('incidentDraft').hidden = true;
+  browseIncidents(true);
+};
+function clearIncidentFilters(level) {
+  $('incidentFilters').reset();
+  $('incidentLinkedFilter').hidden = true;
+  $('incidentAccount').setCustomValidity('');
+  $('incidentUntil').setCustomValidity('');
+  $('incidentLevel').value = level;
+  $('incidentFilters').requestSubmit();
+}
+$('incidentLinkedFilter').onclick = () => {
+  $('incidentLinkedFilter').hidden = true;
+  $('incidentFilters').requestSubmit();
+};
+$('incidentReset').onclick = () => clearIncidentFilters('incident');
+$('incidentPending').onclick = () => clearIncidentFilters('pending');
+$('incidentRefresh').onclick = () => {
+  loadIncidents();
+  loadModelComparison();
+};
+$('incidentChanges').onclick = () => loadIncidents();
+function turnIncidentPage(forward) {
+  if (forward) incidentPages.push(incidentNext);
+  else incidentPages.pop();
+  browseIncidents(false);
+  $('incidentHeading').focus({ preventScroll: true });
+  $('incidentResults').scrollIntoView();
+}
+$('incidentPrevious').onclick = () => turnIncidentPage(false);
+$('incidentNext').onclick = () => turnIncidentPage(true);
+setInterval(() => {
+  if (!document.hidden && !incidentRequest) loadIncidents(true);
+}, 10000);
 
 window.addEventListener('hashchange', route);
 route();
