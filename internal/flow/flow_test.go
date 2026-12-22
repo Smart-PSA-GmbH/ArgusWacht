@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -165,5 +166,33 @@ func TestRelay(t *testing.T) {
 	}
 	if err := client.Send(context.Background(), Alert{Host: "linux"}.Button()); err != nil || calls.Load() != 1 {
 		t.Fatalf("relay POST failed: %v", err)
+	}
+}
+
+func TestOnlyRetryFailureToConnect(t *testing.T) {
+	for _, op := range []string{"dial", "write", "read"} {
+		t.Run(op, func(t *testing.T) {
+			c, err := New(triggerBase + triggerID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var calls int
+			c.httpClient.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				defer r.Body.Close()
+				calls++
+				var a Alert
+				if err := json.NewDecoder(r.Body).Decode(&a); err != nil || a.IncidentID != "fixed-id" {
+					t.Fatal("request body missing")
+				}
+				if calls == 1 {
+					return nil, &net.OpError{Op: op, Err: errors.New("synthetic transport failure")}
+				}
+				return &http.Response{StatusCode: 202, Body: http.NoBody}, nil
+			})
+			err = c.Send(t.Context(), Alert{IncidentID: "fixed-id"})
+			if op == "dial" && (err != nil || calls != 2) || op != "dial" && (err == nil || calls != 1) {
+				t.Fatalf("calls=%d err=%v", calls, err)
+			}
+		})
 	}
 }

@@ -22,4 +22,8 @@ admin-password.txt
 *.log
 *.cursor
 *.bin
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite-journal
 identity-*.zip

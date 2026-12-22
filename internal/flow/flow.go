@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -112,24 +113,38 @@ func (c *Client) Send(ctx context.Context, alert Alert) error {
 	if err != nil {
 		return errors.New("Alarmmeldung konnte nicht als JSON kodiert werden")
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.url, bytes.NewReader(body))
-	if err != nil {
-		return errors.New("GroupAlarm-Anfrage konnte nicht erstellt werden")
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "application/json")
-	req.GetBody = nil
+	// Only a failed connection attempt is safe to repeat. Once a request
+	// might have reached the trigger, leave it for reconciliation.
+	ctx, cancel := context.WithTimeout(ctx, c.httpClient.Timeout)
+	defer cancel()
+	for attempt := 0; ; attempt++ {
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.url, bytes.NewReader(body))
+		if err != nil {
+			return errors.New("GroupAlarm-Anfrage konnte nicht erstellt werden")
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json")
+		req.GetBody = nil
 
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		// net/http errors can contain the secret trigger URL.
-		return errors.New("HTTP-Übertragung an GroupAlarm fehlgeschlagen, Annahme unklar")
+		resp, err := c.httpClient.Do(req)
+		if err != nil {
+			var dial *net.OpError
+			if attempt == 0 && ctx.Err() == nil && errors.As(err, &dial) && dial.Op == "dial" {
+				select {
+				case <-time.After(250 * time.Millisecond):
+					continue
+				case <-ctx.Done():
+				}
+			}
+			// net/http errors can contain the secret trigger URL.
+			return errors.New("HTTP-Übertragung an GroupAlarm fehlgeschlagen, Annahme unklar")
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			return fmt.Errorf("GroupAlarm-HTTP-Trigger antwortete mit HTTP %d", resp.StatusCode)
+		}
+		return nil
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("GroupAlarm-HTTP-Trigger antwortete mit HTTP %d", resp.StatusCode)
-	}
-	return nil
 }
 
 const WarningType = "IT-Sicherheitswarnung"

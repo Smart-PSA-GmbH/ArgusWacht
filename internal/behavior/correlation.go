@@ -83,12 +83,16 @@ func (c *Correlator) expire(now time.Time) {
 // or a trusted directory mapping. A raw username is not a principal. Replays
 // of one scoped ID return its original findings for delivery retries.
 func (c *Correlator) Observe(host, principal string, e event.Record, enabled func(string, string) bool) Signals {
+	return c.ObserveAt(host, principal, e, enabled, time.Now())
+}
+
+// ObserveAt preserves the original receipt time when restoring a short window.
+func (c *Correlator) ObserveAt(host, principal string, e event.Record, enabled func(string, string) bool, now time.Time) Signals {
 	if host == "" || principal == "" || e.ID == "" || e.Time.IsZero() || strings.TrimSpace(e.User) == "" ||
 		e.Observed || e.Service == "fail2ban" || e.Service == "ipban" || e.Service == "docker" ||
 		e.Service == "kubernetes" && e.User == "system:anonymous" || enabled != nil && !enabled(host, e.Service) {
 		return Signals{}
 	}
-	now := time.Now()
 	key := correlationKey{host, e.Service, e.Scope, e.ID}
 	if prev := c.byID[key]; prev != nil && now.Sub(prev.received) <= correlationWindow {
 		return prev.signals

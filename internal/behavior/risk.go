@@ -22,6 +22,7 @@ type Context struct {
 	Directory          string
 	AfterBan           bool
 	Unusual            bool
+	ModelConflict      bool
 }
 
 type Assessment struct {
@@ -70,17 +71,29 @@ func LoginFailure(attempts, threshold int) Assessment {
 // Only confirmed events with no warning can contribute observations.
 // The local clock controls both the learning period and distinct-day counts.
 func (s *Store) Assess(h policy.Host, e event.Record, r policy.Result, ctx Context) Assessment {
+	return s.assess(h, e, r, ctx, true)
+}
+
+// Preview computes the decision for the archive without counting an event
+// the sender might have to retry. Assess applies learning after persistence.
+func (s *Store) Preview(h policy.Host, e event.Record, r policy.Result, ctx Context) Assessment {
+	return s.assess(h, e, r, ctx, false)
+}
+
+func (s *Store) assess(h policy.Host, e event.Record, r policy.Result, ctx Context, learn bool) Assessment {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.now().UTC()
 	b := s.data.Hosts[h.Name]
 	if b == nil || b.Platform != h.Platform || b.Instance != h.Instance {
-		if b != nil {
+		if learn && b != nil {
 			s.count -= len(b.Profiles)
 		}
 		b = &baseline{Platform: h.Platform, Instance: h.Instance, Started: now}
-		s.data.Hosts[h.Name] = b
-		s.dirty = true
+		if learn {
+			s.data.Hosts[h.Name] = b
+			s.dirty = true
+		}
 	}
 	p := pattern(h, e)
 	var exact *Profile
@@ -92,11 +105,14 @@ func (s *Store) Assess(h policy.Host, e event.Record, r policy.Result, ctx Conte
 	}
 	a := Assessment{Risk: "low", Learned: exact != nil && exact.Approved}
 	a.evaluate(h, e, r, p, b, ctx, now)
-	if a.Risk != "low" || !e.Success || e.Observed || r == policy.Block || r == policy.Release || ctx.Unusual {
+	if a.Risk != "low" || !e.Success || e.Observed || r == policy.Block || r == policy.Release || ctx.Unusual || ctx.ModelConflict {
 		return a
 	}
 	if now.Sub(e.Time) > 24*time.Hour || e.Time.After(now.Add(5*time.Minute)) {
 		a.Reasons = append(a.Reasons, "Zeitstempel außerhalb des Lernfensters")
+		return a
+	}
+	if !learn {
 		return a
 	}
 	if exact == nil {
@@ -205,6 +221,9 @@ func (a *Assessment) evaluate(h policy.Host, e event.Record, r policy.Result, p 
 	}
 	if !a.Learned {
 		weight += a.deviation(b, p, now, c.Directory == "active" || r == policy.Allowed)
+	}
+	if c.ModelConflict {
+		a.Reasons = append(a.Reasons, "Abweichende Modellbewertungen, keine Übernahme ins Lernprofil")
 	}
 	if len(a.Reasons) == 0 {
 		switch {

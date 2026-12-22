@@ -471,7 +471,7 @@ button.line:hover,
   min-width: 26px;
   justify-content: center;
 }
-#incidents {
+#recentCritical {
   max-height: 335px;
   overflow: auto;
 }
@@ -1410,7 +1410,7 @@ label.profileRow:has(:checked) {
   display: block;
   margin-top: 16px;
 }
-@media (max-width: 1150px) {
+@media (max-width: 1230px) {
   nav svg {
     display: none;
   }
@@ -1418,7 +1418,7 @@ label.profileRow:has(:checked) {
     gap: 14px;
   }
 }
-@media (max-width: 920px) {
+@media (max-width: 1070px) {
   .top {
     height: auto;
     flex-wrap: wrap;
@@ -1466,5 +1466,389 @@ label.profileRow:has(:checked) {
   nav a {
     justify-content: center;
     height: 39px;
+  }
+}
+
+
+/* Historical data has its own refresh cycle and disclosure rows. */
+#incidents .heading,
+#incidents .foot {
+  flex-wrap: wrap;
+}
+#incidentRefresh,
+#incidentChanges {
+  margin-left: auto;
+}
+#incidentPending {
+  font-size: 13px;
+  white-space: normal;
+  padding: 4px 9px;
+  border-radius: 6px;
+}
+#incidentRetention,
+#incidentError {
+  padding: 12px 22px;
+  line-height: 1.65;
+}
+#incidentRetention {
+  background: #f8fafc;
+}
+#incidentFeedbackSummary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  padding: 12px 22px;
+  border-bottom: 1px solid var(--line);
+}
+#incidentFeedbackSummary strong {
+  color: var(--ink);
+}
+#incidentModels {
+  padding: 0 22px;
+  font-size: 13px;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+#incidentModels summary {
+  padding-block: 10px;
+  font-weight: 600;
+  color: var(--blue);
+  cursor: pointer;
+}
+#incidentModels .actions {
+  justify-content: space-between;
+  gap: 6px 12px;
+  padding-bottom: 12px;
+}
+#incidentModelRefresh {
+  font-size: inherit;
+}
+#incidentModelResults p {
+  margin: 0 0 10px;
+}
+#incidentModelResults table {
+  width: 100%;
+  margin-bottom: 10px;
+  border-collapse: collapse;
+}
+#incidentModelResults th,
+#incidentModelResults td {
+  text-align: right;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--line);
+}
+#incidentModelResults th:first-child {
+  text-align: left;
+}
+#incidentModelResults thead {
+  background: #f5f8fc;
+}
+#incidentFilters {
+  display: grid;
+  grid-template-columns: 1.25fr 1.25fr 0.8fr 0.8fr 1fr 1fr;
+  gap: 14px;
+  padding: 16px 22px;
+}
+#incidentFilters label {
+  font-size: 13px;
+  font-weight: 600;
+  min-width: 0;
+}
+#incidentFilters input,
+#incidentFilters select {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  margin-top: 5px;
+  font-weight: 400;
+  padding-inline: 8px;
+}
+#incidentFilters .actions {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+#incidentLinkedFilter {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+#incidentFilters .primary {
+  height: 37px;
+}
+#incidentResults {
+  margin-top: 20px;
+}
+#incidentResults .hint {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+  align-items: flex-start;
+}
+.incidentLine {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 90px 80px minmax(0, 1fr) minmax(0, 1.8fr) 176px 17px;
+  gap: 14px;
+  padding-inline: 22px;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+summary.incidentLine {
+  list-style: none;
+  padding-block: 14px;
+  cursor: pointer;
+  font-size: 13px;
+  outline-offset: -3px;
+}
+summary.incidentLine::-webkit-details-marker {
+  display: none;
+}
+summary.incidentLine:hover,
+details[open] > .incidentLine {
+  background: #f5f8fc;
+}
+.incidentLine svg {
+  color: #647a93;
+}
+details[open] > .incidentLine svg {
+  transform: rotate(90deg);
+}
+.incidentLine small,
+.incidentDelivery {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}
+.incidentLine .incidentVerdict {
+  color: var(--blue);
+  font-weight: 600;
+}
+.incidentDelivery span {
+  display: block;
+  width: fit-content;
+}
+.incidentDelivery .hintTag {
+  font-weight: 600;
+  padding-inline: 4px;
+  border-radius: 4px;
+}
+.incidentBody {
+  padding: 18px 22px;
+  background: #fafbfd;
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.incidentBody dl {
+  grid-template-columns: minmax(105px, 0.56fr) minmax(0, 1fr) minmax(105px, 0.56fr) minmax(0, 1fr);
+  gap: 8px 14px;
+  font-size: 13px;
+}
+.incidentBody .actions {
+  margin-top: 18px;
+  gap: 6px 12px;
+}
+.incidentBody button {
+  white-space: normal;
+  font-size: 13px;
+}
+.incidentAnalysis,
+.incidentReview {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 12px 22px;
+  border-top: 1px solid var(--border);
+  padding-top: 14px;
+  margin-top: 14px;
+  font-size: 13px;
+}
+.incidentAnalysis p {
+  margin: 4px 0;
+}
+.incidentFactor {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 10px;
+  padding: 5px 0;
+}
+.incidentFactor + .incidentFactor {
+  border-top: 1px solid var(--line);
+}
+.incidentReview {
+  grid-template-columns: minmax(0, 265px) auto 1fr;
+  align-items: end;
+  gap: 8px 14px;
+}
+.incidentReview label {
+  font-weight: 600;
+}
+.incidentReview select {
+  display: block;
+  margin-top: 5px;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  font-weight: 400;
+}
+.incidentReview button,
+.incidentReview select {
+  height: 37px;
+}
+.incidentReview [role='status'] {
+  grid-column: 1 / -1;
+}
+.incidentReview [role='status'].hintTag {
+  border-radius: 6px;
+  padding: 6px 9px;
+}
+.incidentHistory {
+  margin-top: 10px;
+  font-size: 13px;
+}
+.incidentHistory ol {
+  margin: 0 0 6px;
+  padding: 0;
+  background: white;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  list-style: none;
+}
+.incidentHistory li {
+  padding: 7px 12px;
+  display: grid;
+  align-items: center;
+  grid-template-columns: 70px 72px 1fr 1.1fr;
+  gap: 14px;
+}
+.incidentHistory li + li {
+  border-top: 1px solid var(--line);
+}
+.incidentHistory time small {
+  display: block;
+  color: var(--muted);
+}
+.incidentHistory .current {
+  background: #edf4fc;
+  font-weight: 600;
+}
+@media (min-width: 1071px) {
+  .top {
+    gap: 20px;
+  }
+  nav {
+    gap: clamp(12px, 1.2vw, 18px);
+  }
+  nav a {
+    gap: 6px;
+  }
+}
+@media (max-width: 1230px) {
+  #incidentFilters {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 980px) {
+  #incidentFilters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .incidentLine {
+    gap: 10px;
+    grid-template-columns: 76px 70px minmax(0, 1fr) minmax(0, 1.5fr) 164px 17px;
+  }
+}
+@media (max-width: 730px) {
+  #incidentFilters,
+  #incidentRetention,
+  #incidentFeedbackSummary,
+  #incidentError,
+  .incidentBody,
+  summary.incidentLine {
+    padding: 14px;
+  }
+  #incidentFilters {
+    gap: 10px;
+  }
+  #incidentModels {
+    padding-inline: 14px;
+  }
+  #incidentModelResults thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  #incidentModelResults tbody,
+  #incidentModelResults tr {
+    display: block;
+  }
+  #incidentModelResults th,
+  #incidentModelResults td {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 4px 8px;
+    border: 0;
+  }
+  #incidentModelResults th {
+    background: #f5f8fc;
+  }
+  #incidentModelResults td::before {
+    content: attr(data-label);
+    color: var(--muted);
+  }
+  .incidentReview {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .incidentReview button {
+    justify-self: start;
+  }
+  .incidentLine.labels {
+    display: none;
+  }
+  summary.incidentLine {
+    grid-template-columns: 74px 72px 1fr 17px;
+    gap: 6px 10px;
+  }
+  .incidentSummary,
+  .incidentDelivery {
+    grid-column: 1 / 4;
+  }
+  .incidentDelivery span {
+    display: inline-block;
+    margin-right: 10px;
+  }
+  .incidentLine svg {
+    grid-area: 1 / 4 / 4 / 5;
+  }
+  .incidentBody dl {
+    grid-template-columns: minmax(90px, 0.6fr) minmax(0, 1fr);
+    gap: 6px 10px;
+  }
+  .incidentHistory li {
+    grid-template-columns: 66px 1fr;
+    gap: 5px 8px;
+  }
+  .incidentHistory li span:not(.tag) {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 700px) {
+  nav {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    height: auto;
+    margin-top: 8px;
+    gap: 0 14px;
+  }
+  nav a {
+    height: 39px;
+  }
+}
+@media (max-width: 520px) {
+  #incidentFilters label:nth-of-type(-n + 2),
+  #incidentFilters label:nth-of-type(n + 5) {
+    grid-column: 1 / -1;
   }
 }

@@ -25,12 +25,13 @@ type Host struct {
 	Critical    bool   `json:"critical,omitempty"`
 	Sensitivity string `json:"sensitivity,omitempty"`
 	// Instance separates managed targets that reuse the same display name.
-	Instance     int      `json:"-"`
-	Name         string   `json:"name"`
-	Platform     string   `json:"platform"`
-	Collectors   []string `json:"collectors,omitempty"`
-	Applications []string `json:"applications,omitempty"`
-	Allow        []Grant  `json:"allow"`
+	Instance     int        `json:"-"`
+	Name         string     `json:"name"`
+	Platform     string     `json:"platform"`
+	Collectors   []string   `json:"collectors,omitempty"`
+	Applications []string   `json:"applications,omitempty"`
+	Identities   []Identity `json:"identities,omitempty"`
+	Allow        []Grant    `json:"allow"`
 }
 
 type Grant struct {
@@ -200,6 +201,9 @@ func Read(r io.Reader) (Hosts, error) {
 				}
 			}
 		}
+		if err := h.validateIdentities(); err != nil {
+			return nil, fmt.Errorf("%s: %w", h.Name, err)
+		}
 		hosts[h.Name] = h
 	}
 	return hosts, nil
@@ -285,13 +289,20 @@ func (r Result) Text() string {
 }
 
 func (h Host) matches(g Grant, e event.Record) bool {
-	return g.User == e.User || (h.Platform == "windows" && slices.Contains(h.Native(), e.Service) && strings.EqualFold(g.User, e.User))
+	return h.sameUser(e.Service, g.User, e.User)
 }
 
 // Principal links identities across hosts only when explicitly mapped by an administrator.
 func (h Host) Principal(e event.Record) string {
 	if e.User == "" {
 		return ""
+	}
+	if h.Adaptive() {
+		for _, id := range h.Identities {
+			if id.Service == e.Service && id.ClientID == e.ClientID && id.Scope == identityScope(e.Service, e.Scope) && h.sameUser(e.Service, id.User, e.User) {
+				return id.Principal
+			}
+		}
 	}
 	// A login grant may name the same actor who later assigns a role.
 	// Resolve one unambiguous mapping across actions, while keeping realms
@@ -307,7 +318,7 @@ func (h Host) Principal(e event.Record) string {
 			}
 			continue
 		}
-		if g.Scope != e.Scope && e.Service != "mqtt" && e.Service != "kubernetes" {
+		if identityScope(g.Service, g.Scope) != identityScope(e.Service, e.Scope) {
 			continue
 		}
 		if mapped != "" && g.Principal != mapped {

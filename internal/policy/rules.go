@@ -36,6 +36,14 @@ type RuleSetting struct {
 type Rules map[string]RuleSetting
 
 var ruleCatalog = map[string]Rule{
+	"source_unavailable": {
+		Group: "Selbstüberwachung", Title: "Überwachungsquelle ausgefallen", DefaultRoute: "local",
+		Description: "Eine eingeschaltete Quelle meldet einen Lesefehler oder bleibt 90 Sekunden ohne Kontakt. Pro Ausfall erfolgt eine Meldung.",
+	},
+	"source_recovered": {
+		Group: "Selbstüberwachung", Title: "Überwachungsquelle wieder erreichbar", DefaultRoute: "local",
+		Description: "Nach einem Ausfall meldet sich die Quelle wieder. Der erste reguläre Kontakt nach dem Einschalten löst keine Meldung aus.",
+	},
 	"repeated_login_failures": {
 		Group: "Anmeldungen", Title: "Wiederholte Fehlanmeldungen", DefaultRoute: "messenger", DefaultThreshold: 3, Min: 1, Max: 99,
 		Description: "Mehrere Anmeldungen am selben Dienst scheitern innerhalb von zehn Minuten.",

@@ -23,6 +23,7 @@ import (
 
 	"feuerwache.local/monitor/internal/behavior"
 	"feuerwache.local/monitor/internal/control"
+	"feuerwache.local/monitor/internal/incidents"
 	"feuerwache.local/monitor/internal/policy"
 	"feuerwache.local/monitor/internal/remote"
 )
@@ -133,6 +134,7 @@ func readPatch(raw []byte) *control.Patch {
 }
 
 type Learning struct {
+	Archive   *incidents.Store
 	Store     *behavior.Store
 	Model     string
 	Directory bool
@@ -149,23 +151,31 @@ func consoleRequest(r *http.Request) bool {
 	return sameOrigin(r) && len(r.Header.Values("X-Monitor")) == 1 && r.Header.Get("X-Monitor") == "1"
 }
 
-func update(w http.ResponseWriter, r *http.Request, cfg *control.Control, log *slog.Logger, serverCA []byte, learning Learning) {
-	if !consoleRequest(r) {
-		reject(w, 403, "Anfrage nicht zugelassen")
-		return
-	}
+func jsonBody(w http.ResponseWriter, r *http.Request, limit int64) ([]byte, bool) {
 	kind, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || kind != "application/json" || len(r.Header.Values("Content-Type")) != 1 {
 		reject(w, 415, "JSON erwartet")
+		return nil, false
+	}
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
+	if err != nil {
+		reject(w, 413, "Anfrage zu groß oder unvollständig")
+		return nil, false
+	}
+	return raw, true
+}
+
+func update(w http.ResponseWriter, r *http.Request, cfg *control.Control, log *slog.Logger, serverCA []byte, learning Learning) {
+	if !consoleRequest(r) {
+		reject(w, 403, "Anfrage nicht zugelassen")
 		return
 	}
 	limit := int64(16 << 10)
 	if r.URL.Path == "/api/servers" {
 		limit = 64 << 10
 	}
-	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
-	if err != nil {
-		reject(w, 413, "Anfrage zu groß oder unvollständig")
+	raw, ok := jsonBody(w, r, limit)
+	if !ok {
 		return
 	}
 	if r.URL.Path == "/api/learning" {
@@ -323,6 +333,10 @@ func HandlerWithLearning(serverCA []byte, cfg *control.Control, logs *Logs, stat
 			reject(w, 503, "Zugriff ohne Passwort gesperrt")
 			return
 		}
+		if r.URL.Path == "/api/incidents/feedback" || r.URL.Path == "/api/incidents/feedback/models" {
+			incidentFeedback(w, r, learning.Archive, cfg.View().Demo)
+			return
+		}
 		if r.URL.Path == "/api/learning" && r.Method == http.MethodGet {
 			reply(w, 200, learning.view(cfg))
 			return
@@ -354,6 +368,12 @@ func HandlerWithLearning(serverCA []byte, cfg *control.Control, logs *Logs, stat
 			w.Header().Set("Content-Type", "application/json")
 			w.Header().Set("Content-Disposition", `attachment; filename="groupalarm-flow.json"`)
 			_, _ = w.Write(flowTemplate)
+		case "/api/incidents":
+			archive := learning.Archive
+			if cfg.View().Demo {
+				archive = nil
+			}
+			listIncidents(w, r, archive)
 		case "/api/groupalarm":
 			if !consoleRequest(r) {
 				reject(w, 403, "Anfrage nicht zugelassen")

@@ -35,6 +35,7 @@ func (m *Monitor) deliver(ctx context.Context, a flow.Alert, send func(context.C
 	base := filepath.Join(m.dir, key)
 	pending, accepted := base+".pending.json", base+".accepted.json"
 	if _, err := os.Stat(accepted); err == nil {
+		m.markAccepted(a)
 		return nil
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -63,7 +64,16 @@ func (m *Monitor) deliver(ctx context.Context, a flow.Alert, send func(context.C
 	if err := os.Rename(pending, accepted); err != nil {
 		log.Error("HTTP angenommen, Statusdatei prüfen", "incident_id", a.IncidentID, "error", err)
 	} else {
+		m.markAccepted(a)
 		log.Info("GroupAlarm HTTP angenommen", "incident_id", a.IncidentID)
 	}
 	return nil
+}
+
+func (m *Monitor) markAccepted(a flow.Alert) {
+	if m.archive != nil {
+		if err := m.archive.Accepted(a.IncidentID, a.Type == flow.WarningType); err != nil {
+			m.log.Error("HTTP-Annahme nur im Versandbeleg gespeichert", "incident_id", a.IncidentID)
+		}
+	}
 }

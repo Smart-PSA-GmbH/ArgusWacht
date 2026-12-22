@@ -19,6 +19,7 @@ import (
 	"feuerwache.local/monitor/internal/behavior"
 	"feuerwache.local/monitor/internal/event"
 	"feuerwache.local/monitor/internal/flow"
+	"feuerwache.local/monitor/internal/incidents"
 	"feuerwache.local/monitor/internal/policy"
 )
 
@@ -45,18 +46,20 @@ type Directory interface {
 }
 
 type Monitor struct {
-	store      *behavior.Store
-	directory  Directory
-	correlator behavior.Correlator
-	hosts      Registry
-	log        *slog.Logger
-	dir        string
-	cfg        Settings
-	model      Scorer
-	mu         sync.Mutex
-	history    map[string][]attempt
-	blocks     map[banKey]time.Time
-	paths      map[string]trail
+	archive       *incidents.Store
+	restoreNeeded bool
+	store         *behavior.Store
+	directory     Directory
+	correlator    behavior.Correlator
+	hosts         Registry
+	log           *slog.Logger
+	dir           string
+	cfg           Settings
+	model         Scorer
+	mu            sync.Mutex
+	history       map[string][]attempt
+	blocks        map[banKey]time.Time
+	paths         map[string]trail
 }
 type banKey struct{ host, service, scope, ip string }
 type origin struct{ target, service string }
@@ -151,7 +154,10 @@ func (m *Monitor) Process(ctx context.Context, name string, e event.Record) erro
 	}
 	send, cooldown := m.cfg.Delivery()
 	messenger := m.cfg.Messenger()
-	d := m.record(h, e, id, result, cooldown, send != nil, messenger != nil, log)
+	d, err := m.record(h, e, id, result, display, cooldown, send != nil, messenger != nil, log)
+	if err != nil {
+		return err
+	}
 	if d.code != "" {
 		log = log.With("rule", d.code, "route", d.route)
 	}
@@ -260,6 +266,11 @@ func description(e event.Record) string {
 }
 
 type decision struct {
+	predictions         predictions
+	labels              []string
+	learning            *behavior.Context
+	principal           string
+	usedModel           bool
 	sequence            string
 	probability         float64
 	code, reason, route string
@@ -318,14 +329,10 @@ func loginFailures(history []attempt, current attempt, alarmRoute, warningRoute 
 	return series
 }
 
-func (m *Monitor) record(h policy.Host, e event.Record, id string, r policy.Result, cooldown time.Duration, live, messengerLive bool, log *slog.Logger) decision {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+func (m *Monitor) decide(h policy.Host, e event.Record, id string, r policy.Result, cooldown time.Duration, live, messengerLive bool, log *slog.Logger) decision {
 	var d decision
-	user := e.User
-	if h.Platform == "windows" && slices.Contains(h.Native(), e.Service) {
-		user = strings.ToLower(user)
-	}
+	current := newAttempt(h, e, id, r)
+	user := current.user
 	if !m.activeTarget(targetID(h), e.Service) {
 		return decision{repeated: true}
 	}
@@ -353,7 +360,7 @@ func (m *Monitor) record(h policy.Host, e event.Record, id string, r policy.Resu
 		}
 		return key
 	}
-	current := attempt{session: e.Session, process: e.SSHProcess, sudoFailures: e.SudoFailures, instance: h.Instance, id: id, user: user, clientID: e.ClientID, ip: e.IP, service: e.Service, action: e.Action, scope: e.Scope, when: e.Time, result: r, login: behavior.IsLogin(e)}
+
 	if e.Service == "ssh" && (e.Action == "ssh_session" || e.Action == "ssh_closed" || e.Action == "sudo_failure") {
 		d = sshActivity(list, current, rules.Get("sudo_failures"), dispatch("sudo_failures"))
 		m.remember(h.Name, list, current, d, dispatch(d.code))
@@ -415,12 +422,15 @@ func (m *Monitor) record(h policy.Host, e event.Record, id string, r policy.Resu
 					principal = "directory\x00" + linked
 				}
 			}
-			context.Signals = m.correlator.Observe(targetID(h), principal, e, m.activeTarget)
+			context.Signals = m.correlator.Observe(correlationTarget(h), principal, e, m.correlationChecks())
 		}
+		d.principal = principal
 		if !e.Observed && m.model != nil && e.User != "" {
+			d.usedModel = true
 			// Include failed logins in the model's sequence, but let the
 			// local failure streak determine whether they warrant a warning.
 			context.Unusual = m.observe(principal, e, h, &d) && d.failedAttempts == 0
+			context.ModelConflict = d.predictions.split()
 			if context.Unusual && !h.Adaptive() {
 				log.Warn("Ungewöhnliche Ereignisfolge", "model", m.model.Name(), "sequence", d.sequence, "probability", d.probability, "review_only", true)
 				d.sequence = ""
@@ -428,7 +438,13 @@ func (m *Monitor) record(h policy.Host, e event.Record, id string, r policy.Resu
 		}
 	}
 	if h.Adaptive() {
-		a := m.store.Assess(h, e, r, context)
+		var a behavior.Assessment
+		if m.archive != nil {
+			a = m.store.Preview(h, e, r, context)
+			d.learning = &context
+		} else {
+			a = m.store.Assess(h, e, r, context)
+		}
 		d.assessment = &a
 		d.directory = context.Directory
 		if d.directory == "" {
@@ -520,7 +536,7 @@ func (m *Monitor) observe(principal string, e event.Record, h policy.Host, d *de
 	if e.Time.Before(prev.when) {
 		return unusual
 	}
-	if e.Time.Sub(prev.when) > 10*time.Minute || slices.ContainsFunc(prev.sources, func(s origin) bool { return !m.activeTarget(s.target, s.service) }) {
+	if e.Time.Sub(prev.when) > 10*time.Minute || slices.ContainsFunc(prev.sources, func(s origin) bool { return !m.correlationActive(s.target, s.service) }) {
 		prev = trail{}
 	}
 	token := e.Service + "." + e.Action
@@ -529,10 +545,14 @@ func (m *Monitor) observe(principal string, e event.Record, h policy.Host, d *de
 	} else {
 		token += ".failed"
 	}
-	if p, ok := m.model.Score(prev.labels, token); ok && p < UnusualThreshold {
-		unusual = true
-		d.sequence = strings.Join(append(slices.Clone(prev.labels), token), " → ")
-		d.probability = p
+	if d != nil {
+		d.labels = append(slices.Clone(prev.labels), token)
+		d.predictions = predict(m.model, prev.labels, token)
+		if p, ok := d.predictions.statistic(); ok && p < UnusualThreshold {
+			unusual = true
+			d.sequence = strings.Join(d.labels, " → ")
+			d.probability = p
+		}
 	}
 	if prev.when.IsZero() && len(m.paths) >= 8192 {
 		for k, v := range m.paths {
@@ -545,12 +565,17 @@ func (m *Monitor) observe(principal string, e event.Record, h policy.Host, d *de
 		}
 	}
 	labels := append(prev.labels, token)
-	sources := append(prev.sources, origin{targetID(h), e.Service})
+	sources := append(prev.sources, origin{correlationTarget(h), e.Service})
 	start := max(0, len(labels)-m.model.ContextSize())
 	m.paths[principal] = trail{when: e.Time, labels: labels[start:], sources: sources[start:]}
 	return unusual
 }
 func (m *Monitor) forget(host, id string) {
+	// With a durable archive the history reflects the recorded decision.
+	// Uncertain attempts stay pending until a receipt is reconciled.
+	if m.archive != nil {
+		return
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.history[host] = slices.DeleteFunc(m.history[host], func(a attempt) bool { return a.id == id })
