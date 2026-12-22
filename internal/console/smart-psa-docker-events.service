@@ -1,0 +1,27 @@
+# Copyright (c) 2026 Smart PSA GmbH
+# SPDX-License-Identifier: MIT
+
+[Unit]
+Description=Smart PSA Docker container event export
+After=docker.service
+ConditionPathExists=/var/log/smart-psa/docker.jsonl
+ConditionPathIsSymbolicLink=!/var/log/smart-psa/docker.jsonl
+
+[Service]
+Type=exec
+Environment=HOME=/nonexistent
+ExecStart=/usr/bin/docker --host unix:///var/run/docker.sock events --filter type=container --format '{"Type":{{json .Type}},"Action":{{json (index (split (printf "%%s" .Action) ":") 0)}},"Actor":{"ID":{{json .Actor.ID}},"Attributes":{"name":{{json (index .Actor.Attributes "name")}}}},"timeNano":{{.TimeNano}}}'
+StandardOutput=append:/var/log/smart-psa/docker.jsonl
+StandardError=journal
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_UNIX
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

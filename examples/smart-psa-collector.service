@@ -1,0 +1,26 @@
+# Copyright (c) 2026 Smart PSA GmbH
+# SPDX-License-Identifier: MIT
+
+[Unit]
+Description=Smart PSA local collector
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+User=svc_monitor
+WorkingDirectory=/var/lib/smart-psa
+StateDirectory=smart-psa
+StateDirectoryMode=0700
+ExecStart=/usr/local/bin/monitor collect -identity /etc/smart-psa/identity -server 10.40.0.10:9443 -sources native,docker,mqtt,fail2ban
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

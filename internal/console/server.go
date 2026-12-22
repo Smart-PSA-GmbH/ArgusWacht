@@ -1,0 +1,375 @@
+// Copyright (c) 2026 Smart PSA GmbH
+// SPDX-License-Identifier: MIT
+
+// Package console serves the local monitor dashboard and its settings API.
+package console
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"crypto/subtle"
+	"embed"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"mime"
+	"net/http"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"unicode/utf8"
+
+	"feuerwache.local/monitor/internal/behavior"
+	"feuerwache.local/monitor/internal/control"
+	"feuerwache.local/monitor/internal/policy"
+	"feuerwache.local/monitor/internal/remote"
+)
+
+//go:embed index.html app.css app.js
+var assets embed.FS
+
+//go:embed groupalarm-flow.json
+var flowTemplate []byte
+
+//go:embed groupalarm-messenger-flow.json
+var messengerTemplate []byte
+
+//go:embed smart-psa-docker-events.service
+var dockerUnit []byte
+
+// Logs accepts one complete slog.JSONHandler record per Write.
+type Logs struct {
+	mu          sync.Mutex
+	entries     [300]json.RawMessage
+	next, count int
+}
+
+func (l *Logs) Write(p []byte) (int, error) {
+	line := bytes.TrimSpace(p)
+	if len(line) > 0 && line[0] == '{' && json.Valid(line) {
+		l.mu.Lock()
+		l.entries[l.next] = bytes.Clone(line)
+		l.next = (l.next + 1) % len(l.entries)
+		l.count = min(len(l.entries), l.count+1)
+		l.mu.Unlock()
+	}
+	return len(p), nil
+}
+
+func (l *Logs) snapshot() []json.RawMessage {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	messages := make([]json.RawMessage, l.count)
+	start := (l.next + len(l.entries) - l.count) % len(l.entries)
+	n := copy(messages, l.entries[start:])
+	copy(messages[n:], l.entries[:l.next])
+	return messages
+}
+
+func localHost(host string) bool {
+	name, port, hasPort := strings.Cut(host, ":")
+	if name != "localhost" && name != "127.0.0.1" {
+		return false
+	}
+	if !hasPort {
+		return true
+	}
+	n, err := strconv.ParseUint(port, 10, 16)
+	return err == nil && n > 0 && len(port) <= 5
+}
+
+func sameOrigin(r *http.Request) bool {
+	scheme := "http://"
+	if r.TLS != nil {
+		scheme = "https://"
+	}
+	for key, want := range map[string]string{"Origin": scheme + r.Host, "Sec-Fetch-Site": "same-origin"} {
+		if values := r.Header.Values(key); len(values) > 0 && (len(values) != 1 || values[0] != want) {
+			return false
+		}
+	}
+	return true
+}
+
+func reply(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func reject(w http.ResponseWriter, code int, message string) {
+	reply(w, code, map[string]string{"error": message})
+}
+
+// Decode exact, unique keys. encoding/json normally accepts duplicate and
+// case-insensitive field names, which can make a change ambiguous.
+func readPatch(raw []byte) *control.Patch {
+	if !utf8.Valid(raw) || !json.Valid(raw) {
+		return nil
+	}
+	d := json.NewDecoder(bytes.NewReader(raw))
+	if t, _ := d.Token(); t != json.Delim('{') {
+		return nil
+	}
+	var p control.Patch
+	fields := map[string]any{
+		"confirm_alarm": &p.ConfirmAlarm, "confirm_messenger": &p.ConfirmMessenger,
+		"revision": &p.Revision, "disabled": &p.Disabled, "enabled": &p.Enabled, "rules": &p.Rules,
+		"cooldown": &p.Cooldown, "endpoint": &p.Endpoint,
+		"messenger_enabled": &p.MessengerEnabled, "messenger_endpoint": &p.MessengerEndpoint,
+	}
+	for d.More() {
+		t, _ := d.Token()
+		key, _ := t.(string)
+		var value json.RawMessage
+		if fields[key] == nil || d.Decode(&value) != nil || string(value) == "null" || json.Unmarshal(value, fields[key]) != nil {
+			return nil
+		}
+		delete(fields, key)
+	}
+	return &p
+}
+
+type Learning struct {
+	Store     *behavior.Store
+	Model     string
+	Directory bool
+}
+
+func (l Learning) view(cfg *control.Control) behavior.View {
+	v := l.Store.View(cfg.Hosts)
+	v.Model = l.Model
+	v.Directory = l.Directory
+	return v
+}
+
+func consoleRequest(r *http.Request) bool {
+	return sameOrigin(r) && len(r.Header.Values("X-Monitor")) == 1 && r.Header.Get("X-Monitor") == "1"
+}
+
+func update(w http.ResponseWriter, r *http.Request, cfg *control.Control, log *slog.Logger, serverCA []byte, learning Learning) {
+	if !consoleRequest(r) {
+		reject(w, 403, "Anfrage nicht zugelassen")
+		return
+	}
+	kind, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || kind != "application/json" || len(r.Header.Values("Content-Type")) != 1 {
+		reject(w, 415, "JSON erwartet")
+		return
+	}
+	limit := int64(16 << 10)
+	if r.URL.Path == "/api/servers" {
+		limit = 64 << 10
+	}
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
+	if err != nil {
+		reject(w, 413, "Anfrage zu groß oder unvollständig")
+		return
+	}
+	if r.URL.Path == "/api/learning" {
+		var c behavior.Change
+		if policy.DecodeJSON(raw, &c) != nil {
+			reject(w, 400, "Ungültige Auswahl")
+			return
+		}
+		if err := learning.Store.Review(cfg.Hosts, c); err != nil {
+			if errors.Is(err, behavior.ErrReview) {
+				reject(w, 409, err.Error())
+			} else {
+				reject(w, 500, "Lernprofile konnten nicht gespeichert werden")
+			}
+			return
+		}
+		log.Info("Lernprofile geprüft", "operation", c.Operation, "count", len(c.IDs))
+		reply(w, 200, learning.view(cfg))
+		return
+	}
+	if r.URL.Path == "/api/servers" {
+		defer clear(raw)
+		var change control.ServerChange
+		if policy.DecodeJSON(raw, &change) != nil || change.Server.Name == "" {
+			reject(w, 400, "Ungültige Serverkonfiguration")
+			return
+		}
+		if change.Operation == "test" {
+			target, err := cfg.BeginSSHTest(change)
+			if errors.Is(err, control.ErrConflict) {
+				reject(w, 409, err.Error())
+				return
+			}
+			if err != nil {
+				reject(w, 422, err.Error())
+				return
+			}
+			state, message := "tested", "SSH-Anmeldung erfolgreich · Systemprotokoll lesbar"
+			if err := remote.Check(r.Context(), target); err != nil {
+				state, message = "error", remote.AccessError(err)
+			}
+			result, err := cfg.ReportSSH(target, true, state, message)
+			if err != nil {
+				reject(w, 409, err.Error())
+				return
+			}
+			if state == "error" {
+				log.Error("SSH-Test fehlgeschlagen", "host", target.Name, "error", message)
+			} else {
+				log.Info(message, "host", target.Name)
+			}
+			reply(w, 200, result)
+			return
+		}
+		if change.Operation == "identify" {
+			endpoint, err := cfg.PendingSSH(change)
+			if errors.Is(err, control.ErrConflict) {
+				reject(w, 409, err.Error())
+				return
+			}
+			if err != nil {
+				reject(w, 422, err.Error())
+				return
+			}
+			identify := remote.Identify
+			if endpoint.Public {
+				identify = remote.IdentifyPublic
+			}
+			fingerprint, err := identify(r.Context(), endpoint.Address, endpoint.Port)
+			if err != nil {
+				reject(w, 502, "SSH-Hostschlüssel nicht abrufbar. "+err.Error())
+				return
+			}
+			reply(w, 200, map[string]string{"fingerprint": fingerprint})
+			return
+		}
+		bundle, err := cfg.Configure(change, serverCA)
+		if errors.Is(err, control.ErrConflict) {
+			reject(w, 409, "Einstellungen haben sich geändert. Bitte neu laden.")
+			return
+		}
+		if err != nil {
+			reject(w, 422, err.Error())
+			return
+		}
+		if change.Operation == "probe_source" {
+			log.Info("Leserechte zur Prüfung angefordert", "host", change.Server.Name, "source", change.Source)
+			reply(w, 200, cfg.View())
+			return
+		}
+		if err := learning.Store.Flush(cfg.Hosts); err != nil {
+			log.Error("Änderungen an Lernprofilen konnten nicht gespeichert werden")
+		}
+		log.Info("Serververwaltung", "host", change.Server.Name, "operation", change.Operation, "revision", change.Revision+1)
+		if bundle != nil {
+			w.Header().Set("Content-Type", "application/zip")
+			w.Header().Set("Content-Disposition", `attachment; filename="identity-`+change.Server.Name+`.zip"`)
+			_, _ = w.Write(bundle)
+			return
+		}
+		reply(w, 200, cfg.View())
+		return
+	}
+	patch := readPatch(raw)
+	if patch == nil {
+		reject(w, 400, "Ungültige Einstellungen")
+		return
+	}
+	if err := cfg.Update(*patch); err != nil {
+		if errors.Is(err, control.ErrConflict) {
+			reject(w, 409, "Einstellungen haben sich geändert. Bitte neu laden.")
+		} else {
+			reject(w, 422, err.Error())
+		}
+		return
+	}
+	view := cfg.View()
+	log.Info("Einstellungen aktualisiert", "revision", view.Revision, "enabled", view.Enabled, "cooldown", view.Cooldown, "disabled_count", len(view.Disabled), "endpoint_changed", patch.Endpoint != nil, "messenger_enabled", view.MessengerEnabled, "messenger_endpoint_changed", patch.MessengerEndpoint != nil, "rules_count", len(patch.Rules))
+	reply(w, 200, view)
+}
+
+// Handler accepts loopback hosts by default or one explicit LAN address over HTTPS.
+func Handler(serverCA []byte, cfg *control.Control, logs *Logs, statusPath, password string, log *slog.Logger, lanHost ...string) http.Handler {
+	store, _ := behavior.Open("")
+	return HandlerWithLearning(serverCA, cfg, logs, statusPath, password, log, Learning{Store: store}, "", lanHost...)
+}
+
+func HandlerWithLearning(serverCA []byte, cfg *control.Control, logs *Logs, statusPath, password string, log *slog.Logger, learning Learning, collectorAddress string, lanHost ...string) http.Handler {
+	required := password != ""
+	expected := sha256.Sum256([]byte(password))
+	files := http.FileServer(http.FS(assets))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; form-action 'self'")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
+		w.Header().Set("Cache-Control", "no-store")
+		allowed := localHost(r.Host)
+		if len(lanHost) == 1 && lanHost[0] != "" {
+			allowed = r.Host == lanHost[0] && r.TLS != nil && required
+		}
+		if len(lanHost) > 1 || !allowed {
+			reject(w, 403, "Ungültiger Host")
+			return
+		}
+		if required {
+			user, pw, ok := r.BasicAuth()
+			actual := sha256.Sum256([]byte(pw))
+			if !ok || user != "admin" || subtle.ConstantTimeCompare(expected[:], actual[:]) != 1 {
+				w.Header().Set("WWW-Authenticate", `Basic realm="Monitor", charset="UTF-8"`)
+				reject(w, 401, "Anmeldung erforderlich")
+				return
+			}
+		} else if !cfg.View().Demo {
+			reject(w, 503, "Zugriff ohne Passwort gesperrt")
+			return
+		}
+		if r.URL.Path == "/api/learning" && r.Method == http.MethodGet {
+			reply(w, 200, learning.view(cfg))
+			return
+		}
+		if r.URL.Path == "/api/settings" || r.URL.Path == "/api/servers" || r.URL.Path == "/api/learning" {
+			if r.Method != http.MethodPost {
+				reject(w, 405, "POST erforderlich")
+				return
+			}
+			update(w, r, cfg, log, serverCA, learning)
+			return
+		}
+		if r.Method != http.MethodGet {
+			reject(w, 405, "GET erforderlich")
+			return
+		}
+		switch r.URL.Path {
+		case "/", "/app.css", "/app.js":
+			files.ServeHTTP(w, r)
+		case "/downloads/smart-psa-docker-events.service":
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			w.Header().Set("Content-Disposition", `attachment; filename="smart-psa-docker-events.service"`)
+			_, _ = w.Write(dockerUnit)
+		case "/downloads/groupalarm-messenger-flow.json":
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("Content-Disposition", `attachment; filename="groupalarm-messenger-flow.json"`)
+			_, _ = w.Write(messengerTemplate)
+		case "/downloads/groupalarm-flow.json":
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("Content-Disposition", `attachment; filename="groupalarm-flow.json"`)
+			_, _ = w.Write(flowTemplate)
+		case "/api/groupalarm":
+			if !consoleRequest(r) {
+				reject(w, 403, "Anfrage nicht zugelassen")
+				return
+			}
+			reply(w, 200, cfg.FlowSettings())
+		case "/api/state":
+			var inventory json.RawMessage
+			if statusPath != "" {
+				if raw, err := os.ReadFile(statusPath); err == nil && json.Valid(raw) {
+					inventory = raw
+				}
+			}
+			reply(w, 200, map[string]any{"config": cfg.View(), "hosts": cfg.Servers(), "inventory": inventory, "logs": logs.snapshot(), "collector_address": collectorAddress})
+		default:
+			reject(w, 404, "Unbekannter Pfad")
+		}
+	})
+}

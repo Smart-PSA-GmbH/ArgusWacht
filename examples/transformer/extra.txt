@@ -1,0 +1,46 @@
+mqtt.connect.ok mqtt.subscribe.ok
+mqtt.connect.ok mqtt.subscribe.ok mqtt.publish.ok
+mqtt.connect.ok mqtt.publish.ok
+mqtt.connect.failed mqtt.connect.ok mqtt.subscribe.ok
+mqtt.connect.ok mqtt.subscribe.ok mqtt.subscribe.ok
+kubernetes.get.ok kubernetes.list.ok
+kubernetes.get.ok kubernetes.patch.ok kubernetes.get.ok
+kubernetes.create.ok kubernetes.get.ok
+kubernetes.list.ok kubernetes.get.ok
+kubernetes.list.ok kubernetes.patch.ok
+ssh.login.ok kubernetes.get.ok kubernetes.update.ok
+keycloak.login.ok javascript.dashboard_open.ok mqtt.connect.ok mqtt.subscribe.ok
+mqtt.connect.ok mqtt.subscribe.ok mqtt.publish.ok mqtt.publish.ok
+mqtt.connect.ok mqtt.publish.ok mqtt.publish.ok
+mqtt.connect.ok mqtt.publish.ok mqtt.publish.ok mqtt.publish.ok
+mqtt.connect.ok mqtt.publish.ok mqtt.publish.ok mqtt.connect.ok
+mqtt.connect.ok mqtt.publish.ok mqtt.connect.ok mqtt.publish.ok
+mqtt.connect.ok mqtt.subscribe.ok mqtt.subscribe.ok mqtt.publish.ok
+mqtt.connect.ok mqtt.subscribe.ok mqtt.connect.ok mqtt.subscribe.ok
+mqtt.connect.failed mqtt.connect.ok mqtt.subscribe.ok mqtt.publish.ok
+mqtt.connect.failed mqtt.connect.failed mqtt.connect.ok mqtt.publish.ok
+mqtt.connect.failed mqtt.connect.failed mqtt.connect.ok mqtt.subscribe.ok
+mqtt.connect.ok mqtt.publish.failed mqtt.publish.ok
+mqtt.connect.ok mqtt.subscribe.failed mqtt.subscribe.ok
+mqtt.connect.ok mqtt.subscribe.failed mqtt.subscribe.ok mqtt.publish.ok
+mqtt.connect.ok mqtt.subscribe.ok mqtt.publish.failed mqtt.publish.ok
+keycloak.login.ok javascript.dashboard_open.ok mqtt.connect.ok mqtt.publish.ok
+rdp.login.ok mqtt.connect.ok mqtt.subscribe.ok
+rdp.login.ok mqtt.connect.ok mqtt.publish.ok
+kubernetes.get.ok kubernetes.list.ok kubernetes.patch.ok
+kubernetes.get.ok kubernetes.list.ok kubernetes.get.ok
+kubernetes.get.ok kubernetes.list.ok kubernetes.list.ok
+kubernetes.list.ok kubernetes.get.ok kubernetes.list.ok
+kubernetes.list.ok kubernetes.get.ok kubernetes.patch.ok
+kubernetes.list.ok kubernetes.get.ok kubernetes.update.ok
+kubernetes.list.ok kubernetes.get.ok kubernetes.update.ok kubernetes.get.ok
+kubernetes.patch.ok kubernetes.get.ok kubernetes.list.ok
+kubernetes.get.ok kubernetes.update.ok kubernetes.get.ok
+kubernetes.get.ok kubernetes.patch.ok
+kubernetes.list.ok kubernetes.patch.ok kubernetes.get.ok
+ssh.login.ok kubernetes.get.ok kubernetes.patch.ok
+ssh.login.ok kubernetes.list.ok kubernetes.get.ok
+ssh.login.ok kubernetes.list.ok kubernetes.get.ok kubernetes.list.ok
+ssh.login.ok kubernetes.get.ok kubernetes.update.ok kubernetes.get.ok
+ssh.login.ok kubernetes.get.ok kubernetes.update.ok kubernetes.get.ok kubernetes.list.ok
+ssh.login.ok kubernetes.get.ok kubernetes.patch.ok kubernetes.get.ok

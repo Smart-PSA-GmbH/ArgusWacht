@@ -1,0 +1,12 @@
+normal mqtt.connect.failed mqtt.connect.ok mqtt.publish.ok
+unusual mqtt.connect.failed mqtt.connect.ok kubernetes.patch.ok
+normal ssh.login.ok kubernetes.get.ok kubernetes.list.ok
+unusual ssh.login.ok kubernetes.get.ok mqtt.publish.ok
+normal mqtt.connect.failed mqtt.connect.ok mqtt.subscribe.ok mqtt.subscribe.ok
+unusual mqtt.connect.failed mqtt.connect.ok mqtt.subscribe.ok kubernetes.update.ok
+normal mqtt.connect.failed mqtt.connect.ok mqtt.publish.ok mqtt.publish.ok
+unusual mqtt.connect.failed mqtt.connect.ok mqtt.publish.ok kubernetes.update.ok
+normal ssh.login.ok kubernetes.list.ok kubernetes.get.ok kubernetes.patch.ok
+unusual ssh.login.ok kubernetes.list.ok kubernetes.get.ok mqtt.subscribe.ok
+normal ssh.login.ok kubernetes.list.ok kubernetes.get.ok kubernetes.update.ok
+unusual ssh.login.ok kubernetes.list.ok kubernetes.get.ok mqtt.publish.ok

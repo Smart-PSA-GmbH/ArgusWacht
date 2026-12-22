@@ -1,0 +1,38 @@
+{
+  "hosts": [
+    {
+      "name": "linux-01", "platform": "linux", "collectors": ["native", "fail2ban"],
+      "allow": [
+        {"service":"ssh", "user":"wartung", "sources":["10.40.0.0/24","2001:db8:40::/64"]}
+      ]
+    },
+    {
+      "name": "windows-01", "platform": "windows", "collectors": ["native", "ipban"],
+      "allow": [
+        {"service":"rdp", "user":"WACHE\\leitstelle", "sources":["10.40.0.0/24"]},
+        {"service":"network", "user":"WACHE\\backup$", "sources":["10.50.0.8/32"]},
+        {"service":"interactive", "user":"WACHE\\leitstelle"}
+      ]
+    },
+    {
+      "name": "sso-01", "platform": "linux", "collectors": ["native", "keycloak"],
+      "allow": [
+        {"service":"keycloak", "action":"login", "user":"u-41", "scope":"wache", "principal":"dienst-41"}
+      ]
+    },
+    {
+      "name": "portal-01", "platform": "linux", "collectors": ["native", "json", "docker", "kubernetes", "mqtt"],
+      "applications": ["php","html","java","javascript"],
+      "allow": [
+        {"service":"php", "user":"portal-41", "action":"roster_read", "principal":"dienst-41"},
+        {"service":"java", "user":"portal-41", "action":"roster_export", "principal":"dienst-41"},
+        {"service":"javascript", "user":"portal-41", "action":"dashboard_open", "principal":"dienst-41"},
+        {"service":"html", "user":"deployment", "action":"asset_verified"},
+        {"service":"docker", "user":"", "action":"start", "scope":"portal-api"},
+        {"service":"kubernetes", "user":"deployment", "action":"patch", "scope":"wache/deployments/portal/-"},
+        {"service":"mqtt", "user":"anzeige", "action":"connect", "client_id":"display-01"},
+        {"service":"mqtt", "user":"anzeige", "action":"subscribe", "client_id":"display-01", "scope":"wache/status/#"}
+      ]
+    }
+  ]
+}

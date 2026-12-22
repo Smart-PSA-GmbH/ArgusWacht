@@ -1,0 +1,17 @@
+# Copyright (c) 2026 Smart PSA GmbH
+# SPDX-License-Identifier: MIT
+
+/var/log/smart-psa/docker.jsonl {
+    daily
+    maxsize 20M
+    rotate 7
+    missingok
+    notifempty
+    nodateext
+    create 0640 root smart-psa-logs
+    compress
+    delaycompress
+    postrotate
+        /usr/bin/systemctl try-restart smart-psa-docker-events.service
+    endscript
+}

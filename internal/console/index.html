@@ -1,0 +1,534 @@
+<!doctype html>
+<!-- Copyright (c) 2026 Smart PSA GmbH -->
+<!-- SPDX-License-Identifier: MIT -->
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Systemüberwachung · Smart PSA</title>
+    <link rel="stylesheet" href="/app.css" />
+    <script defer src="/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap top">
+        <a class="brand" href="#overview" aria-label="Smart PSA zur Übersicht">
+          <svg viewBox="0 0 36 40" width="32" height="36" fill="none" aria-hidden="true">
+            <path fill="#f45342" d="M18 1 34 7v12c0 10-10 17-16 20C12 36 2 29 2 19V7z" />
+            <path d="M5 19h7l4-9 5 17 4-8h6" stroke="white" stroke-width="2.7" stroke-linejoin="round" /></svg
+          >Smart PSA
+        </a>
+        <nav aria-label="Navigation">
+          <a href="#overview" data-icon="grid">Übersicht</a>
+          <a href="#network" data-icon="server">Server</a>
+          <a href="#learning" data-icon="learn">Lernen</a>
+          <a href="#events" data-icon="log">Ereignisse</a>
+          <a href="#rules" data-icon="shield">Alarmregeln</a>
+          <a href="#groupalarm" data-icon="bell">GroupAlarm</a>
+        </nav>
+        <span class="connection"><i class="led"></i><span id="connection">Verbinde …</span></span>
+      </div>
+    </header>
+    <main class="wrap">
+      <div id="error" role="alert" hidden></div>
+      <div class="intro">
+        <div>
+          <h1 id="pageTitle">Systemüberwachung</h1>
+          <p id="subtitle">Warte auf Daten der lokalen Zentrale …</p>
+        </div>
+        <span id="mode" class="pill" hidden></span>
+      </div>
+      <section id="overview" class="columns">
+        <article class="card">
+          <div class="heading">
+            <h2 data-icon="server">Server im Netzwerk</h2>
+            <span class="minor" id="active"></span>
+          </div>
+          <div id="servers"></div>
+          <div class="hint" data-icon="info">
+            <span>Server aufklappen, um Systemdienste zu sehen und Überwachungsquellen auszuwählen.</span>
+            <button type="button" class="textAction addServer">+ Server hinzufügen</button>
+          </div>
+        </article>
+        <article class="card attention">
+          <div class="heading">
+            <h2 data-icon="shield">Kritische Ereignisse</h2>
+            <span id="violations" class="count">0</span>
+          </div>
+          <div id="incidents"></div>
+          <div class="heading warningHeading">
+            <h2 data-icon="info">Letzte Prüfhinweise</h2>
+            <span id="warningCount" class="count hintTag" title="Prüfhinweise im aktuellen Protokoll">0</span>
+          </div>
+          <div id="warnings"></div>
+          <a class="target" href="#groupalarm"
+            ><span data-icon="bell">GroupAlarm</span><strong id="sendState"></strong
+            ><span data-icon="next"></span
+          ></a>
+        </article>
+      </section>
+      <section class="card" id="network" hidden>
+        <div class="heading">
+          <h2 data-icon="server">Server im Netzwerk</h2>
+          <button class="primary addServer" type="button">+ Server hinzufügen</button>
+        </div>
+        <div id="accessList"></div>
+        <div class="hint" data-icon="info" id="networkHelp"></div>
+      </section>
+      <section id="learning" hidden>
+        <p id="learningResult" role="status"></p>
+        <div class="columns">
+          <article class="card">
+            <div class="heading">
+              <h2 data-icon="learn">Lernphase pro Server</h2>
+              <button id="refreshLearning" class="textAction" type="button">Aktualisieren</button>
+            </div>
+            <div id="learningHosts"></div>
+            <div class="hint" data-icon="info">
+              <span
+                >Die Lernphase beginnt mit dem ersten gültigen Ereignis. Nach 30 Tagen helfen auch Muster, die
+                an mindestens drei Tagen aufgetreten sind, Abweichungen zu erkennen. Die Analyse aktivierst du
+                unter <a class="textAction" href="#network">Server</a>.</span
+              >
+            </div>
+          </article>
+          <article class="card">
+            <div class="heading"><h2 data-icon="shield">Vorgaben für Risiko und Versand</h2></div>
+            <div class="inner">
+              <dl class="riskGuide">
+                <dt><span class="tag info">Gering</span></dt>
+                <dd>Lokales Protokoll</dd>
+                <dt><span class="tag hintTag">Mittel / hoch</span></dt>
+                <dd>Messenger-Warnung</dd>
+                <dt><span class="tag risk">Kritisch</span></dt>
+                <dd>Alarm an die IT-Bereitschaft</dd>
+              </dl>
+              <p>
+                Unter <a class="textAction" href="#rules">Alarmregeln</a> kannst du den Versandweg einzeln ändern.
+                Nur aktivierte <a class="textAction" href="#groupalarm">Flows</a> senden Nachrichten. Die
+                Gründe stehen im <a class="textAction" href="#events">Protokoll</a>.
+              </p>
+              <div id="learningSources" class="minor"></div>
+            </div>
+          </article>
+        </div>
+        <article class="card" id="review" hidden>
+          <div class="heading logsHead">
+            <h2 data-icon="log">Verhaltensprofile</h2>
+            <div class="filters">
+              <label class="search" data-icon="search">
+                <input
+                  type="search"
+                  id="profileQuery"
+                  aria-label="Profile durchsuchen"
+                  placeholder="Suchen …"
+                />
+              </label>
+              <select id="profileHost" aria-label="Server filtern">
+                <option value="">Alle Server</option>
+              </select>
+              <select id="profileStatus" aria-label="Profilstatus">
+                <option value="pending">Zu prüfen</option>
+                <option value="approved">Bestätigt</option>
+              </select>
+            </div>
+          </div>
+          <div class="hint" data-icon="info">
+            <span
+              >Die Zentrale schlägt nur Muster mit geringem Risiko vor. Bestätige geprüfte Muster, damit sie
+              beim Vergleich Vorrang haben. Die Bestätigung erfolgt nie automatisch und erteilt keine
+              Zugriffsrechte.</span
+            >
+          </div>
+          <div class="reviewBar">
+            <label><input id="selectProfiles" type="checkbox" /> Diese Seite auswählen</label>
+            <div class="actions">
+              <span class="minor" id="selectedCount" role="status"></span>
+              <button id="discardProfiles" type="button" class="danger" disabled>Verwerfen</button>
+              <button id="approveProfiles" type="button" class="primary" disabled>Bestätigen</button>
+            </div>
+          </div>
+          <div class="profileRow labels">
+            <span></span><span>Konto / Server</span><span>Dienst / Aktion</span>
+            <span>Quellnetz / Zeit (UTC)</span><span>Beobachtungen</span>
+          </div>
+          <div id="profiles"></div>
+          <div class="foot">
+            <span id="profileCount"></span>
+            <span
+              >Ohne weitere Beobachtung verfallen Vorschläge nach 30 Tagen und bestätigte Profile nach 90
+              Tagen.</span
+            >
+            <div class="actions">
+              <button id="previousProfiles" type="button" class="textAction">← Zurück</button>
+              <button id="nextProfiles" type="button" class="textAction">Weiter →</button>
+            </div>
+          </div>
+        </article>
+      </section>
+      <section class="card" id="events">
+        <div class="heading logsHead">
+          <h2 data-icon="log">Ereignisprotokoll</h2>
+          <div class="filters">
+            <label class="search" data-icon="search"
+              ><input id="query" type="search" aria-label="Protokoll durchsuchen" placeholder="Suchen …"
+            /></label>
+            <select id="category" aria-label="Ereignisse filtern">
+              <option value="all">Alle Ereignisse</option>
+              <option value="risk">Kritische Ereignisse</option>
+              <option value="hint">Prüfhinweise</option>
+              <option value="flow">GroupAlarm</option>
+              <option value="error">Fehler</option>
+            </select>
+            <button
+              id="pause"
+              class="iconBtn"
+              type="button"
+              aria-label="Anzeige pausieren"
+              title="Anzeige pausieren"
+              data-icon="pause"
+            ></button>
+          </div>
+        </div>
+        <div class="line labels">
+          <span>Zeit</span><span>Kategorie</span><span>Server</span><span>Dienst</span><span>Meldung</span>
+        </div>
+        <div id="rows"></div>
+        <div class="foot">
+          <span id="shown"></span><a id="seeAll" href="#events">Alle Ereignisse anzeigen →</a>
+        </div>
+      </section>
+      <section id="rules" hidden>
+        <p class="minor">
+          „Nur lokal“ protokolliert den Vorfall. Für den Versand müssen die gewählten Flows unter
+          <a class="textAction" href="#groupalarm">GroupAlarm</a> aktiv sein. Mit „Vorgabe“ stellst du die
+          ursprüngliche Einstellung einer Regel wieder her.
+        </p>
+        <form id="ruleForm" novalidate autocomplete="off">
+          <div class="card ruleBar">
+            <div>
+              <strong id="ruleCount"></strong>
+              <p id="ruleResult" role="status"></p>
+            </div>
+            <div class="actions">
+              <button type="button" class="textAction" id="discardRules" disabled>Verwerfen</button>
+              <button type="submit" class="primary" id="saveRules" disabled>Regeln speichern</button>
+            </div>
+          </div>
+          <fieldset id="ruleFields" aria-label="Alarmregeln"></fieldset>
+        </form>
+      </section>
+      <section id="groupalarm" class="columns" hidden>
+        <form class="card" id="delivery" autocomplete="off">
+          <div id="flowDemo" hidden>
+            <strong>Demo · Versand gesperrt</strong>
+            <p>
+              Hier nur Beispiel-URLs verwenden. Änderungen gelten bis zum Neustart. Für echten Versand die
+              eingerichtete Zentrale mit <code>./bin/monitor serve -config ""</code> starten und als
+              Administrator anmelden.
+            </p>
+          </div>
+          <div id="flowStatus" hidden>
+            <span id="flowMessage" role="status"></span>
+            <button type="button" class="textAction" id="reloadFlows" hidden>Neu laden</button>
+          </div>
+          <fieldset id="deliveryFields" disabled>
+            <div class="heading">
+              <h2 data-icon="bell">Alarm-Flow</h2>
+              <span id="configured" class="tag info"></span>
+            </div>
+            <div class="inner">
+              <label for="endpoint">HTTP-Trigger für Alarme</label>
+              <input
+                id="endpoint"
+                type="url"
+                aria-describedby="endpointHelp"
+                autocapitalize="off"
+                placeholder="https://app.groupalarm.com/api/v1/flows/trigger/web/…"
+                autocomplete="off"
+                spellcheck="false"
+              />
+              <p id="endpointHelp"></p>
+              <div class="sendSwitch">
+                <label for="send">Alarmversand aktivieren</label>
+                <input id="send" aria-describedby="sendHelp" class="switch" type="checkbox" role="switch" />
+              </div>
+              <p id="sendHelp"></p>
+              <button type="button" id="clear" class="danger" hidden>Alarmziel entfernen</button>
+            </div>
+            <div class="heading">
+              <h2 data-icon="chat">Messenger-Flow</h2>
+              <span id="messengerConfigured" class="tag info"></span>
+            </div>
+            <div class="inner">
+              <label for="messengerEndpoint">HTTP-Trigger für Messenger-Nachrichten</label>
+              <input
+                id="messengerEndpoint"
+                type="url"
+                aria-describedby="messengerHelp"
+                autocapitalize="off"
+                placeholder="https://app.groupalarm.com/api/v1/flows/trigger/web/…"
+                autocomplete="off"
+                spellcheck="false"
+              />
+              <p id="messengerHelp"></p>
+              <div class="sendSwitch">
+                <label for="messengerSend">Messenger-Versand aktivieren</label>
+                <input
+                  id="messengerSend"
+                  aria-describedby="messengerSendHelp"
+                  class="switch"
+                  type="checkbox"
+                  role="switch"
+                />
+              </div>
+              <p id="messengerSendHelp"></p>
+              <button type="button" id="messengerClear" class="danger" hidden>
+                Messenger-Ziel entfernen
+              </button>
+            </div>
+            <div class="inner">
+              <label for="cooldown">Sperrzeit für Wiederholungen in Sekunden</label>
+              <input type="number" id="cooldown" min="1" max="3600" required />
+              <p>
+                Gilt für beide Flows. Wiederholungen werden je Server, Dienst, Vorgang, Konto, Bereich und
+                Quelladresse zusammengefasst. Für Fehlanmeldungen gelten die Schwellen unter
+                <a class="textAction" href="#rules">Alarmregeln</a>.
+              </p>
+              <button type="submit" class="primary">Einstellungen speichern</button>
+              <p class="formResult" id="result" role="status"></p>
+            </div>
+          </fieldset>
+        </form>
+        <article class="card help">
+          <div class="heading"><h2 data-icon="download">Flow-Vorlagen</h2></div>
+          <div class="inner">
+            <strong>Versandwege und Schwellen</strong>
+            <p>
+              Unter <a class="textAction" href="#rules">Alarmregeln</a> legst du für jedes Ereignis fest, ob
+              die Zentrale es nur lokal protokolliert oder einen oder beide Flows aufruft.
+            </p>
+            <strong>IT-Sicherheitsalarm</strong>
+            <p>Dieser Flow alarmiert die IT-Bereitschaft.</p>
+            <a
+              class="download"
+              href="/downloads/groupalarm-flow.json"
+              download="groupalarm-flow.json"
+              data-icon="download"
+              >Alarm-Flow (.json)</a
+            >
+            <strong>IT-Sicherheitswarnung</strong>
+            <p>Dieser Flow sendet eine Nachricht an den ausgewählten Chatraum.</p>
+            <a
+              class="download"
+              href="/downloads/groupalarm-messenger-flow.json"
+              download="groupalarm-messenger-flow.json"
+              data-icon="download"
+              >Messenger-Flow (.json)</a
+            >
+            <ol>
+              <li>Die gewünschten Vorlagen als eigene Flows in GroupAlarm importieren.</li>
+              <li>
+                Im Alarm-Flow die IT-Bereitschaft auswählen. Im Messenger-Flow unter „Messenger-Nachricht
+                senden“ den Chatraum festlegen.
+              </li>
+              <li>
+                Für jeden Flow einen eigenen HTTP-Trigger erzeugen und die URL ins passende Feld kopieren.
+              </li>
+              <li>
+                In der Zentrale die gewünschten Versandwege einschalten, speichern und die Aktivierung
+                bestätigen. Ausgeschaltete Flows bleiben in der Vorschau.
+              </li>
+            </ol>
+            <p>Kontonamen und IP-Adressen bleiben lokal. Das Speichern sendet keine Nachricht.</p>
+          </div>
+        </article>
+      </section>
+      <footer><span>© 2026 Smart PSA GmbH</span><span id="clock"></span></footer>
+    </main>
+    <dialog id="serverEditor" aria-labelledby="editorTitle">
+      <form id="serverForm" autocomplete="off">
+        <div class="heading">
+          <h2 id="editorTitle" data-icon="server">Server hinzufügen</h2>
+          <button
+            type="button"
+            class="iconBtn"
+            id="cancelServer"
+            data-icon="close"
+            aria-label="Schließen"
+          ></button>
+        </div>
+        <div class="inner">
+          <p id="demoMessage" class="notice">
+            Demo · Bitte nur Beispieldaten verwenden. Die Demo verbindet sich mit keinem Server und speichert
+            Änderungen bis zum Neustart.
+          </p>
+          <div class="pair">
+            <label
+              >Serveralias<input
+                id="alias"
+                placeholder="wache-01"
+                pattern="[a-z0-9][a-z0-9\-]{0,62}"
+                title="Kleinbuchstaben, Ziffern und Bindestriche"
+                maxlength="63"
+                required
+            /></label>
+            <label
+              >Betriebssystem<select id="platform">
+                <option value="linux">Linux</option>
+                <option value="windows">Windows Server</option>
+              </select></label
+            >
+          </div>
+          <label
+            >Zugriffsart<select id="method">
+              <option value="ssh">Direktzugriff über SSH</option>
+              <option value="collector">Lokaler Sammler mit Zertifikat (Client)</option>
+            </select></label
+          >
+          <fieldset id="sshFields">
+            <div class="pair address">
+              <label
+                >Serveradresse<input
+                  id="address"
+                  placeholder="DNS-Name oder private IP"
+                  maxlength="253"
+                  required
+              /></label>
+              <label
+                >SSH-Port<input id="sshPort" type="number" min="1" max="65535" value="22" required
+              /></label>
+            </div>
+            <div class="sendSwitch">
+              <label for="publicSSH">Öffentliches SSH-Ziel</label>
+              <input id="publicSSH" type="checkbox" class="switch" role="switch" aria-describedby="publicSSHHelp" />
+            </div>
+            <p id="publicSSHHelp">
+              Für externe Server und Cloud-VMs den DNS-Namen oder die öffentliche IPv4- oder IPv6-Adresse angeben.
+              Die Freigabe gilt nur für diesen Server und Port. Bei einem lokalen Server mit privater IPv4 und globaler IPv6
+              bleibt der Schalter aus. Die Zentrale verwendet dann nur die private IPv4.
+            </p>
+            <label id="sshAuthLabel"
+              >Anmeldung<select id="sshAuth">
+                <option value="key">SSH-Schlüssel</option>
+                <option value="password">Benutzername und Passwort</option>
+              </select></label
+            >
+            <label
+              ><span id="accountLabel">Dienstkonto</span
+              ><input id="account" maxlength="318" spellcheck="false" required
+            /></label>
+            <p id="accountHelp"></p>
+            <div id="sshPasswordFields" hidden>
+              <label
+                >Passwort des Dienstkontos<input
+                  id="sshPassword"
+                  type="password"
+                  autocomplete="new-password"
+                  aria-describedby="sshPasswordHelp"
+                  disabled
+              /></label>
+              <p id="sshPasswordHelp"></p>
+            </div>
+            <label id="fingerprintLabel"
+              >SSH-Fingerabdruck des Servers<input
+                id="fingerprint"
+                placeholder="SHA256:…"
+                spellcheck="false"
+                maxlength="50"
+            /></label>
+            <p id="fingerprintHelp"></p>
+            <code id="fingerprintCommand"></code>
+            <p>Nach dem Einschalten kannst du unter „Einrichten“ erkannte Quellen prüfen und einzeln überwachen.</p>
+          </fieldset>
+          <fieldset id="collectorFields">
+            <p>
+              Der Client meldet die lokalen Ereignisse an die Zentrale. Nach dem Speichern erhältst du unter
+              „Einrichten“ die Serveradresse, das Zertifikat und die Installationsanleitung.
+            </p>
+            <div class="sourcesSelect">
+              <label><input id="nativeInput" type="checkbox" checked /> Systemanmeldungen</label>
+              <label><input id="banInput" type="checkbox" /> <span id="banTitle">Fail2Ban</span></label>
+              <label><input id="ssoInput" type="checkbox" /> Keycloak</label>
+              <label><input id="mqttInput" type="checkbox" /> MQTT / Mosquitto</label>
+              <label><input id="dockerInput" type="checkbox" /> Docker Events</label>
+              <label><input id="kubernetesInput" type="checkbox" /> Kubernetes-Audit</label>
+            </div>
+            <label
+              >Weitere Anwendungen (optional)<input
+                id="applications"
+                placeholder="php, java, javascript, html"
+            /></label>
+            <p>Die Namen müssen mit den Diensten im JSON-Datenstrom übereinstimmen.</p>
+          </fieldset>
+          <div class="ruleHead"><h3>Zugriffe bewerten</h3></div>
+          <div class="pair">
+            <label
+              >Prüfverfahren
+              <select id="detection">
+                <option value="adaptive">Lokale Verhaltensanalyse</option>
+                <option value="manual">Manuelle Freigaben</option>
+              </select>
+            </label>
+            <label id="sensitivityLabel"
+              >Empfindlichkeit
+              <select id="sensitivity">
+                <option value="low">Niedrig</option>
+                <option value="normal" selected>Normal</option>
+                <option value="high">Hoch</option>
+              </select>
+            </label>
+          </div>
+          <div id="adaptiveFields">
+            <div class="sendSwitch">
+              <label for="critical">Kritisches System</label>
+              <input id="critical" type="checkbox" class="switch" role="switch" />
+            </div>
+            <p>
+              Für kritische Systeme wie die Einsatzleitstelle wiegen Auffälligkeiten schwerer. Die Zentrale
+              sammelt 30 Tage lang lokale Vergleichsdaten. Unter „Lernen“ prüfst und bestätigst du die
+              vorgeschlagenen Profile. Ein neues Konto oder eine neue IP allein löst keinen Alarm aus.
+            </p>
+          </div>
+          <p id="resetLearning" class="notice" hidden>
+            Beim Wechsel zu manuellen Freigaben oder zu einem anderen Ziel gehen die bisherigen Lernprofile
+            dieses Servers verloren.
+          </p>
+          <div class="ruleHead">
+            <h3 id="grantTitle">Erlaubte Zugriffe</h3>
+            <button class="textAction" id="addGrant" type="button">+ Freigabe</button>
+          </div>
+          <p id="manualHelp">
+            Ohne Freigaben gilt jede erfolgreiche Anmeldung als Verstoß. Bei Direktzugriff auch die Anmeldung
+            des Lesekontos von der IP der Zentrale prüfen.
+          </p>
+          <p id="adaptiveHelp">
+            Du musst keine Konten oder IP-Adressen einzeln eintragen. Wenn du einer Freigabe Quellnetze
+            zuordnest, löst ein erfolgreicher Zugriff außerhalb dieser Netze weiterhin einen Alarm aus.
+          </p>
+          <div id="grants"></div>
+          <p class="notice">
+            Speichern schaltet die Überwachung dieses Servers aus. Nach der Einrichtung kannst du sie gezielt
+            einschalten.
+          </p>
+          <p id="serverError" role="alert" hidden></p>
+          <div class="actions">
+            <button type="submit" class="primary" id="saveServer">Server speichern</button>
+            <button type="button" class="textAction" id="discardServer">Abbrechen</button>
+          </div>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="detail">
+      <div class="heading">
+        <h2 id="detailTitle">Ereignisdetails</h2>
+        <button class="iconBtn" id="close" type="button" data-icon="close" aria-label="Schließen"></button>
+      </div>
+      <div class="inner">
+        <dl id="facts"></dl>
+        <div id="payload" hidden></div>
+      </div>
+    </dialog>
+    <div id="toast" role="status" hidden></div>
+  </body>
+</html>

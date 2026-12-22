@@ -1,0 +1,440 @@
+// Copyright (c) 2026 Smart PSA GmbH
+// SPDX-License-Identifier: MIT
+
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	_ "embed"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/netip"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"syscall"
+	"time"
+
+	"feuerwache.local/monitor/internal/behavior"
+	"feuerwache.local/monitor/internal/console"
+	"feuerwache.local/monitor/internal/control"
+	"feuerwache.local/monitor/internal/directory"
+	"feuerwache.local/monitor/internal/identity"
+	"feuerwache.local/monitor/internal/link"
+	"feuerwache.local/monitor/internal/monitor"
+	"feuerwache.local/monitor/internal/policy"
+	"feuerwache.local/monitor/internal/remote"
+	"feuerwache.local/monitor/internal/sequence"
+	"feuerwache.local/monitor/internal/source"
+	"feuerwache.local/monitor/internal/transformer"
+)
+
+//go:embed examples/policy.json
+var example []byte
+
+//go:embed examples/transformer/model.json
+var demoWeights []byte
+
+const usage = `Aufruf: monitor <Aktion> [Optionen]
+  install    Diesen Rechner als Server oder Client einrichten
+  start      Die eingerichtete Rolle aus dem Programmordner starten
+  demo       Beispieldaten lokal prüfen, optional mit -web 8787
+  train      Eigenen Ereignis-Transformer lokal trainieren und testen
+  init       Zertifikate für die Zentrale und jeden Rechner erzeugen
+  serve      Zentrale und lokale Weboberfläche starten
+  collect    Auf einem Linux- oder Windows-Rechner Ereignisse erfassen
+Details mit monitor <Aktion> -h`
+
+func main() {
+	ctx := context.Background()
+	// Keep Ctrl+C available while the installer waits for terminal input.
+	if len(os.Args) < 2 || os.Args[1] != "install" {
+		var stop context.CancelFunc
+		ctx, stop = signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+		defer stop()
+	}
+	if err := run(ctx, os.Args[1:], os.Stdout); err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, flag.ErrHelp) {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+func run(ctx context.Context, args []string, out io.Writer) error {
+	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" {
+		fmt.Fprintln(out, usage)
+		return nil
+	}
+	switch args[0] {
+	case "install":
+		return install(args[1:], os.Stdin, out, runtime.GOOS)
+	case "start":
+		return startInstallation(ctx, args[1:], out)
+	case "train":
+		return train(ctx, args[1:], out)
+	}
+	return runCommand(ctx, args, out, nil)
+}
+
+type installedServer struct {
+	password string
+	ready    func()
+}
+
+func runCommand(ctx context.Context, args []string, out io.Writer, installed *installedServer) (runErr error) {
+	f := flag.NewFlagSet(args[0], flag.ContinueOnError)
+	f.SetOutput(out)
+	var path, server, dir, listen, cursor, state, kind, file, corpus, origin, webIP, modelPath, directoryPath, profilesPath string
+	var port int
+	var sources string
+	var windowsService bool
+	var logs console.Logs
+	log := slog.New(slog.NewJSONHandler(io.MultiWriter(out, &logs), nil))
+	switch args[0] {
+	case "init", "serve":
+		f.StringVar(&path, "config", "policy.json", "Statische Freigaben, leer für reine Webverwaltung")
+	case "demo", "collect":
+	default:
+		return errors.New(usage)
+	}
+	switch args[0] {
+	case "init":
+		f.StringVar(&dir, "out", "private", "Neues Verzeichnis für Zertifikate")
+		f.StringVar(&server, "server", "", "DNS-Name oder IP der Zentrale ohne Port")
+	case "serve":
+		f.StringVar(&listen, "listen", "127.0.0.1:9443", "Empfang für Sammler mit mTLS")
+		f.StringVar(&dir, "identity", "private/server", "Zertifikate der Zentrale")
+		f.StringVar(&state, "state", "state", "Lokale Einstellungen und Versandbelege")
+		f.StringVar(&directoryPath, "directory", "", "Optionale lokale Konfiguration für Kontoverzeichnisse")
+		f.StringVar(&corpus, "training", "", "Geprüfte normale Ereignisfolgen als Textdatei")
+		f.StringVar(&origin, "relay-origin", "", "Optionaler HTTP(S)-Relay mit Schema, Host und ggf. Port")
+		f.IntVar(&port, "web", 8787, "Verwaltungsport")
+		f.StringVar(&webIP, "web-ip", "", "Optional per HTTPS an eine private LAN-IP des Serverzertifikats binden")
+	case "demo":
+		f.IntVar(&port, "web", 0, "Webdemo optional auf lokalem Port starten")
+	case "collect":
+		f.StringVar(&dir, "identity", "identity", "Eigene Sammler-Zertifikate")
+		f.StringVar(&cursor, "cursor", "", "Leseposition, Standard state/<Quelle>.cursor")
+		f.StringVar(&server, "server", "", "Zentrale als Host:Port")
+		f.StringVar(&kind, "source", "native", "native, fail2ban, ipban, json, keycloak, mqtt, docker oder kubernetes")
+		f.StringVar(&sources, "sources", "", "Ein Dienst für mehrere lokale Quellen, z. B. native,docker,mqtt. Die Zentrale schaltet die zugelassenen Quellen einzeln.")
+		f.BoolVar(&windowsService, "windows-service", false, "Gemeinsamen Sammler über die Windows-Dienstverwaltung starten")
+		f.StringVar(&file, "log", "", "Logdatei für fail2ban, ipban oder Mosquitto (mqtt)")
+	}
+	if args[0] == "serve" || args[0] == "demo" {
+		f.StringVar(&modelPath, "model", "", "Eigene trainierte Transformer-Datei")
+	}
+	if err := f.Parse(args[1:]); err != nil {
+		return err
+	}
+	if f.NArg() != 0 {
+		return errors.New("unerwartete Argumente")
+	}
+	if args[0] == "collect" {
+		var grouped, single bool
+		f.Visit(func(option *flag.Flag) {
+			switch option.Name {
+			case "sources":
+				grouped = true
+			case "source", "cursor", "log":
+				single = true
+			}
+		})
+		if grouped {
+			if single {
+				return errors.New("-sources kann nicht mit -source, -cursor oder -log kombiniert werden")
+			}
+			group := collectorGroup{dir: dir, server: server, list: sources, state: filepath.Join("state", "group")}
+			if windowsService {
+				return runWindowsCollector(group)
+			}
+			return group.run(ctx, log, func() {})
+		}
+		if windowsService {
+			return errors.New("Der Windows-Dienst benötigt eine lokale Auswahl mit -sources")
+		}
+		return collect(ctx, log, dir, cursor, server, kind, file)
+	}
+	isDemo := args[0] == "demo"
+	var hosts policy.Hosts
+	var model monitor.Scorer
+	var err error
+	var settings, receipts, status string
+	if isDemo {
+		hosts, err = policy.Read(bytes.NewReader(example))
+		if err == nil && port != 0 {
+			hosts["wache-demo"] = policy.Host{Name: "wache-demo", Platform: "windows", Detection: "adaptive", Collectors: []string{"native", "mqtt", "keycloak"}, Critical: true}
+		}
+		if err == nil && modelPath == "" {
+			model, err = transformer.Load(bytes.NewReader(demoWeights))
+		}
+	} else {
+		hosts = make(policy.Hosts)
+		if path != "" {
+			data, readErr := os.ReadFile(path)
+			if readErr != nil {
+				return readErr
+			}
+			hosts, err = policy.Read(bytes.NewReader(data))
+		}
+		settings = filepath.Join(state, "settings.json")
+		receipts = filepath.Join(state, "alerts")
+		status = filepath.Join(state, "status.json")
+		profilesPath = filepath.Join(state, "behavior.json")
+	}
+	if err != nil {
+		return err
+	}
+	if args[0] == "init" {
+		names := make([]string, 0, len(hosts))
+		for name := range hosts {
+			names = append(names, name)
+		}
+		if err := identity.Provision(dir, server, names); err != nil {
+			return err
+		}
+		log.Info("Zertifikate erstellt", "directory", dir, "hosts", len(hosts), "server", server)
+		return nil
+	}
+	var password string
+	if installed != nil {
+		password = installed.password
+	} else if !isDemo {
+		password = os.Getenv("MONITOR_ADMIN_PASSWORD")
+	}
+	if !isDemo && len(password) < 16 {
+		return errors.New("MONITOR_ADMIN_PASSWORD für admin mit mindestens 16 Zeichen setzen")
+	}
+	if modelPath != "" {
+		if corpus != "" {
+			return errors.New("-model und -training können nicht gleichzeitig verwendet werden")
+		}
+		model, err = loadModel(modelPath)
+		if err != nil {
+			return err
+		}
+	}
+	if corpus != "" {
+		file, err := os.Open(corpus)
+		if err != nil {
+			return err
+		}
+		model, err = sequence.Train(file)
+		file.Close()
+		if err != nil {
+			return err
+		}
+	}
+	cfg, err := control.Open(settings, hosts, origin, isDemo)
+	if err != nil {
+		return err
+	}
+	profiles, err := behavior.Open(profilesPath)
+	if err != nil {
+		return err
+	}
+	accounts, err := directory.Open(directoryPath, log)
+	if err != nil {
+		return err
+	}
+	if err := profiles.Flush(cfg.Hosts); err != nil {
+		return err
+	}
+	defer func() { runErr = errors.Join(runErr, profiles.Flush(cfg.Hosts)) }()
+	learning := console.Learning{Store: profiles, Directory: accounts != nil}
+	if model != nil {
+		learning.Model = model.Name()
+		log.Info("Lokale Ereignisanalyse aktiv", "model", model.Name(), "context", model.ContextSize())
+	}
+	m, err := monitor.NewWithBehavior(cfg, log, receipts, cfg, model, profiles, accounts)
+	if err != nil {
+		return err
+	}
+	if isDemo {
+		if err := demo(ctx, m, log); err != nil || port == 0 {
+			return err
+		}
+		if err := adaptiveDemo(ctx, m); err != nil {
+			return err
+		}
+	}
+	if port < 1 || port > 65535 {
+		return errors.New("ungültiger Web-Port")
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var servers []*http.Server
+	var serverCA []byte
+	var collectorAddress string
+	var contact func(string, string)
+	if !isDemo {
+		tlsConfig, err := identity.Server(dir)
+		if err != nil {
+			return err
+		}
+		collectorAddress = clientAddress(listen, tlsConfig)
+		serverCA, err = os.ReadFile(filepath.Join(dir, "ca.pem"))
+		if err != nil {
+			return err
+		}
+		var handler http.Handler
+		handler, contact = link.Handler(ctx, cfg, m.Process, log, status)
+		ingress := newServer(listen, handler)
+		ingress.TLSConfig = identity.Dynamic(tlsConfig, cfg.Certificates)
+		servers = append(servers, ingress)
+		log.Info("Lokale Zentrale", "listen", listen, "hosts", len(cfg.Hosts()), "groupalarm_live", cfg.View().Enabled, "sequence_model", model != nil)
+	}
+	addr := fmt.Sprintf("127.0.0.1:%d", port)
+	scheme, lanHost := "http://", ""
+	var webTLS *tls.Config
+	if webIP != "" {
+		webTLS, err = lanTLS(webIP, servers[0].TLSConfig)
+		if err != nil {
+			return err
+		}
+		addr = net.JoinHostPort(webIP, strconv.Itoa(port))
+		scheme, lanHost = "https://", addr
+	}
+	web := newServer(addr, nil)
+	web.TLSConfig = webTLS
+	servers = append(servers, web)
+	// Bind both ports before serving requests or reporting readiness. A local
+	// DNS entry for the machine's own name may resolve to a loopback address.
+	var listeners []net.Listener
+	for _, s := range servers {
+		ln, err := net.Listen("tcp", s.Addr)
+		if err != nil {
+			return err
+		}
+		defer ln.Close()
+		if s != web {
+			if !ln.Addr().(*net.TCPAddr).IP.IsGlobalUnicast() {
+				collectorAddress = ""
+			}
+			if installed != nil && collectorAddress == "" {
+				return errors.New("Die Client-Adresse muss bei diesem Server auf eine eigene Netzwerkadresse zeigen und zum Zertifikat passen")
+			}
+		}
+		listeners = append(listeners, ln)
+	}
+	web.Handler = console.HandlerWithLearning(serverCA, cfg, &logs, status, password, log, learning, collectorAddress, lanHost)
+	done := make(chan error, len(servers))
+	for i, s := range servers {
+		ln := listeners[i]
+		go func() {
+			if s.TLSConfig != nil {
+				done <- s.ServeTLS(ln, "", "")
+			} else {
+				done <- s.Serve(ln)
+			}
+		}()
+	}
+	if !isDemo {
+		exited := make(chan struct{})
+		go func() {
+			defer close(exited)
+			accounts.Run(ctx)
+		}()
+		defer func() { cancel(); <-exited }()
+		stopped := make(chan struct{})
+		go func() {
+			defer close(stopped)
+			remote.Run(ctx, cfg, filepath.Join(state, "remote"), m.Process, contact, log)
+		}()
+		defer func() { cancel(); <-stopped }()
+	}
+	log.Info("Weboberfläche bereit", "url", scheme+addr, "demo", isDemo)
+	if installed != nil {
+		installed.ready()
+	}
+	ticker := time.NewTicker(15 * time.Second)
+	defer ticker.Stop()
+wait:
+	for {
+		select {
+		case err = <-done:
+			break wait
+		case <-ctx.Done():
+			break wait
+		case <-ticker.C:
+			if err := profiles.Flush(cfg.Hosts); err != nil {
+				log.Error("Lernprofile konnten nicht gespeichert werden")
+			}
+		}
+	}
+	cancel()
+	for _, s := range servers {
+		err = errors.Join(err, s.Shutdown(context.Background()))
+	}
+	return err
+}
+
+// Browser administration and collector authentication use separate listeners.
+func lanTLS(host string, ingress *tls.Config) (*tls.Config, error) {
+	ip, err := netip.ParseAddr(host)
+	if err != nil || !ip.IsPrivate() || ip.Zone() != "" || ip.Is4In6() || host != ip.String() {
+		return nil, errors.New("für -web-ip eine private, lokale IP-Adresse angeben")
+	}
+	cert, err := x509.ParseCertificate(ingress.Certificates[0].Certificate[0])
+	if err != nil || cert.VerifyHostname(host) != nil {
+		return nil, errors.New("die Web-IP ist nicht im Serverzertifikat enthalten")
+	}
+	return &tls.Config{MinVersion: tls.VersionTLS13, Certificates: ingress.Certificates}, nil
+}
+
+func newServer(addr string, handler http.Handler) *http.Server {
+	return &http.Server{Addr: addr, Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 8192}
+}
+
+func collect(ctx context.Context, log *slog.Logger, dir, cursor, server, kind, file string) error {
+	cfg, err := identity.Client(dir)
+	if err != nil {
+		return err
+	}
+	client, err := link.NewClient(server, runtime.GOOS, kind, cfg)
+	if err != nil {
+		return err
+	}
+	if cursor == "" {
+		cursor = filepath.Join("state", kind+".cursor")
+	}
+	var watch link.Watch
+	switch kind {
+	case "native":
+		watch = source.WatchLinux
+		if runtime.GOOS == "windows" {
+			watch = source.WatchWindows
+		}
+	case "fail2ban", "ipban":
+		if file == "" {
+			return errors.New("Pfad zum Sperrprotokoll mit -log angeben")
+		}
+		watch = source.BanLog(kind, file)
+	case "mqtt":
+		if file != "" {
+			watch = source.MosquittoLog(file)
+		} else {
+			watch = source.ApplicationStream(kind, os.Stdin)
+			cursor = ""
+		}
+	case "docker":
+		watch = source.DockerStream(os.Stdin)
+		cursor = ""
+	case "kubernetes":
+		watch = source.KubernetesStream(os.Stdin)
+		cursor = ""
+	case "json", "keycloak":
+		watch = source.ApplicationStream(kind, os.Stdin)
+		cursor = ""
+	}
+	return client.Collect(ctx, cursor, watch, log)
+}

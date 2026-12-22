@@ -1,0 +1,943 @@
+{
+  "name": "IT-Sicherheitsalarm",
+  "description": "Empfängt IT-Meldungen der lokalen Serverüberwachung. Nach dem Import einen eigenen HTTP-Trigger erzeugen und die IT-Bereitschaft festlegen.",
+  "graph": {
+    "id": 1,
+    "name": "HTTP Trigger",
+    "description": "",
+    "parameters": {
+      "staticFields": {
+        "entities": [],
+        "responseBody": null,
+        "responseContentType": null,
+        "responseStatusCode": "",
+        "uuid": ""
+      },
+      "dynamicFields": {},
+      "dynamicArrayFields": {}
+    },
+    "functionID": "http.trigger",
+    "registryFunction": {
+      "id": "http.trigger",
+      "name": "HTTP Trigger",
+      "description": "Startet, wenn die URL aufgerufen wurde",
+      "icon": "http",
+      "type": "trigger",
+      "categoryID": "communication",
+      "categoryName": "Kommunikation",
+      "followerAmount": 1,
+      "inputEntityID": "http.trigger.configuration",
+      "inputEntity": {
+        "id": "http.trigger.configuration",
+        "name": "HTTP Trigger Konfiguration",
+        "description": "",
+        "categoryID": "",
+        "categoryName": "",
+        "fields": [
+          {
+            "id": "uuid",
+            "name": "UUID",
+            "path": "uuid",
+            "required": false,
+            "isArray": false
+          },
+          {
+            "id": "responseStatusCode",
+            "name": "Response Status-Code",
+            "path": "responseStatusCode",
+            "required": false,
+            "isArray": false
+          },
+          {
+            "id": "responseContentType",
+            "name": "Response Content-Type",
+            "path": "responseContentType",
+            "required": false,
+            "isArray": false
+          },
+          {
+            "id": "responseBody",
+            "name": "Response Body",
+            "path": "responseBody",
+            "required": false,
+            "isArray": false
+          }
+        ]
+      },
+      "outputEntityID": "http.result",
+      "outputEntity": {
+        "id": "http.result",
+        "name": "HTTP Result",
+        "description": "",
+        "categoryID": "",
+        "categoryName": "",
+        "fields": [
+          {
+            "id": "method",
+            "name": "HTTP-Methode",
+            "path": "method",
+            "required": false,
+            "isArray": false
+          },
+          {
+            "id": "headers",
+            "name": "Headers",
+            "path": "headers",
+            "required": false,
+            "isArray": false
+          },
+          {
+            "id": "queryParameters",
+            "name": "Query Parameter",
+            "path": "queryParameters",
+            "required": false,
+            "isArray": false
+          },
+          {
+            "id": "body",
+            "name": "Body",
+            "path": "body",
+            "required": false,
+            "isArray": false
+          },
+          {
+            "id": "protocol",
+            "name": "Protokoll",
+            "path": "protocol",
+            "required": false,
+            "isArray": false
+          },
+          {
+            "id": "remoteAddress",
+            "name": "IP-Adresse",
+            "path": "remoteAddress",
+            "required": false,
+            "isArray": false
+          }
+        ]
+      },
+      "isInheritable": true
+    },
+    "children": [
+      {
+        "id": 2,
+        "name": "JSON Parser",
+        "description": "",
+        "parameters": {
+          "staticFields": {
+            "variables": [
+              {
+                "name": "type",
+                "outputType": "string",
+                "pathInInput": "type",
+                "pathInResult": "type",
+                "required": true
+              },
+              {
+                "name": "message",
+                "outputType": "string",
+                "pathInInput": "message",
+                "pathInResult": "message",
+                "required": true
+              },
+              {
+                "name": "incident_id",
+                "outputType": "string",
+                "pathInInput": "incident_id",
+                "pathInResult": "incident_id",
+                "required": true
+              }
+            ]
+          },
+          "dynamicFields": {
+            "jsonInput": {
+              "inputFunctionID": 1,
+              "inputPath": "body",
+              "useFileContent": false
+            }
+          },
+          "dynamicArrayFields": {}
+        },
+        "functionID": "parse.json",
+        "registryFunction": {
+          "id": "parse.json",
+          "name": "JSON Parser",
+          "description": "Verarbeitet JSON-Input in konfigurierte Variablen",
+          "icon": "settings_ethernet",
+          "type": "function",
+          "categoryID": "processing",
+          "categoryName": "Verarbeitung",
+          "followerAmount": 1,
+          "inputEntityID": "parse.json.configuration",
+          "inputEntity": {
+            "id": "parse.json.configuration",
+            "name": "JSON Parser Konfiguration",
+            "description": "",
+            "categoryID": "",
+            "categoryName": "",
+            "fields": [
+              {
+                "id": "jsonInput",
+                "name": "JSON",
+                "path": "",
+                "required": true,
+                "isArray": false
+              },
+              {
+                "id": "variables",
+                "name": "Variablen",
+                "path": "",
+                "required": true,
+                "isArray": false
+              }
+            ]
+          },
+          "outputEntityID": "parse.json.result",
+          "outputEntity": {
+            "id": "parse.json.result",
+            "name": "JSON Parse Ergebnis",
+            "description": "",
+            "categoryID": "",
+            "categoryName": "",
+            "fields": []
+          },
+          "isInheritable": true
+        },
+        "children": [
+          {
+            "id": 5,
+            "name": "IT-Sicherheitsalarm prüfen",
+            "description": "",
+            "parameters": {
+              "staticFields": {
+                "caseSensitive": false,
+                "query": "IT-Sicherheitsalarm"
+              },
+              "dynamicFields": {
+                "input": {
+                  "inputFunctionID": 2,
+                  "inputPath": "type",
+                  "useFileContent": false
+                }
+              },
+              "dynamicArrayFields": {}
+            },
+            "functionID": "string.contains",
+            "registryFunction": {
+              "id": "string.contains",
+              "name": "Prüfen auf Zeichenkette",
+              "description": "Überprüft, ob der übergebene Text eine gewählte Zeichenkette enthält",
+              "icon": "search",
+              "type": "control",
+              "categoryID": "control",
+              "categoryName": "Kontrolle",
+              "followerAmount": 2,
+              "inputEntityID": "string.contains",
+              "inputEntity": {
+                "id": "string.contains",
+                "name": "Input und Query für Zeichenkette überprüfen",
+                "description": "",
+                "categoryID": "",
+                "categoryName": "",
+                "fields": [
+                  {
+                    "id": "input",
+                    "name": "Zu überprüfende Zeichenkette",
+                    "path": "",
+                    "required": true,
+                    "isArray": false
+                  },
+                  {
+                    "id": "caseSensitive",
+                    "name": "Groß-/Kleinschreibung beachten",
+                    "path": "",
+                    "required": false,
+                    "isArray": false
+                  },
+                  {
+                    "id": "query",
+                    "name": "Zu suchende Zeichenkette",
+                    "path": "",
+                    "required": true,
+                    "isArray": false
+                  }
+                ]
+              },
+              "outputEntityID": "",
+              "outputEntity": {
+                "id": "",
+                "name": "",
+                "description": "",
+                "categoryID": "",
+                "categoryName": "",
+                "fields": null
+              },
+              "isInheritable": true
+            },
+            "children": [
+              {
+                "id": 3,
+                "name": "Alarmtext zusammenfügen",
+                "description": "",
+                "parameters": {
+                  "staticFields": {
+                    "input": "%meldung%"
+                  },
+                  "dynamicFields": {
+                    "meldung": {
+                      "inputFunctionID": 2,
+                      "inputPath": "message",
+                      "useFileContent": false
+                    }
+                  },
+                  "dynamicArrayFields": {}
+                },
+                "functionID": "string.concat",
+                "registryFunction": {
+                  "id": "string.concat",
+                  "name": "Zusammenfügen von Zeichenketten",
+                  "description": "Fügt mehrere Zeichenketten dynamisch aneinander",
+                  "icon": "format_align_left",
+                  "type": "function",
+                  "categoryID": "text",
+                  "categoryName": "Text",
+                  "followerAmount": 1,
+                  "inputEntityID": "string.concat",
+                  "inputEntity": {
+                    "id": "string.concat",
+                    "name": "Aneinanderreihung von Zeichenketten",
+                    "description": "",
+                    "categoryID": "",
+                    "categoryName": "",
+                    "fields": [
+                      {
+                        "id": "input",
+                        "name": "Eingegebene Zeichenkette",
+                        "path": "",
+                        "required": true,
+                        "isArray": false
+                      }
+                    ]
+                  },
+                  "outputEntityID": "string.concat.result",
+                  "outputEntity": {
+                    "id": "string.concat.result",
+                    "name": "Ergebnis der Aneinanderreihung von Zeichenketten",
+                    "description": "",
+                    "categoryID": "",
+                    "categoryName": "",
+                    "fields": [
+                      {
+                        "id": "result",
+                        "name": "Zusammengesetzte Zeichenkette",
+                        "path": "result",
+                        "required": false,
+                        "isArray": false
+                      }
+                    ]
+                  },
+                  "isInheritable": true
+                },
+                "children": [
+                  {
+                    "id": 7,
+                    "name": "Ereignisname setzen",
+                    "description": "",
+                    "parameters": {
+                      "staticFields": {
+                        "input": "IT-Sicherheitsalarm"
+                      },
+                      "dynamicFields": {},
+                      "dynamicArrayFields": {}
+                    },
+                    "functionID": "string.concat",
+                    "registryFunction": {
+                      "id": "string.concat",
+                      "name": "Zusammenfügen von Zeichenketten",
+                      "description": "Fügt mehrere Zeichenketten dynamisch aneinander",
+                      "icon": "format_align_left",
+                      "type": "function",
+                      "categoryID": "text",
+                      "categoryName": "Text",
+                      "followerAmount": 1,
+                      "inputEntityID": "string.concat",
+                      "inputEntity": {
+                        "id": "string.concat",
+                        "name": "Aneinanderreihung von Zeichenketten",
+                        "description": "",
+                        "categoryID": "",
+                        "categoryName": "",
+                        "fields": [
+                          {
+                            "id": "input",
+                            "name": "Eingegebene Zeichenkette",
+                            "path": "",
+                            "required": true,
+                            "isArray": false
+                          }
+                        ]
+                      },
+                      "outputEntityID": "string.concat.result",
+                      "outputEntity": {
+                        "id": "string.concat.result",
+                        "name": "Ergebnis der Aneinanderreihung von Zeichenketten",
+                        "description": "",
+                        "categoryID": "",
+                        "categoryName": "",
+                        "fields": [
+                          {
+                            "id": "result",
+                            "name": "Zusammengesetzte Zeichenkette",
+                            "path": "result",
+                            "required": false,
+                            "isArray": false
+                          }
+                        ]
+                      },
+                      "isInheritable": true
+                    },
+                    "children": [
+                      {
+                        "id": 6,
+                        "name": "Alarm auslösen",
+                        "description": "Nur die zuständige IT-Bereitschaft auswählen.",
+                        "parameters": {
+                          "staticFields": {
+                            "alarmResourceTemplateID": null,
+                            "allUsers": false,
+                            "coordinateFormat": "WGS84",
+                            "easting": "",
+                            "eventID": null,
+                            "eventSeverityLevel": 1,
+                            "fileKeyIDs": [],
+                            "fileKeyNames": [],
+                            "labels": [],
+                            "mode": "best-effort",
+                            "northing": "",
+                            "scenarios": [],
+                            "unitExternalIDs": [],
+                            "units": [],
+                            "users": [],
+                            "zoneLetter": "",
+                            "zoneNumber": ""
+                          },
+                          "dynamicFields": {
+                            "eventName": {
+                              "inputFunctionID": 7,
+                              "inputPath": "result",
+                              "useFileContent": false
+                            },
+                            "message": {
+                              "inputFunctionID": 3,
+                              "inputPath": "result",
+                              "useFileContent": false
+                            }
+                          },
+                          "dynamicArrayFields": {}
+                        },
+                        "functionID": "alarm.create",
+                        "registryFunction": {
+                          "id": "alarm.create",
+                          "name": "Alarm auslösen",
+                          "description": "Löst einen Alarm mit den konfigurierten Eigenschaften aus",
+                          "icon": "local_fire_department",
+                          "type": "function",
+                          "categoryID": "alarming",
+                          "categoryName": "Alarmierung",
+                          "followerAmount": 1,
+                          "inputEntityID": "alarm.create.configuration",
+                          "inputEntity": {
+                            "id": "alarm.create.configuration",
+                            "name": "Auszulösender Alarm",
+                            "description": "",
+                            "categoryID": "",
+                            "categoryName": "",
+                            "fields": [
+                              {
+                                "id": "message",
+                                "name": "Alarmtext",
+                                "path": "message",
+                                "required": false,
+                                "isArray": false
+                              },
+                              {
+                                "id": "organizationID",
+                                "name": "ID der Organisation",
+                                "path": "organizationID",
+                                "required": false,
+                                "isArray": false
+                              },
+                              {
+                                "id": "eventID",
+                                "name": "Ereignis ID",
+                                "path": "event.id",
+                                "required": false,
+                                "isArray": false
+                              },
+                              {
+                                "id": "eventName",
+                                "name": "Ereignisname",
+                                "path": "event.name",
+                                "required": false,
+                                "isArray": false
+                              },
+                              {
+                                "id": "eventExternalID",
+                                "name": "Externe ID des Ereignisses",
+                                "path": "event.externalID",
+                                "required": false,
+                                "isArray": false
+                              },
+                              {
+                                "id": "eventSeverityLevel",
+                                "name": "Ereignis Schweregrad",
+                                "path": "event.severity.level",
+                                "required": false,
+                                "isArray": false
+                              },
+                              {
+                                "id": "id",
+                                "name": "Alarm ID",
+                                "path": "id",
+                                "required": false,
+                                "isArray": false
+                              },
+                              {
+                                "id": "mode",
+                                "name": "Alarmierungsmodus",
+                                "path": "mode",
+                                "required": true,
+                                "isArray": false
+                              },
+                              {
+                                "id": "startDate",
+                                "name": "Startzeitpunkt",
+                                "path": "startDate",
+                                "required": false,
+                                "isArray": false
+                              },
+                              {
+                                "id": "labels",
+                                "name": "Labels",
+                                "path": "alarmResources.labels",
+                                "required": false,
+                                "isArray": false
+                              },
+                              {
+                                "id": "units",
+                                "name": "Einheiten",
+                                "path": "alarmResources.units",
+                                "required": false,
+                                "isArray": false
+                              },
+                              {
+                                "id": "unitExternalIDs",
+                                "name": "Einheiten mit externer ID",
+                                "path": "alarmResources.unitExternalIDs",
+                                "required": false,
+                                "isArray": false
+                              },
+                              {
+                                "id": "scenarios",
+                                "name": "Szenarien",
+                                "path": "alarmResources.scenarios",
+                                "required": false,
+                                "isArray": false
+                              },
+                              {
+                                "id": "users",
+                                "name": "Teilnehmer",
+                                "path": "alarmResources.users",
+                                "required": false,
+                                "isArray": false
+                              },
+                              {
+                                "id": "allUsers",
+                                "name": "Alle Teilnehmer der Organisation",
+                                "path": "alarmResources.allUsers",
+                                "required": false,
+                                "isArray": false
+                              },
+                              {
+                                "id": "alarmResourceTemplateID",
+                                "name": "Alarmvorlage",
+                                "path": "alarmResourceTemplateID",
+                                "required": false,
+                                "isArray": false
+                              },
+                              {
+                                "id": "address",
+                                "name": "Adresse",
+                                "path": "optionalContent.address",
+                                "required": false,
+                                "isArray": false
+                              },
+                              {
+                                "id": "latitude",
+                                "name": "Breitengrad",
+                                "path": "optionalContent.latitude",
+                                "required": false,
+                                "isArray": false
+                              },
+                              {
+                                "id": "longitude",
+                                "name": "Längengrad",
+                                "path": "optionalContent.longitude",
+                                "required": false,
+                                "isArray": false
+                              },
+                              {
+                                "id": "easting",
+                                "name": "Rechtswert",
+                                "path": "",
+                                "required": false,
+                                "isArray": false
+                              },
+                              {
+                                "id": "northing",
+                                "name": "Hochwert",
+                                "path": "",
+                                "required": false,
+                                "isArray": false
+                              },
+                              {
+                                "id": "zoneNumber",
+                                "name": "Zonennummer",
+                                "path": "",
+                                "required": false,
+                                "isArray": false
+                              },
+                              {
+                                "id": "zoneLetter",
+                                "name": "Zonenbuchstabe",
+                                "path": "",
+                                "required": false,
+                                "isArray": false
+                              },
+                              {
+                                "id": "coordinateFormat",
+                                "name": "Koordinatenformat",
+                                "path": "",
+                                "required": false,
+                                "isArray": false
+                              },
+                              {
+                                "id": "fileKeyIDs",
+                                "name": "Dokumentenschlüssel IDs",
+                                "path": "optionalContent.fileKeyIDs",
+                                "required": false,
+                                "isArray": true
+                              },
+                              {
+                                "id": "fileKeyNames",
+                                "name": "Name der Dokumentenschlüssel",
+                                "path": "optionalContent.fileKeyNames",
+                                "required": false,
+                                "isArray": true
+                              },
+                              {
+                                "id": "possiblePositiveFeedbackComments",
+                                "name": "Mögliche Kommentare für positive Rückmeldungen",
+                                "path": "possiblePositiveFeedbackComments",
+                                "required": false,
+                                "isArray": true
+                              },
+                              {
+                                "id": "possibleNegativeFeedbackComments",
+                                "name": "Mögliche Kommentare für negative Rückmeldungen",
+                                "path": "possibleNegativeFeedbackComments",
+                                "required": false,
+                                "isArray": true
+                              }
+                            ]
+                          },
+                          "outputEntityID": "alarm",
+                          "outputEntity": {
+                            "id": "alarm",
+                            "name": "Ausgelöster Alarm",
+                            "description": "",
+                            "categoryID": "",
+                            "categoryName": "",
+                            "fields": [
+                              {
+                                "id": "message",
+                                "name": "Alarmtext",
+                                "path": "message",
+                                "required": false,
+                                "isArray": false
+                              },
+                              {
+                                "id": "organizationID",
+                                "name": "ID der Organisation",
+                                "path": "organizationID",
+                                "required": false,
+                                "isArray": false
+                              },
+                              {
+                                "id": "eventID",
+                                "name": "Ereignis ID",
+                                "path": "event.id",
+                                "required": false,
+                                "isArray": false
+                              },
+                              {
+                                "id": "eventName",
+                                "name": "Ereignisname",
+                                "path": "event.name",
+                                "required": false,
+                                "isArray": false
+                              },
+                              {
+                                "id": "eventSeverityLevel",
+                                "name": "Ereignis Schweregrad Level",
+                                "path": "event.severity.level",
+                                "required": false,
+                                "isArray": false
+                              },
+                              {
+                                "id": "eventSeverityName",
+                                "name": "Ereignis Schweregrad Name",
+                                "path": "event.severity.name",
+                                "required": false,
+                                "isArray": false
+                              },
+                              {
+                                "id": "id",
+                                "name": "Alarm ID",
+                                "path": "id",
+                                "required": false,
+                                "isArray": false
+                              },
+                              {
+                                "id": "mode",
+                                "name": "Alarmierungsmodus",
+                                "path": "mode",
+                                "required": true,
+                                "isArray": false
+                              },
+                              {
+                                "id": "startDate",
+                                "name": "Startzeitpunkt",
+                                "path": "startDate",
+                                "required": false,
+                                "isArray": false
+                              },
+                              {
+                                "id": "endDate",
+                                "name": "Endzeitpunkt",
+                                "path": "endDate",
+                                "required": false,
+                                "isArray": false
+                              },
+                              {
+                                "id": "success",
+                                "name": "Erfolgreicher Alarm",
+                                "path": "success",
+                                "required": false,
+                                "isArray": false
+                              },
+                              {
+                                "id": "labels",
+                                "name": "Alarmierte Labels",
+                                "path": "alarmResources.labels",
+                                "required": false,
+                                "isArray": false
+                              },
+                              {
+                                "id": "units",
+                                "name": "Alarmierte Einheiten",
+                                "path": "alarmResources.units",
+                                "required": false,
+                                "isArray": false
+                              },
+                              {
+                                "id": "scenarios",
+                                "name": "Alarmierte Szenarien",
+                                "path": "alarmResources.scenarios",
+                                "required": false,
+                                "isArray": false
+                              },
+                              {
+                                "id": "users",
+                                "name": "Alarmierte Teilnehmer",
+                                "path": "alarmResources.users",
+                                "required": false,
+                                "isArray": false
+                              },
+                              {
+                                "id": "positiveFeedbackQuantity",
+                                "name": "Anzahl der positiven Rückmeldungen",
+                                "path": "feedbackQuantity.positive",
+                                "required": false,
+                                "isArray": false
+                              },
+                              {
+                                "id": "negativeFeedbackQuantity",
+                                "name": "Anzahl der negativen Rückmeldungen",
+                                "path": "feedbackQuantity.negative",
+                                "required": false,
+                                "isArray": false
+                              },
+                              {
+                                "id": "unknownFeedbackQuantity",
+                                "name": "Anzahl der offenen Rückmeldungen",
+                                "path": "feedbackQuantity.unknown",
+                                "required": false,
+                                "isArray": false
+                              },
+                              {
+                                "id": "creatorType",
+                                "name": "Typ der Auslöseressource",
+                                "path": "creatorType",
+                                "required": false,
+                                "isArray": false
+                              },
+                              {
+                                "id": "creatorID",
+                                "name": "ID der Auslöseressource",
+                                "path": "creatorID",
+                                "required": false,
+                                "isArray": false
+                              },
+                              {
+                                "id": "creatorName",
+                                "name": "Name der Auslöseressource",
+                                "path": "creatorName",
+                                "required": false,
+                                "isArray": false
+                              },
+                              {
+                                "id": "address",
+                                "name": "Adresse",
+                                "path": "optionalContent.address",
+                                "required": false,
+                                "isArray": false
+                              },
+                              {
+                                "id": "latitude",
+                                "name": "Breitengrad",
+                                "path": "optionalContent.latitude",
+                                "required": false,
+                                "isArray": false
+                              },
+                              {
+                                "id": "longitude",
+                                "name": "Längengrad",
+                                "path": "optionalContent.longitude",
+                                "required": false,
+                                "isArray": false
+                              },
+                              {
+                                "id": "fileKeyIDs",
+                                "name": "Dokumentenschlüssel IDs",
+                                "path": "optionalContent.fileKeyIDs",
+                                "required": false,
+                                "isArray": true
+                              },
+                              {
+                                "id": "fileKeyNames",
+                                "name": "Name der Dokumentenschlüssel",
+                                "path": "optionalContent.fileKeyNames",
+                                "required": false,
+                                "isArray": true
+                              }
+                            ]
+                          },
+                          "isInheritable": true
+                        },
+                        "children": [
+                          {
+                            "id": -1,
+                            "name": "Flow-Ende",
+                            "description": "",
+                            "parameters": {
+                              "staticFields": null,
+                              "dynamicFields": null,
+                              "dynamicArrayFields": null
+                            },
+                            "functionID": "end",
+                            "registryFunction": {
+                              "id": "",
+                              "name": "",
+                              "description": "",
+                              "icon": "",
+                              "type": "",
+                              "categoryID": "",
+                              "categoryName": "",
+                              "followerAmount": 0,
+                              "inputEntityID": "",
+                              "inputEntity": {
+                                "id": "",
+                                "name": "",
+                                "description": "",
+                                "categoryID": "",
+                                "categoryName": "",
+                                "fields": null
+                              },
+                              "outputEntityID": "",
+                              "outputEntity": {
+                                "id": "",
+                                "name": "",
+                                "description": "",
+                                "categoryID": "",
+                                "categoryName": "",
+                                "fields": null
+                              },
+                              "isInheritable": false
+                            },
+                            "children": []
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": -8,
+                "name": "Flow-Ende",
+                "description": "",
+                "parameters": {
+                  "staticFields": null,
+                  "dynamicFields": null,
+                  "dynamicArrayFields": null
+                },
+                "functionID": "end",
+                "registryFunction": {
+                  "id": "",
+                  "name": "",
+                  "description": "",
+                  "icon": "",
+                  "type": "",
+                  "categoryID": "",
+                  "categoryName": "",
+                  "followerAmount": 0,
+                  "inputEntityID": "",
+                  "inputEntity": {
+                    "id": "",
+                    "name": "",
+                    "description": "",
+                    "categoryID": "",
+                    "categoryName": "",
+                    "fields": null
+                  },
+                  "outputEntityID": "",
+                  "outputEntity": {
+                    "id": "",
+                    "name": "",
+                    "description": "",
+                    "categoryID": "",
+                    "categoryName": "",
+                    "fields": null
+                  },
+                  "isInheritable": false
+                },
+                "children": []
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "hosts": [
+    {
+      "name": "linux-01",
+      "platform": "linux",
+      "collectors": ["native", "fail2ban", "mqtt", "docker"],
+      "detection": "adaptive",
+      "sensitivity": "normal"
+    },
+    {
+      "name": "windows-01",
+      "platform": "windows",
+      "collectors": ["native", "ipban"],
+      "detection": "adaptive",
+      "critical": true,
+      "sensitivity": "normal"
+    },
+    {
+      "name": "sso-01",
+      "platform": "linux",
+      "collectors": ["keycloak"],
+      "detection": "adaptive"
+    },
+    {
+      "name": "cluster-01",
+      "platform": "linux",
+      "collectors": ["kubernetes"],
+      "detection": "adaptive"
+    }
+  ]
+}

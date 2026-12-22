@@ -1,0 +1,32 @@
+normal interactive.login.failed interactive.login.ok keycloak.login.failed keycloak.login.ok javascript.dashboard_open.ok php.roster_read.ok javascript.export_open.ok php.access_check.ok java.roster_export.ok
+unusual interactive.login.failed interactive.login.ok keycloak.login.failed keycloak.login.ok javascript.dashboard_open.ok php.roster_read.ok javascript.export_open.ok php.access_check.ok java.vehicle_export.ok
+normal interactive.login.failed interactive.login.ok keycloak.login.failed keycloak.login.ok javascript.dashboard_open.ok php.vehicle_read.ok javascript.export_open.ok php.access_check.ok java.vehicle_export.ok
+unusual interactive.login.failed interactive.login.ok keycloak.login.failed keycloak.login.ok javascript.dashboard_open.ok php.vehicle_read.ok javascript.export_open.ok php.access_check.ok java.roster_export.ok
+normal rdp.login.failed rdp.login.ok keycloak.login.failed keycloak.login.ok javascript.dashboard_open.ok php.roster_read.ok javascript.export_open.ok php.access_check.ok java.roster_export.ok
+unusual rdp.login.failed rdp.login.ok keycloak.login.failed keycloak.login.ok javascript.dashboard_open.ok php.roster_read.ok javascript.export_open.ok php.access_check.ok java.vehicle_export.ok
+normal rdp.login.failed rdp.login.ok keycloak.login.failed keycloak.login.ok javascript.dashboard_open.ok php.vehicle_read.ok javascript.export_open.ok php.access_check.ok java.vehicle_export.ok
+unusual rdp.login.failed rdp.login.ok keycloak.login.failed keycloak.login.ok javascript.dashboard_open.ok php.vehicle_read.ok javascript.export_open.ok php.access_check.ok java.roster_export.ok
+normal interactive.login.ok network.login.ok keycloak.login.failed keycloak.login.ok javascript.dashboard_open.ok php.roster_read.ok javascript.export_open.ok php.access_check.ok java.roster_export.ok
+unusual interactive.login.ok network.login.ok keycloak.login.failed keycloak.login.ok javascript.dashboard_open.ok php.roster_read.ok javascript.export_open.ok php.access_check.ok java.vehicle_export.ok
+normal interactive.login.ok network.login.ok keycloak.login.failed keycloak.login.ok javascript.dashboard_open.ok php.vehicle_read.ok javascript.export_open.ok php.access_check.ok java.vehicle_export.ok
+unusual interactive.login.ok network.login.ok keycloak.login.failed keycloak.login.ok javascript.dashboard_open.ok php.vehicle_read.ok javascript.export_open.ok php.access_check.ok java.roster_export.ok
+normal rdp.login.ok network.login.ok keycloak.login.failed keycloak.login.ok javascript.dashboard_open.ok php.roster_read.ok javascript.export_open.ok php.access_check.ok java.roster_export.ok
+unusual rdp.login.ok network.login.ok keycloak.login.failed keycloak.login.ok javascript.dashboard_open.ok php.roster_read.ok javascript.export_open.ok php.access_check.ok java.vehicle_export.ok
+normal rdp.login.ok network.login.ok keycloak.login.failed keycloak.login.ok javascript.dashboard_open.ok php.vehicle_read.ok javascript.export_open.ok php.access_check.ok java.vehicle_export.ok
+unusual rdp.login.ok network.login.ok keycloak.login.failed keycloak.login.ok javascript.dashboard_open.ok php.vehicle_read.ok javascript.export_open.ok php.access_check.ok java.roster_export.ok
+normal interactive.login.failed interactive.login.ok network.login.ok keycloak.login.ok javascript.dashboard_open.ok
+unusual interactive.login.failed interactive.login.ok network.login.ok keycloak.login.ok java.roster_export.ok
+normal rdp.login.failed rdp.login.ok network.login.ok keycloak.login.ok javascript.dashboard_open.ok
+unusual rdp.login.failed rdp.login.ok network.login.ok keycloak.login.ok java.roster_export.ok
+normal interactive.login.failed interactive.login.ok network.login.ok keycloak.login.failed keycloak.login.ok javascript.dashboard_open.ok
+unusual interactive.login.failed interactive.login.ok network.login.ok keycloak.login.failed keycloak.login.ok java.vehicle_export.ok
+normal rdp.login.failed rdp.login.ok network.login.ok keycloak.login.failed keycloak.login.ok javascript.dashboard_open.ok
+unusual rdp.login.failed rdp.login.ok network.login.ok keycloak.login.failed keycloak.login.ok java.vehicle_export.ok
+normal interactive.login.failed interactive.login.ok ssh.login.failed ssh.login.ok html.asset_verified.ok php.health_check.ok
+unusual interactive.login.failed interactive.login.ok ssh.login.failed ssh.login.ok html.asset_verified.ok java.roster_export.ok
+normal rdp.login.failed rdp.login.ok ssh.login.failed ssh.login.ok html.asset_verified.ok php.health_check.ok
+unusual rdp.login.failed rdp.login.ok ssh.login.failed ssh.login.ok html.asset_verified.ok java.roster_export.ok
+normal interactive.login.ok network.login.ok ssh.login.ok html.asset_verified.ok php.health_check.ok java.health_check.ok
+unusual interactive.login.ok network.login.ok ssh.login.ok html.asset_verified.ok php.health_check.ok java.vehicle_export.ok
+normal rdp.login.ok network.login.ok ssh.login.ok html.asset_verified.ok php.health_check.ok java.health_check.ok
+unusual rdp.login.ok network.login.ok ssh.login.ok html.asset_verified.ok php.health_check.ok java.vehicle_export.ok

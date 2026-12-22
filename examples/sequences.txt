@@ -1,0 +1,6 @@
+keycloak.login.ok javascript.dashboard_open.ok php.roster_read.ok java.roster_export.ok
+keycloak.login.ok javascript.dashboard_open.ok php.roster_read.ok
+keycloak.login.ok javascript.dashboard_open.ok php.roster_read.ok java.roster_export.ok
+keycloak.login.ok javascript.dashboard_open.ok
+keycloak.login.ok javascript.dashboard_open.ok php.roster_read.ok
+keycloak.login.ok javascript.dashboard_open.ok php.roster_read.ok java.roster_export.ok

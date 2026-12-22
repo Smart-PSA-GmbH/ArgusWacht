@@ -1,0 +1,42 @@
+# Synthetische Ereignisfolgen
+
+Die Beispiele enthalten ausschließlich erfundene Abläufe. Jede Zeile beschreibt
+eine Sitzung. Leerzeichen trennen die Ereignisse im Format `dienst.aktion.ergebnis`.
+Einzelne Fehlanmeldungen mit anschließendem Erfolg gehören hier zum Normalbetrieb.
+
+`train.txt` enthält 152 verschiedene Abläufe mit je 3 bis 10 Ereignissen aus
+einem Wortschatz von 20 Tokens. Die Beispiele zeigen Portalzugriffe auf Dienstplan
+und Fahrzeuge sowie Wartungsarbeiten über SSH. Nach der Keycloak-Anmeldung wird
+immer das Dashboard geöffnet. Ein sofortiger Export überspringt diesen Schritt.
+
+`eval.txt` enthält 16 Paare. Das erste Wort jeder Zeile (`normal` oder
+`unusual`) bewertet ausschließlich das letzte Ereignis. Jedes Paar hat denselben
+Verlauf bis zur letzten Aktion. Keiner dieser vollständigen Verläufe kommt als
+Präfix einer Trainingszeile vor. Alle Ereignistypen sind aus dem Training bekannt.
+
+Bei acht Paaren folgen auf das Lesen eines Datensatzes `javascript.export_open.ok`
+und `php.access_check.ok`. Erst der Blick auf das drittletzte Ereignis vor dem
+Export zeigt, ob der Nutzer zuletzt den Dienstplan oder ein Fahrzeug geöffnet hat.
+Eine Verwechslung gilt hier als ungewöhnlich.
+
+Die Häufigkeiten sind für diesen Funktionstest gewählt. Aus den Ergebnissen
+lässt sich keine Erkennungsrate für reale Netze ableiten. Für eigene Sitzungen
+benötigen die beteiligten Dienste eine gemeinsame Zuordnung der Benutzerkonten.
+Die Beispielrichtlinie im Elternverzeichnis deckt nur einen Teil der Aktionen ab.
+
+## Zusätzliche Kontrolle
+
+Die Epochenzahl wurde anhand von `eval.txt` gewählt. `check.txt` enthält weitere
+20 Normalfälle und 20 ungewöhnliche Folgen zu Ansichtswechseln, Exporten und
+SSH-Wartung. Die Kontrollfälle wurden ohne Abfrage der Modellgewichte
+zusammengestellt. Keine der 20 vollständigen Vorgeschichten tritt als
+zusammenhängende Folge in Training oder erster Auswertung auf. Die Ergebnisse
+und der Trainingsbefehl stehen in der [Projektanleitung](../../README.md#eigener-ereignis-transformer).
+
+## Eigene Daten
+
+`model.json` enthält die mit 20 Epochen und Seed 42 aus `train.txt` trainierten Gewichte.
+Die optionalen Dateien `extra.txt` und `extra-check.txt` demonstrieren das Erweitern um MQTT und Kubernetes.
+Für lokale Daten nur Kopien im privaten Verzeichnis `local/` bearbeiten. Die [Anleitung](../../README.md#ein-modell-vor-ort-erweitern) zeigt den vollständigen Befehl.
+
+Copyright (c) 2026 Smart PSA GmbH · MIT

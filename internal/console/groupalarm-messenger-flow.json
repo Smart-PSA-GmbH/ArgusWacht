@@ -1,0 +1,325 @@
+{
+  "name": "IT-Sicherheitswarnung",
+  "description": "Sendet die IT-Warnung als Messenger-Nachricht. Nach dem Import einen eigenen HTTP-Trigger erzeugen und im Messenger-Schritt einen Chatraum auswählen.",
+  "graph": {
+    "id": 1,
+    "name": "HTTP Trigger",
+    "description": "",
+    "parameters": {
+      "staticFields": {
+        "entities": [],
+        "responseBody": null,
+        "responseContentType": null,
+        "responseStatusCode": "",
+        "uuid": ""
+      },
+      "dynamicFields": {},
+      "dynamicArrayFields": {}
+    },
+    "functionID": "http.trigger",
+    "registryFunction": {
+      "id": "http.trigger",
+      "name": "HTTP Trigger",
+      "description": "Startet, wenn die URL aufgerufen wurde",
+      "icon": "http",
+      "type": "trigger",
+      "categoryID": "communication",
+      "categoryName": "Kommunikation",
+      "followerAmount": 1,
+      "inputEntityID": "http.trigger.configuration",
+      "inputEntity": {
+        "id": "http.trigger.configuration",
+        "name": "HTTP Trigger Konfiguration",
+        "description": "",
+        "categoryID": "",
+        "categoryName": "",
+        "fields": [
+          {
+            "id": "uuid",
+            "name": "UUID",
+            "path": "uuid",
+            "required": false,
+            "isArray": false
+          },
+          {
+            "id": "responseStatusCode",
+            "name": "Response Status-Code",
+            "path": "responseStatusCode",
+            "required": false,
+            "isArray": false
+          },
+          {
+            "id": "responseContentType",
+            "name": "Response Content-Type",
+            "path": "responseContentType",
+            "required": false,
+            "isArray": false
+          },
+          {
+            "id": "responseBody",
+            "name": "Response Body",
+            "path": "responseBody",
+            "required": false,
+            "isArray": false
+          }
+        ]
+      },
+      "outputEntityID": "http.result",
+      "outputEntity": {
+        "id": "http.result",
+        "name": "HTTP Result",
+        "description": "",
+        "categoryID": "",
+        "categoryName": "",
+        "fields": [
+          {
+            "id": "method",
+            "name": "HTTP-Methode",
+            "path": "method",
+            "required": false,
+            "isArray": false
+          },
+          {
+            "id": "headers",
+            "name": "Headers",
+            "path": "headers",
+            "required": false,
+            "isArray": false
+          },
+          {
+            "id": "queryParameters",
+            "name": "Query Parameter",
+            "path": "queryParameters",
+            "required": false,
+            "isArray": false
+          },
+          {
+            "id": "body",
+            "name": "Body",
+            "path": "body",
+            "required": false,
+            "isArray": false
+          },
+          {
+            "id": "protocol",
+            "name": "Protokoll",
+            "path": "protocol",
+            "required": false,
+            "isArray": false
+          },
+          {
+            "id": "remoteAddress",
+            "name": "IP-Adresse",
+            "path": "remoteAddress",
+            "required": false,
+            "isArray": false
+          }
+        ]
+      },
+      "isInheritable": true
+    },
+    "children": [
+      {
+        "id": 2,
+        "name": "JSON Parser",
+        "description": "",
+        "parameters": {
+          "staticFields": {
+            "variables": [
+              {
+                "name": "type",
+                "outputType": "string",
+                "pathInInput": "type",
+                "pathInResult": "type",
+                "required": true
+              },
+              {
+                "name": "message",
+                "outputType": "string",
+                "pathInInput": "message",
+                "pathInResult": "message",
+                "required": true
+              },
+              {
+                "name": "incident_id",
+                "outputType": "string",
+                "pathInInput": "incident_id",
+                "pathInResult": "incident_id",
+                "required": true
+              }
+            ]
+          },
+          "dynamicFields": {
+            "jsonInput": {
+              "inputFunctionID": 1,
+              "inputPath": "body",
+              "useFileContent": false
+            }
+          },
+          "dynamicArrayFields": {}
+        },
+        "functionID": "parse.json",
+        "registryFunction": {
+          "id": "parse.json",
+          "name": "JSON Parser",
+          "description": "Verarbeitet JSON-Input in konfigurierte Variablen",
+          "icon": "settings_ethernet",
+          "type": "function",
+          "categoryID": "processing",
+          "categoryName": "Verarbeitung",
+          "followerAmount": 1,
+          "inputEntityID": "parse.json.configuration",
+          "inputEntity": {
+            "id": "parse.json.configuration",
+            "name": "JSON Parser Konfiguration",
+            "description": "",
+            "categoryID": "",
+            "categoryName": "",
+            "fields": [
+              {
+                "id": "jsonInput",
+                "name": "JSON",
+                "path": "",
+                "required": true,
+                "isArray": false
+              },
+              {
+                "id": "variables",
+                "name": "Variablen",
+                "path": "",
+                "required": true,
+                "isArray": false
+              }
+            ]
+          },
+          "outputEntityID": "parse.json.result",
+          "outputEntity": {
+            "id": "parse.json.result",
+            "name": "JSON Parse Ergebnis",
+            "description": "",
+            "categoryID": "",
+            "categoryName": "",
+            "fields": []
+          },
+          "isInheritable": true
+        },
+        "children": [
+          {
+            "id": 3,
+            "name": "Messenger-Nachricht senden",
+            "description": "",
+            "parameters": {
+              "staticFields": {
+                "chatroomID": "",
+                "eventID": null
+              },
+              "dynamicFields": {
+                "message": {
+                  "inputFunctionID": 2,
+                  "inputPath": "message",
+                  "useFileContent": false
+                }
+              },
+              "dynamicArrayFields": {}
+            },
+            "functionID": "messenger.send",
+            "registryFunction": {
+              "id": "messenger.send",
+              "name": "Messenger-Nachricht senden",
+              "description": "Sendet eine Nachricht per Messenger",
+              "icon": "chat",
+              "type": "function",
+              "categoryID": "communication",
+              "categoryName": "Kommunikation",
+              "followerAmount": 1,
+              "inputEntityID": "messenger.send.configuration",
+              "inputEntity": {
+                "id": "messenger.send.configuration",
+                "name": "Konfiguration für Messenger-Nachricht senden",
+                "description": "",
+                "categoryID": "",
+                "categoryName": "",
+                "fields": [
+                  {
+                    "id": "chatroomID",
+                    "name": "Chatraum",
+                    "path": "chatroomID",
+                    "required": false,
+                    "isArray": false
+                  },
+                  {
+                    "id": "eventID",
+                    "name": "Ereignis ID",
+                    "path": "eventID",
+                    "required": false,
+                    "isArray": false
+                  },
+                  {
+                    "id": "message",
+                    "name": "Nachrichtentext",
+                    "path": "message",
+                    "required": true,
+                    "isArray": false
+                  }
+                ]
+              },
+              "outputEntityID": "",
+              "outputEntity": {
+                "id": "",
+                "name": "",
+                "description": "",
+                "categoryID": "",
+                "categoryName": "",
+                "fields": null
+              },
+              "isInheritable": true
+            },
+            "children": [
+              {
+                "id": -1,
+                "name": "Flow-Ende",
+                "description": "",
+                "parameters": {
+                  "staticFields": null,
+                  "dynamicFields": null,
+                  "dynamicArrayFields": null
+                },
+                "functionID": "end",
+                "registryFunction": {
+                  "id": "",
+                  "name": "",
+                  "description": "",
+                  "icon": "",
+                  "type": "",
+                  "categoryID": "",
+                  "categoryName": "",
+                  "followerAmount": 0,
+                  "inputEntityID": "",
+                  "inputEntity": {
+                    "id": "",
+                    "name": "",
+                    "description": "",
+                    "categoryID": "",
+                    "categoryName": "",
+                    "fields": null
+                  },
+                  "outputEntityID": "",
+                  "outputEntity": {
+                    "id": "",
+                    "name": "",
+                    "description": "",
+                    "categoryID": "",
+                    "categoryName": "",
+                    "fields": null
+                  },
+                  "isInheritable": false
+                },
+                "children": []
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}
