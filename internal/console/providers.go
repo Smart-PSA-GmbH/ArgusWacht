@@ -33,15 +33,29 @@ func providerSettings(w http.ResponseWriter, r *http.Request, m *provider.Monito
 			return
 		}
 		var change struct {
-			Revision int    `json:"revision"`
-			ID       string `json:"id"`
-			Enabled  *bool  `json:"enabled"`
+			Revision int             `json:"revision"`
+			ID       string          `json:"id"`
+			Enabled  *bool           `json:"enabled"`
+			Rules    *provider.Rules `json:"rules"`
+			Inherit  *bool           `json:"inherit"`
 		}
-		if policy.DecodeJSON(raw, &change) != nil || change.Revision < 1 || change.ID == "" || change.Enabled == nil {
+		if policy.DecodeJSON(raw, &change) != nil || change.Revision < 1 || change.ID == "" {
 			reject(w, 400, "Ungültige Anbieter-Einstellungen")
 			return
 		}
-		view, err := m.Set(change.Revision, change.ID, *change.Enabled)
+		var view provider.View
+		var err error
+		switch {
+		case change.Enabled != nil && change.Rules == nil && change.Inherit == nil:
+			view, err = m.Set(change.Revision, change.ID, *change.Enabled)
+		case change.Enabled == nil && change.Rules != nil && change.Inherit == nil:
+			view, err = m.SetRules(change.Revision, change.ID, change.Rules)
+		case change.Enabled == nil && change.Rules == nil && change.Inherit != nil && *change.Inherit:
+			view, err = m.SetRules(change.Revision, change.ID, nil)
+		default:
+			reject(w, 400, "Eine Änderung pro Anfrage erforderlich")
+			return
+		}
 		if errors.Is(err, provider.ErrConflict) {
 			reject(w, 409, err.Error())
 			return

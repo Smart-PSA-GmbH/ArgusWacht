@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/netip"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -23,10 +24,14 @@ import (
 )
 
 const (
-	statuspage  = "/api/v2/summary.json"
-	instatus    = "/summary.json"
-	betterStack = "/index.json"
-	maxBody     = 1 << 20
+	statuspage         = "/api/v2/summary.json"
+	instatus           = "/v3/summary.json"
+	instatusComponents = "/v3/components.json"
+	betterStack        = "/index.json"
+	fireplanFeed       = "/api/getMonitorList/pL9jLszJxK"
+	alarmPunktFeed     = "/api/status-page/alarmpunkt"
+	alarmPunktBeats    = "/api/status-page/heartbeat/alarmpunkt"
+	maxBody            = 1 << 20
 )
 
 type source struct{ id, name, scope, base, path string }
@@ -34,13 +39,26 @@ type source struct{ id, name, scope, base, path string }
 var catalog = [...]source{
 	{"ise", "iSE", "COBRA und weitere iSE-Dienste", "https://ise-online.statuspage.io", statuspage},
 	{"groupalarm", "GroupAlarm", "Alarmierung, Apps, Schnittstellen und weitere Dienste", "https://status.groupalarm.com", statuspage},
-	{"divera", "DIVERA 24/7", "Gesamtstatus ohne Angaben zu Einzelkomponenten", "https://divera247-status.de", instatus},
+	{"divera", "DIVERA 24/7", "Gesamtstatus für Web, Apps, Leitstellenschnittstellen und weitere Dienste", "https://divera247-status.de", instatus},
 	{"alamos", "Alamos", "Zentrale Dienste für FE2 und aPager PRO, ohne lokale FE2-Instanzen", "https://alamos.betteruptime.com", betterStack},
 	{"feuersoftware", "Feuer Software", "Connect, EinsatzApp und weitere zentrale Dienste", "https://status.feuersoftware.com", betterStack},
 	{"feuersoftware-leitstellen", "Feuer Software – Leitstellen", "Veröffentlichte Leitstellenanbindungen aller Regionen", "https://leitstellen-status.feuersoftware.com", betterStack},
+	{"fireplan", "fireplan", "Datenbanken, Storage, API, Website, Display, Terminal und Web", "https://status.fireplan.de", fireplanFeed},
+	{"alarmpunkt", "AlarmPunkt", "Portal, Alarmannahme, Push-Relay und Chat", "https://status.alarmpunkt.de", alarmPunktFeed},
+	{"collact", "collact", "Schweiz · Gesamtstatus für digitale Einsatzplanung und Einsatzführung", "https://status.collact.ch", instatus},
+	{"convoyplan", "ConvoyPlan", "Gehostete Marschverbandsplanung, Routen und Live-Tracking", "https://web.convoyplan.de", convoyPlan},
 }
 
 var errFeed = errors.New("Anbieterstatus nicht abrufbar")
+
+// Instatus serves v3 on a shared API origin. The public page URL remains
+// the identity we verify in the summary and show in the console.
+func (s source) feedOrigin() string {
+	if s.path == instatus {
+		return "https://api.instatus.com"
+	}
+	return s.base
+}
 
 func newClient() *http.Client {
 	return &http.Client{
@@ -70,7 +88,7 @@ func (direct) RoundTrip(req *http.Request) (*http.Response, error) {
 // net/http still authenticates the fixed host name in the TLS handshake.
 func dialPublic(ctx context.Context, network, address string) (net.Conn, error) {
 	host, port, err := net.SplitHostPort(address)
-	if err != nil || port != "443" || !slices.ContainsFunc(catalog[:], func(src source) bool { return src.base == "https://"+host }) {
+	if err != nil || port != "443" || !slices.ContainsFunc(catalog[:], func(src source) bool { return src.feedOrigin() == "https://"+host }) {
 		return nil, errFeed
 	}
 	ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
@@ -105,30 +123,119 @@ type report struct {
 }
 
 func fetch(ctx context.Context, client *http.Client, src source) (report, error) {
-	if !slices.Contains(catalog[:], src) {
-		return report{}, errFeed
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, src.base+src.path, nil)
+	// All calls for a provider share a deadline and use fixed URLs. Never
+	// follow links from the service list, incident descriptions or metadata.
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	data, err := readFeed(ctx, client, src, src.path)
 	if err != nil {
 		return report{}, errFeed
+	}
+	if src.path == alarmPunktFeed {
+		beats, err := readFeed(ctx, client, src, alarmPunktBeats)
+		if err != nil {
+			return report{}, errFeed
+		}
+		return alarmPunktReport(data, beats, time.Now())
+	}
+	result, err := parse(src, data)
+	if err == nil && src.path == instatus && (result.status == "degraded" || result.status == "maintenance") {
+		// Component labels are optional. Limit the wait for details and
+		// retain the summary if the detail response cannot be used.
+		details, stop := context.WithTimeout(ctx, 2*time.Second)
+		defer stop()
+		if body, err := readFeed(details, client, src, instatusComponents); err == nil {
+			result.affected = instatusLabels(body, result.status)
+		}
+	}
+	return result, err
+}
+
+func readFeed(ctx context.Context, client *http.Client, src source, path string) ([]byte, error) {
+	allowed := path == src.path ||
+		(src.path == alarmPunktFeed && path == alarmPunktBeats) ||
+		(src.path == instatus && path == instatusComponents)
+	if !allowed || !slices.Contains(catalog[:], src) {
+		return nil, errFeed
+	}
+	if src.path == instatus {
+		path = "/status/" + strings.TrimPrefix(src.base, "https://") + path
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, src.feedOrigin()+path, nil)
+	if err != nil {
+		return nil, errFeed
 	}
 	req.Header.Set("Accept", "application/json")
 	resp, err := client.Do(req)
 	if err != nil {
-		return report{}, errFeed
+		return nil, errFeed
 	}
 	defer resp.Body.Close()
 	kind, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type"))
 	// Some Better Stack pages serve their advertised index.json as text/html.
 	// Always parse strict JSON and require the expected status page identity.
 	if err != nil || (kind != "application/json" && !(src.path == betterStack && kind == "text/html")) || resp.StatusCode != http.StatusOK || resp.ContentLength > maxBody {
-		return report{}, errFeed
+		return nil, errFeed
+	}
+	// An expired cache entry cannot confirm an ongoing incident.
+	if date := resp.Header.Get("Date"); date != "" {
+		at, err := http.ParseTime(date)
+		if err != nil || !fresh(at, time.Now()) {
+			return nil, errFeed
+		}
+	}
+	if age := resp.Header.Get("Age"); age != "" {
+		seconds, err := strconv.ParseUint(age, 10, 32)
+		if err != nil || time.Duration(seconds)*time.Second >= interval {
+			return nil, errFeed
+		}
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
 	if err != nil || len(data) > maxBody || !utf8.Valid(data) {
-		return report{}, errFeed
+		return nil, errFeed
 	}
-	return parse(src, data)
+	return data, nil
+}
+
+func instatusLabels(data []byte, summary string) []string {
+	type component struct {
+		Name, Status string
+		IsParent     bool
+		Children     []component
+	}
+	var body struct{ Components []component }
+	if decodeMonitorFeed(data, &body) != nil {
+		return nil
+	}
+	var labels report
+	var visit func([]component)
+	visit = func(list []component) {
+		for _, c := range list {
+			if c.IsParent || len(c.Children) > 0 {
+				visit(c.Children)
+				continue
+			}
+			switch c.Status {
+			case "UNDERMAINTENANCE":
+				if summary == "maintenance" {
+					labels.add(c.Name)
+				}
+			case "DEGRADEDPERFORMANCE", "PARTIALOUTAGE", "MAJOROUTAGE":
+				if summary == "degraded" {
+					labels.add(c.Name)
+				}
+			}
+		}
+	}
+	visit(body.Components)
+	return labels.affected
+}
+
+func fresh(at, now time.Time) bool {
+	// Reserve part of one polling interval for clock skew. The same
+	// measurement must never qualify for two consecutive observations.
+	latest := now.Add(time.Minute)
+	return at.After(latest.Add(-interval)) && !at.After(latest)
 }
 
 // Reject ambiguous duplicate values for the fields that decide notifications.
@@ -146,6 +253,10 @@ func (f *field) UnmarshalJSON(raw []byte) error {
 func parse(src source, data []byte) (report, error) {
 	var r report
 	switch src.path {
+	case convoyPlan:
+		return parseConvoyPlan(data)
+	case fireplanFeed:
+		return fireplanReport(data)
 	case statuspage, instatus:
 		var s struct {
 			Page       struct{ URL, Status field }

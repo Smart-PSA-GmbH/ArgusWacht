@@ -1322,6 +1322,95 @@ pre {
 #serverForm #adaptiveFields p {
   margin-bottom: 0;
 }
+#siteAI {
+  margin-bottom: 26px;
+  overflow-wrap: anywhere;
+}
+#siteAI .inner {
+  display: grid;
+  gap: 16px;
+}
+#aiCollection progress {
+  display: block;
+  width: 100%;
+  height: 10px;
+  margin: 8px 0;
+  accent-color: var(--blue);
+}
+.aiMetrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px 32px;
+  margin: 8px 0 16px;
+}
+.aiMetrics div {
+  border-left: 3px solid #d5e6f4;
+  padding-left: 12px;
+}
+.aiMetrics dd {
+  font-size: 19px;
+  font-weight: 650;
+}
+#aiValidation summary {
+  cursor: pointer;
+  color: var(--blue);
+  font-weight: 600;
+  width: fit-content;
+}
+#aiReport {
+  margin: 12px 0;
+  gap: 6px 16px;
+  grid-template-columns: minmax(0, 15rem) minmax(0, 1fr);
+}
+#aiError {
+  color: var(--red);
+}
+#aiError.waiting {
+  color: var(--muted);
+}
+#aiError:empty {
+  display: none;
+}
+#aiActions {
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+#serverGPU {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+#serverGPU .actions {
+  row-gap: 6px;
+}
+#gpuReason {
+  color: #885619;
+}
+#gpuError {
+  color: var(--red);
+}
+#gpuError:empty,
+#gpuReason:empty {
+  display: none;
+}
+@media (max-width: 570px) {
+  #aiReport {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+  #aiReport dd {
+    margin-bottom: 8px;
+  }
+  .aiMetrics {
+    gap: 8px 14px;
+    font-size: 12px;
+  }
+  .aiMetrics div {
+    padding-left: 6px;
+  }
+}
 #learningResult {
   color: var(--muted);
   font-size: 13px;
@@ -2021,12 +2110,12 @@ details[open] > .incidentLine svg {
   border-bottom: 1px solid var(--line);
   overflow-wrap: anywhere;
 }
-#providerList a {
+#providerList li > div a {
   display: inline-block;
   margin-top: 6px;
   font-size: 13px;
 }
-#providerList label {
+#providerList li > label {
   display: flex;
   gap: 10px;
   align-items: center;
@@ -2037,7 +2126,7 @@ details[open] > .incidentLine svg {
   opacity: .6;
   cursor: progress;
 }
-#providerList label:has(input:disabled) {
+#providerList li > label:has(input:disabled) {
   cursor: default;
 }
 .providerName {
@@ -2052,6 +2141,73 @@ details[open] > .incidentLine svg {
 #providerError {
   padding: 12px 22px;
 }
+.providerRules {
+  grid-column: 1 / -1;
+  min-width: 0;
+  font-size: 13px;
+}
+.providerRules summary {
+  color: var(--blue);
+  cursor: pointer;
+  padding-block: 4px;
+}
+.providerRules summary:hover strong {
+  text-decoration: underline;
+}
+.providerPlan {
+  margin-left: 10px;
+  color: #475f78;
+}
+.providerRules fieldset {
+  background: #f7f9fc;
+  margin: 8px 0 0;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 16px;
+}
+.providerFields {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr .75fr 1fr 1fr;
+  gap: 14px;
+  align-items: end;
+}
+.providerFields label {
+  min-width: 0;
+  font-weight: 600;
+}
+.providerFields select, .providerFields input {
+  display: block;
+  width: 100%;
+  margin-top: 5px;
+  font-weight: 400;
+}
+.providerRules p:not(:empty) {
+  margin-top: 10px;
+}
+.providerEditStatus {
+  color: var(--red);
+}
+.providerRules .actions {
+  margin-top: 14px;
+}
+.providerRules .textAction {
+  white-space: normal;
+}
+#ruleFields .heading {
+  flex-wrap: wrap;
+}
+#ruleFields .heading a {
+  white-space: normal;
+}
+@media (max-width: 1050px) {
+  .providerFields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .providerFields label:first-child {
+    grid-column: 1 / -1;
+  }
+}
 @media (max-width: 730px) {
   #providerList li {
     grid-template-columns: minmax(0, 1fr) auto;
@@ -2059,17 +2215,29 @@ details[open] > .incidentLine svg {
     gap: 10px;
     padding: 14px;
   }
-  #providerList label {
+  #providerList li > label {
     grid-area: 1 / 2;
     min-height: 36px;
   }
-  #providerList label span {
+  #providerList li > label span {
     display: none;
   }
   .providerReport {
     grid-column: 1 / -1;
   }
+  .providerPlan {
+    display: block;
+    margin: 5px 0 0;
+  }
   #providerError {
     padding: 14px;
+  }
+}
+@media (max-width: 520px) {
+  .providerFields {
+    grid-template-columns: 1fr;
+  }
+  .providerRules fieldset {
+    padding: 12px;
   }
 }

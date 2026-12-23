@@ -24,8 +24,10 @@ import (
 
 	"feuerwache.local/monitor/internal/behavior"
 	"feuerwache.local/monitor/internal/control"
+	"feuerwache.local/monitor/internal/gpu"
 	"feuerwache.local/monitor/internal/incidents"
 	"feuerwache.local/monitor/internal/lanalarm"
+	"feuerwache.local/monitor/internal/localai"
 	"feuerwache.local/monitor/internal/policy"
 	"feuerwache.local/monitor/internal/provider"
 	"feuerwache.local/monitor/internal/remote"
@@ -154,6 +156,9 @@ func readPatch(raw []byte) *control.Patch {
 }
 
 type Learning struct {
+	AI        *localai.Manager
+	AIError   bool
+	GPU       *gpu.Engine
 	Providers *provider.Monitor
 	Mobile    *lanalarm.Hub
 	Outages   func() []policy.Outage
@@ -166,6 +171,9 @@ type Learning struct {
 func (l Learning) view(cfg *control.Control) behavior.View {
 	v := l.Store.View(cfg.Hosts)
 	v.Model = l.Model
+	if l.AI != nil {
+		v.Model = l.AI.Name()
+	}
 	v.Directory = l.Directory
 	return v
 }
@@ -370,6 +378,18 @@ func HandlerWithLearning(serverCA []byte, cfg *control.Control, logs *Logs, stat
 		}
 		if r.URL.Path == "/api/incidents/feedback" || r.URL.Path == "/api/incidents/feedback/models" {
 			incidentFeedback(w, r, learning.Archive, cfg.View().Demo)
+			return
+		}
+		if r.URL.Path == "/api/learning/gpu" {
+			gpuSettings(w, r, learning.GPU, cfg.View().Demo)
+			return
+		}
+		if r.URL.Path == "/api/learning/ai" {
+			if learning.AIError {
+				reject(w, 503, "Lokales Modell nicht lesbar. Datei site-model.json und Zugriffsrechte prüfen. Die Alarmregeln bleiben aktiv.")
+				return
+			}
+			siteModel(w, r, learning.AI, cfg.View().Demo)
 			return
 		}
 		if r.URL.Path == "/api/learning" && r.Method == http.MethodGet {

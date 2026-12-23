@@ -37,6 +37,7 @@ func TestProviderSettings(t *testing.T) {
 		}
 		return r
 	}
+	const custom = `{"revision":3,"id":"alamos","rules":{"warning":"messenger","alarm":"alarm","minutes":5,"recovery":"local","outage_only":true}}`
 	const enable = `{"revision":1,"id":"ise","enabled":true}`
 	for _, tc := range []struct {
 		body   string
@@ -67,7 +68,7 @@ func TestProviderSettings(t *testing.T) {
 		t.Helper()
 		w := request(h, req(body))
 		var v provider.View
-		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &v) != nil || v.Revision != revision || v.Demo || len(v.Providers) != 6 || v.IntervalSeconds != 300 {
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &v) != nil || v.Revision != revision || v.Demo || len(v.Providers) != 10 || v.IntervalSeconds != 300 {
 			t.Fatalf("unexpected view %d %s", w.Code, w.Body.String())
 		}
 		for _, p := range v.Providers {
@@ -87,4 +88,34 @@ func TestProviderSettings(t *testing.T) {
 	h = open(false)
 	check("", 2, true)
 	check(`{"revision":2,"id":"ise","enabled":false}`, 3, false)
+	for _, tc := range []struct {
+		body   string
+		status int
+	}{
+		{strings.Replace(custom, "5", "3", 1), 422},
+		{strings.Replace(custom, "alamos", "divera", 1), 422},
+		{strings.Replace(custom, `"rules"`, `"enabled":true,"rules"`, 1), 400},
+		{strings.Replace(custom, `"rules"`, `"inherit":true,"rules"`, 1), 400},
+		{`{"revision":3,"id":"alamos","inherit":false}`, 400},
+	} {
+		if got := request(h, req(tc.body)).Code; got != tc.status {
+			t.Fatalf("%s gave %d", tc.body, got)
+		}
+	}
+	check(custom, 4, false)
+	h = open(false)
+	var snapshot provider.View
+	if err := json.Unmarshal(request(h, req("")).Body.Bytes(), &snapshot); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, p := range snapshot.Providers {
+		if p.ID == "alamos" && p.Rules != nil && p.Rules.OutageOnly && p.Rules.Minutes == 5 && p.SupportsOutageOnly {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("missing Alamos override after restart")
+	}
+	check(`{"revision":4,"id":"alamos","inherit":true}`, 5, false)
 }

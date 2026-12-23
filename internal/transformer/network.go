@@ -238,12 +238,17 @@ func (s *tokenState) logits(p *parameters, output []float64) {
 	project(s.outputInput.result[:], p.output, output)
 }
 
-func forward(weights []float64, vocab int, ids []int) []float64 {
+func logits(weights []float64, vocab int, ids []int) []float64 {
 	p := unpack(weights, vocab)
 	var states [Window]tokenState
 	encode(&p, ids, len(ids)-1, &states)
 	probs := make([]float64, vocab)
 	states[len(ids)-1].logits(&p, probs)
+	return probs
+}
+
+func forward(weights []float64, vocab int, ids []int) []float64 {
+	probs := logits(weights, vocab, ids)
 	softmax(probs)
 	return probs
 }

@@ -3,7 +3,7 @@
 
 # ArgusWacht – Handbuch
 
-ArgusWacht wertet Anmeldungen, Anwendungsereignisse und Ausfälle im eigenen Netz aus. Die Zentrale verwaltet Server, Regeln, Lernprofile und Benachrichtigungen. Sie kann auch freigegebene externe Server über SSH überwachen.
+Mit ArgusWacht überwachen Feuerwehren und Leitstellen ihre IT vor Ort. Die Software wertet Anmeldungen, Anwendungsereignisse und Ausfälle im eigenen Netz aus. Die Zentrale verwaltet Server, Regeln, Lernprofile und Benachrichtigungen. Sie kann auch freigegebene externe Server über SSH überwachen.
 
 **Zum Ausprobieren** genügt die [lokale Demo](Demo.md). Sie zeigt Beispieldaten ohne Verbindung zu Zielservern oder GroupAlarm.
 
@@ -49,6 +49,6 @@ Die Befehle mit `go`, `examples/` oder `docker compose` beziehen sich auf das [P
 
 ## Lokale Analyse verstehen
 
-Die [Verhaltensanalyse](Verhaltensanalyse.md) lernt wiederkehrende Zugriffsmuster pro Server. Für dienstübergreifende Auswertungen lassen sich [Konten verknüpfen](Verhaltensanalyse.md#konten-über-mehrere-dienste-verknüpfen) und mit [Active Directory, LDAP oder Keycloak](../directory.md) abgleichen. Der optionale [Ereignis-Transformer](Ereignis-Transformer.md) bewertet Abfolgen von Aktionen. Dort sind auch das synthetische Demomodell und das Training mit eigenen Daten beschrieben.
+Die [Verhaltensanalyse](Verhaltensanalyse.md) lernt wiederkehrende Zugriffsmuster pro Server. Für dienstübergreifende Auswertungen lassen sich [Konten verknüpfen](Verhaltensanalyse.md#konten-über-mehrere-dienste-verknüpfen) und mit [Active Directory, LDAP oder Keycloak](../directory.md) abgleichen. Unser [lokaler Ereignis-Transformer](Ereignis-Transformer.md) lernt aus geeigneten Sitzungen vor Ort. Unter **Lernen** prüft ihr seine Hinweise, entscheidet über die Freigabe und könnt die [GPU der Zentrale](Ereignis-Transformer.md#gpu-der-zentrale) testen.
 
 **Grenzen im Pilotbetrieb.** Ein Hinweis muss geprüft werden. Der Monitor sperrt keine Konten oder Adressen. Eine HTTP-Annahme bestätigt nur die Rückmeldung des Endpunkts. Empfang und Alarmierung der IT-Bereitschaft vor Ort gesondert testen.

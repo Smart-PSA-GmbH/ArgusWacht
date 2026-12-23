@@ -23,27 +23,31 @@ import (
 )
 
 type Event struct {
-	Analysis   *Analysis `json:"analysis,omitempty"`
-	Seq        int64     `json:"seq"`
-	ID         string    `json:"id"`
-	At         time.Time `json:"at"`
-	Host       string    `json:"host"`
-	Service    string    `json:"service"`
-	Action     string    `json:"action"`
-	Account    string    `json:"account"`
-	Linked     bool      `json:"linked,omitempty"`
-	Principal  string    `json:"-"`
-	IP         string    `json:"ip"`
-	Scope      string    `json:"scope"`
-	Result     string    `json:"result"`
-	Risk       string    `json:"risk"`
-	Rule       string    `json:"rule"`
-	Reason     string    `json:"reason"`
-	Route      string    `json:"route"`
-	Suppressed bool      `json:"suppressed"`
-	Alarm      string    `json:"alarm"`
-	Messenger  string    `json:"messenger"`
-	Feedback   *Feedback `json:"feedback,omitempty"`
+	// Only the local training reader needs this grouping key. It is
+	// removed before returning events to the web administration.
+	TrainingKey string    `json:"training_key,omitempty"`
+	Successful  bool      `json:"successful,omitempty"`
+	Analysis    *Analysis `json:"analysis,omitempty"`
+	Seq         int64     `json:"seq"`
+	ID          string    `json:"id"`
+	At          time.Time `json:"at"`
+	Host        string    `json:"host"`
+	Service     string    `json:"service"`
+	Action      string    `json:"action"`
+	Account     string    `json:"account"`
+	Linked      bool      `json:"linked,omitempty"`
+	Principal   string    `json:"-"`
+	IP          string    `json:"ip"`
+	Scope       string    `json:"scope"`
+	Result      string    `json:"result"`
+	Risk        string    `json:"risk"`
+	Rule        string    `json:"rule"`
+	Reason      string    `json:"reason"`
+	Route       string    `json:"route"`
+	Suppressed  bool      `json:"suppressed"`
+	Alarm       string    `json:"alarm"`
+	Messenger   string    `json:"messenger"`
+	Feedback    *Feedback `json:"feedback,omitempty"`
 }
 
 type Retention struct {
@@ -342,6 +346,7 @@ func (s *Store) List(ctx context.Context, f Filter) (Page, error) {
 		if err := json.Unmarshal(data, &e); err != nil {
 			return Page{}, err
 		}
+		e.TrainingKey = ""
 		e.Seq, e.Alarm, e.Messenger = seq, alarm, messenger
 		e.Feedback = nil
 		if review.Revision > 0 {

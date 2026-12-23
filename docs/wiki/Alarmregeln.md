@@ -27,7 +27,7 @@ Die folgenden Beispiele gelten bei unveränderten Vorgaben. Unter [GroupAlarm](G
 
 ## Öffentliche Statusseiten
 
-Für jede aktivierte Quelle unter [Anbieterstatus](Anbieterstatus.md) warnt die Zentrale einmal per Messenger. Bestätigt die Statusseite nach mindestens fünf Minuten die Störung, folgt ein kritischer Alarm. Wartung oder eine nicht auswertbare Antwort unterbrechen die Wartezeit. Die Entwarnung bleibt standardmäßig lokal. Alle drei Versandwege sowie die Wartezeit sind einstellbar.
+Für jede aktivierte Quelle unter [Anbieterstatus](Anbieterstatus.md) warnt die Zentrale einmal per Messenger. Bestätigt die Statusseite nach mindestens fünf Minuten die Störung, folgt ein kritischer Alarm. Wartung oder eine nicht auswertbare Antwort unterbrechen die Wartezeit. Die Entwarnung bleibt standardmäßig lokal. Alle drei Versandwege sowie die Wartezeit sind einstellbar. Über **Regeln je Anbieter festlegen** lässt sich eine einzelne Quelle abweichend konfigurieren, etwa [Alamos nur bei einem Ausfall](Anbieterstatus.md#beispiel-für-alamos).
 
 ## Fehlanmeldungen und dienstübergreifende Folgen
 
