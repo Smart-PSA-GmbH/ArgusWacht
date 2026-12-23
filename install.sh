@@ -17,6 +17,8 @@ case ${1:-} in
         cat <<'HELP'
 ./install.sh [--no-service] [Optionen für monitor install]
   Ohne Optionen richtet der Assistent eine Zentrale oder einen Client ein.
+  -pair ADRESSE    Client mit der Kopplungsadresse aus der Zentrale einrichten
+                   und die angezeigte Nummer dort vergleichen und bestätigen.
   -sources native  Für Linux-Clients nur Systemanmeldungen und Diensteliste wählen.
   --no-service     Im Benutzerkonto ohne Dienst und ohne sudo installieren.
   Bei Vorgabe von -role für einen Dienst auch -account new oder -account existing angeben.

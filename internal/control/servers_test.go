@@ -228,6 +228,90 @@ func TestCollectorEnrollmentAndModeChanges(t *testing.T) {
 	}
 }
 
+func TestPairCollectorRotation(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	c := openServers(t, path, false)
+	r := windowsCollector()
+	configure(t, c, "create", r, nil)
+	configure(t, c, "enroll", r, serverCA(t))
+	previous := c.Certificates()[0]
+	disabledServers(t, c, "win", r.Name+"/ipban")
+	if !c.Enabled(r.Name, "") {
+		t.Fatal("collector was not activated before rotation")
+	}
+	cert, err := identity.NewCollector(r.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	revision, changed := c.View().Revision, c.Changes()
+	c.path = filepath.Dir(path)
+	if err := c.PairCollector(revision, r.Name, cert.Leaf.Raw); err == nil {
+		t.Fatal("failed save reported as a successful pairing")
+	}
+	c.path = path
+	if _, ok := c.Collector(r.Name, previous); !ok || !c.Enabled(r.Name, "") || changed != c.Changes() {
+		t.Fatal("failed pairing invalidated the active collector")
+	}
+	der := bytes.Clone(cert.Leaf.Raw)
+	if err := c.PairCollector(revision, r.Name, der); err != nil {
+		t.Fatal(err)
+	}
+	clear(der)
+	if _, ok := c.Collector(r.Name, cert.Leaf.Raw); !ok || changed == c.Changes() || c.View().Revision != revision+1 {
+		t.Fatal("new collector not pinned or observers not notified")
+	}
+	if err := c.PairCollector(revision, r.Name, previous); !errors.Is(err, ErrConflict) {
+		t.Fatalf("replayed approval returned %v", err)
+	}
+	c = openServers(t, path, false)
+	if _, ok := c.Collector(r.Name, previous); ok || c.Enabled(r.Name, "") {
+		t.Fatal("rotation left monitoring or previous credentials active")
+	}
+	if _, ok := c.Collector(r.Name, cert.Leaf.Raw); !ok || !slices.Equal(c.View().Disabled, []string{"win", r.Name, r.Name + "/ipban"}) {
+		t.Fatal("pin or source switches lost on restart")
+	}
+}
+
+func TestPairCollectorRejectsInvalidApprovals(t *testing.T) {
+	c := openServers(t, "", false)
+	r, direct := windowsCollector(), sshServer()
+	configure(t, c, "create", r, nil)
+	configure(t, c, "create", direct, nil)
+	demo := openServers(t, "", true)
+	configure(t, demo, "create", r, nil)
+	issue := func(name string) []byte {
+		t.Helper()
+		cert, err := identity.NewCollector(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cert.Leaf.Raw
+	}
+	rejectChange(t, c, "pair", r, issue(r.Name))
+	raw := []byte(`{"operation":"pair","server":{"name":"windows-1"},"client_der":"AA=="}`)
+	if policy.DecodeJSON(raw, &ServerChange{}) == nil {
+		t.Fatal("client certificate must not be a field of a settings request")
+	}
+	for _, invalid := range []struct {
+		cfg  *Control
+		name string
+		der  []byte
+	}{
+		{c, r.Name, nil},
+		{c, r.Name, issue("other")},
+		{c, direct.Name, issue(direct.Name)},
+		{c, "unknown", issue("unknown")},
+		{c, "web", issue("web")},
+		{demo, r.Name, issue(r.Name)},
+	} {
+		changed := invalid.cfg.Changes()
+		err := invalid.cfg.PairCollector(invalid.cfg.View().Revision, invalid.name, invalid.der)
+		if err == nil || changed != invalid.cfg.Changes() || len(invalid.cfg.Certificates()) != 0 {
+			t.Fatalf("invalid pairing accepted for %q", invalid.name)
+		}
+	}
+}
+
 func TestServerValidationAndLegacy(t *testing.T) {
 	c := openServers(t, "", false)
 	r := sshServer()

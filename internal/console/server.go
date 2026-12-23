@@ -28,6 +28,7 @@ import (
 	"feuerwache.local/monitor/internal/incidents"
 	"feuerwache.local/monitor/internal/lanalarm"
 	"feuerwache.local/monitor/internal/localai"
+	"feuerwache.local/monitor/internal/pairing"
 	"feuerwache.local/monitor/internal/policy"
 	"feuerwache.local/monitor/internal/provider"
 	"feuerwache.local/monitor/internal/remote"
@@ -161,6 +162,7 @@ type Learning struct {
 	GPU       *gpu.Engine
 	Providers *provider.Monitor
 	Mobile    *lanalarm.Hub
+	Pairing   *pairing.Hub
 	Outages   func() []policy.Outage
 	Archive   *incidents.Store
 	Store     *behavior.Store
@@ -376,6 +378,14 @@ func HandlerWithLearning(serverCA []byte, cfg *control.Control, logs *Logs, stat
 			mobileSettings(w, r, learning.Mobile)
 			return
 		}
+		if r.URL.Path == "/api/pairing" {
+			if !required || learning.Pairing == nil || cfg.View().Demo {
+				reject(w, 404, "Client-Kopplung nicht verfügbar")
+				return
+			}
+			pairClient(w, r, learning.Pairing, log)
+			return
+		}
 		if r.URL.Path == "/api/incidents/feedback" || r.URL.Path == "/api/incidents/feedback/models" {
 			incidentFeedback(w, r, learning.Archive, cfg.View().Demo)
 			return
@@ -446,11 +456,42 @@ func HandlerWithLearning(serverCA []byte, cfg *control.Control, logs *Logs, stat
 			if learning.Outages != nil {
 				outages = learning.Outages()
 			}
-			reply(w, 200, map[string]any{"config": cfg.View(), "hosts": cfg.Servers(), "inventory": inventory, "logs": logs.snapshot(), "collector_address": collectorAddress, "outages": outages})
+			var pending *pairing.View
+			if required && learning.Pairing != nil && !cfg.View().Demo {
+				v := learning.Pairing.View()
+				pending = &v
+			}
+			reply(w, 200, map[string]any{"config": cfg.View(), "hosts": cfg.Servers(), "inventory": inventory, "logs": logs.snapshot(), "collector_address": collectorAddress, "outages": outages, "pairing": pending})
 		default:
 			reject(w, 404, "Unbekannter Pfad")
 		}
 	})
+}
+
+func pairClient(w http.ResponseWriter, r *http.Request, hub *pairing.Hub, log *slog.Logger) {
+	if r.Method != http.MethodPost {
+		reject(w, 405, "POST erforderlich")
+		return
+	}
+	if !consoleRequest(r) {
+		reject(w, 403, "Anfrage nicht zugelassen")
+		return
+	}
+	raw, ok := jsonBody(w, r, 1024)
+	if !ok {
+		return
+	}
+	var change pairing.Change
+	if policy.DecodeJSON(raw, &change) != nil || change.Name == "" {
+		reject(w, 400, "Ungültige Kopplungsanfrage")
+		return
+	}
+	if err := hub.Change(change); err != nil {
+		reject(w, 409, err.Error())
+		return
+	}
+	log.Info("Client-Kopplung", "host", change.Name, "operation", change.Operation)
+	reply(w, 200, struct{}{})
 }
 
 func mobileSettings(w http.ResponseWriter, r *http.Request, h *lanalarm.Hub) {

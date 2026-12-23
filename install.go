@@ -5,6 +5,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
@@ -16,12 +17,16 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
+	"syscall"
+	"time"
 
 	"feuerwache.local/monitor/internal/identity"
+	"feuerwache.local/monitor/internal/pairing"
 )
 
 // The client has no admin credentials, delivery settings or local policy.
@@ -99,8 +104,15 @@ func (c *installation) validate(platform string) error {
 }
 
 func install(args []string, in io.Reader, out io.Writer, platform string) error {
+	return installWithPairing(args, in, out, platform, pairing.Join)
+}
+
+type joinClient func(context.Context, pairing.Target, func(string)) ([]byte, error)
+
+func installWithPairing(args []string, in io.Reader, out io.Writer, platform string, join joinClient) error {
 	var c installation
-	var target, bundle, account string
+	var target, bundle, pairAddress, account string
+	var peer *pairing.Target
 	f := flag.NewFlagSet("install", flag.ContinueOnError)
 	f.SetOutput(out)
 	f.StringVar(&c.Role, "role", "", "Rolle server oder client vorgeben")
@@ -109,6 +121,7 @@ func install(args []string, in io.Reader, out io.Writer, platform string) error 
 	f.StringVar(&c.Sources, "sources", "", "Nur Client, lokale Quellen (auto ohne Webprotokolle, z. B. native,nginx,apache für eine eigene Auswahl)")
 	f.StringVar(&account, "account", "none", "Dienst registrieren mit new oder existing, ohne Dienst mit none")
 	f.StringVar(&bundle, "zip", "", "Nur Client, Zertifikat-ZIP der Zentrale")
+	f.StringVar(&pairAddress, "pair", "", "Client mit der Kopplungsadresse aus der Zentrale verbinden (ersetzt -server und -zip)")
 	f.StringVar(&target, "out", "", "Neuer Zielordner (Standard smart-psa-server bzw. smart-psa-client)")
 	if err := f.Parse(args); err != nil {
 		return err
@@ -141,15 +154,19 @@ func install(args []string, in io.Reader, out io.Writer, platform string) error 
 	}
 	if dialog {
 		fmt.Fprintln(out, "ArgusWacht · Installation")
-		fmt.Fprintln(out, "1  Zentrale (Server) · Webverwaltung, Auswertung, Alarmregeln und GroupAlarm")
-		fmt.Fprintln(out, "2  Client · lokale Protokolle an den Server melden (Linux oder Windows)")
-		c.Role = ask("Rolle auswählen (1/2)", "")
+		if supplied["pair"] {
+			c.Role = "client"
+		} else {
+			fmt.Fprintln(out, "1  Zentrale (Server) · Webverwaltung, Auswertung, Alarmregeln und GroupAlarm")
+			fmt.Fprintln(out, "2  Client · lokale Protokolle an den Server melden (Linux oder Windows)")
+			c.Role = ask("Rolle auswählen (1/2)", "")
+		}
 	}
 	switch strings.ToLower(c.Role) {
 	case "1", "server":
 		c.Role = "server"
-		if supplied["zip"] || supplied["sources"] {
-			return errors.New("-zip und -sources sind nur für Clients vorgesehen")
+		if supplied["zip"] || supplied["pair"] || supplied["sources"] {
+			return errors.New("-pair, -zip und -sources sind nur für Clients vorgesehen")
 		}
 		if !supplied["server"] {
 			c.Server = ask("Eigene Serveradresse für Clients (DNS oder lokale IP, Port 9443)", "")
@@ -165,8 +182,23 @@ func install(args []string, in io.Reader, out io.Writer, platform string) error 
 		if supplied["web"] {
 			return errors.New("-web ist nur für den Server vorgesehen")
 		}
-		if !supplied["server"] {
-			c.Server = ask("Serveradresse der Zentrale (DNS oder IP, Port 9443)", "")
+		if !supplied["pair"] && !supplied["server"] {
+			c.Server = ask("Kopplungsadresse aus der Zentrale oder Serveradresse für eine ZIP-Datei", "")
+			if strings.ContainsAny(c.Server, "@#") {
+				pairAddress = c.Server
+			}
+		}
+		if supplied["pair"] || pairAddress != "" {
+			if supplied["server"] || supplied["zip"] {
+				return errors.New("Kopplungsadresse ohne -server und -zip angeben")
+			}
+			parsed, err := pairing.Parse(pairAddress)
+			if err != nil {
+				return err
+			}
+			peer = &parsed
+			c.Server = parsed.Server
+			fmt.Fprintf(out, "Client %s → %s · Kopplung per Nummernvergleich\n", parsed.Name, parsed.Server)
 		}
 	default:
 		return errors.New("Bitte Server oder Client auswählen")
@@ -175,12 +207,12 @@ func install(args []string, in io.Reader, out io.Writer, platform string) error 
 		return err
 	}
 	if c.Role == "client" {
-		if !supplied["zip"] && dialog {
+		if peer == nil && !supplied["zip"] && dialog {
 			fmt.Fprintln(out, "In der Zentrale unter Server → Einrichten das Zertifikat für diesen Rechner herunterladen.")
 			bundle = strings.Trim(ask("Pfad zur ZIP-Datei", ""), `"'`)
 		}
-		if bundle == "" {
-			return errors.New("Der Client benötigt das persönliche Zertifikat-ZIP der Zentrale (-zip)")
+		if peer == nil && bundle == "" {
+			return errors.New("Der Client benötigt eine Kopplungsadresse (-pair) oder sein Zertifikat-ZIP (-zip)")
 		}
 		if !supplied["sources"] {
 			c.Sources = ask("Lokale Quellen (auto ohne Webprotokolle oder Auswahl aus "+availableSources(platform)+",nginx,apache)", "auto")
@@ -251,7 +283,12 @@ func install(args []string, in io.Reader, out io.Writer, platform string) error 
 	if err != nil {
 		return err
 	}
-	alias, err := c.write(root, bundle, exe, platform)
+	alias, err := c.write(root, exe, platform, func(dir string) (string, error) {
+		if peer != nil {
+			return pairClient(*peer, dir, out, join)
+		}
+		return identity.ImportClientZIP(bundle, dir)
+	})
 	if err != nil {
 		return err
 	}
@@ -263,7 +300,10 @@ func install(args []string, in io.Reader, out io.Writer, platform string) error 
 		fmt.Fprintln(out, "Beide GroupAlarm-Versandwege sind zunächst ausgeschaltet.")
 	} else {
 		fmt.Fprintf(out, "Client %s → %s · Quellen %s\n", alias, c.Server, c.Sources)
-		fmt.Fprintln(out, "ZIP nach erfolgreicher Einrichtung geschützt entfernen. Nach dem Start die Überwachung in der Zentrale einschalten und Verbindung prüfen.")
+		if peer == nil {
+			fmt.Fprintln(out, "ZIP nach erfolgreicher Einrichtung geschützt entfernen.")
+		}
+		fmt.Fprintln(out, "Nach dem Start die Überwachung in der Zentrale einschalten und Verbindung prüfen.")
 	}
 	if account != "none" {
 		return registerService(root, account, in, out)
@@ -279,9 +319,47 @@ func install(args []string, in io.Reader, out io.Writer, platform string) error 
 	return nil
 }
 
+func pairClient(peer pairing.Target, dir string, out io.Writer, join joinClient) (string, error) {
+	stopCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	ctx, cancel := context.WithTimeout(stopCtx, 5*time.Minute)
+	defer cancel()
+	fmt.Fprintln(out, "Verbindung zur Zentrale wird hergestellt …")
+	shown := false
+	data, err := join(ctx, peer, func(code string) {
+		if len(code) != 8 || strings.Trim(code, "0123456789") != "" {
+			cancel()
+			return
+		}
+		if _, err := fmt.Fprintf(out, "Kopplungsnummer · %s %s\nNur bei gleicher Nummer in der Zentrale bestätigen. Sonst mit Strg+C abbrechen.\n", code[:4], code[4:]); err != nil {
+			cancel()
+			return
+		}
+		shown = true
+	})
+	defer clear(data)
+	if err != nil {
+		if ctx.Err() != nil {
+			return "", errors.New("Kopplung abgebrochen oder abgelaufen. Bei Bedarf in der Zentrale neu starten")
+		}
+		return "", err
+	}
+	if !shown {
+		return "", errors.New("Kopplungsnummer konnte nicht angezeigt werden")
+	}
+	name, err := identity.ImportClientData(data, dir)
+	if err != nil {
+		return "", err
+	}
+	if name != peer.Name {
+		return "", errors.New("Das Zertifikat passt nicht zum ausgewählten Client")
+	}
+	return name, nil
+}
+
 // The last file is the startup configuration. An interrupted or failed
 // installation cannot start with a partial identity or an empty password.
-func (c installation) write(root, bundle, exe, platform string) (alias string, err error) {
+func (c installation) write(root, exe, platform string, importClient func(string) (string, error)) (alias string, err error) {
 	if err := makeInstallDir(root); err != nil {
 		if errors.Is(err, os.ErrExist) {
 			return "", errors.New("Zielordner existiert bereits. Neue Installation in einem freien Ordner anlegen")
@@ -296,12 +374,23 @@ func (c installation) write(root, bundle, exe, platform string) (alias string, e
 	if err := os.Mkdir(filepath.Join(root, "state"), 0700); err != nil {
 		return "", err
 	}
+	// Check local files before asking the administrator to replace a certificate.
+	binary := "monitor"
+	if platform == "windows" {
+		binary = "monitor.exe"
+	}
+	if err := c.serviceFiles(root, platform); err != nil {
+		return "", err
+	}
+	if err := copyBinary(exe, filepath.Join(root, binary)); err != nil {
+		return "", err
+	}
 	private := filepath.Join(root, "private")
 	if c.Role == "client" {
 		if err := os.Mkdir(private, 0700); err != nil {
 			return "", err
 		}
-		alias, err = identity.ImportClientZIP(bundle, filepath.Join(private, "identity"))
+		alias, err = importClient(filepath.Join(private, "identity"))
 		if err != nil {
 			return "", err
 		}
@@ -313,16 +402,6 @@ func (c installation) write(root, bundle, exe, platform string) (alias string, e
 		if err := os.WriteFile(filepath.Join(private, "admin-password.txt"), []byte(rand.Text()+"\n"), 0600); err != nil {
 			return "", err
 		}
-	}
-	binary := "monitor"
-	if platform == "windows" {
-		binary = "monitor.exe"
-	}
-	if err := c.serviceFiles(root, platform); err != nil {
-		return "", err
-	}
-	if err := copyBinary(exe, filepath.Join(root, binary)); err != nil {
-		return "", err
 	}
 	raw, err := json.MarshalIndent(c, "", "  ")
 	if err != nil {

@@ -16,7 +16,7 @@ cd ArgusWacht
 ./install.sh
 ```
 
-Das [Installationsskript](docs/wiki/Installation.md#aus-dem-quellcode-installieren) prüft Go, installiert bei Bedarf eine eigene Kopie für ArgusWacht und startet den Einrichtungsdialog. Unter Linux wählt ihr **Zentrale** oder **Client**, auf dem Mac **Zentrale**. Für einen Client vorab das Zertifikat-ZIP in der Zentrale erstellen. Den Dienst anschließend mit dem angezeigten Befehl starten.
+Das [Installationsskript](docs/wiki/Installation.md#aus-dem-quellcode-installieren) prüft Go, installiert bei Bedarf eine eigene Kopie für ArgusWacht und startet den Einrichtungsdialog. Unter Linux wählt ihr **Zentrale** oder **Client**, auf dem Mac **Zentrale**. Für einen Client unter **Server → Einrichten** die [Kopplung per Nummernvergleich](docs/wiki/Installation.md#client-per-nummer-koppeln) starten oder ein Zertifikat-ZIP verwenden. Den Dienst anschließend mit dem angezeigten Befehl starten.
 
 ## Lokal ausprobieren
 

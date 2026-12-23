@@ -188,6 +188,13 @@ async function refresh() {
     $('connection').textContent = 'Zentrale verbunden';
     $('clock').textContent = 'Aktualisiert um ' + formatTime(Date.now()) + ' Uhr';
     render();
+    const pending = previous?.pairing;
+    if (page === 'network' && pending?.name && pending.name === accessOpen &&
+        state.pairing && !state.pairing.name && pending.revision === state.config.revision) {
+      toast(Date.parse(pending.expires) <= Date.now()
+        ? 'Die Kopplung ist abgelaufen. Bitte erneut starten.'
+        : 'Kopplung ohne Bestätigung beendet.');
+    }
     if (!previous && page === 'incidents') loadIncidents();
     if (!previous && page === 'providers') loadProviders();
   } catch (err) {
@@ -2214,11 +2221,138 @@ async function testSSH(name) {
     refresh();
   }
 }
+
+async function changePairing(operation, name, id, button) {
+  if (busy || !button.isConnected || id !== state.pairing?.id) return;
+  busy = button.disabled = true;
+  try {
+    await request('/api/pairing', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Monitor': '1' },
+      body: JSON.stringify({ operation, name, id: operation === 'open' ? undefined : id, revision: state.config.revision }),
+    });
+    state = await request('/api/state');
+    render();
+    if (page === 'network' && accessOpen === name) $('clientPairing')?.focus({ preventScroll: true });
+    if (operation === 'confirm') toast(name + ' gekoppelt. Dienst starten und Überwachung einschalten.');
+    if (operation === 'cancel') toast('Kopplung abgebrochen.');
+  } catch (err) {
+    toast(err.message);
+  } finally {
+    busy = button.disabled = false;
+    refresh();
+  }
+}
+
+function pairingCopy(label, value) {
+  const box = node('div', 'pairingCopy');
+  const code = node('code', '', value);
+  const copy = actionButton(label, async () => {
+    try {
+      await navigator.clipboard.writeText(value);
+      toast('In die Zwischenablage kopiert.');
+    } catch {
+      window.getSelection()?.selectAllChildren(code);
+      toast('Bitte den markierten Text manuell kopieren.');
+    }
+  });
+  box.append(code, copy);
+  return box;
+}
+
+function pairingInstructions(panel, h, address) {
+  const win = h.platform === 'windows';
+  const sources = ['native', 'json', 'keycloak', win ? 'ipban' : 'fail2ban', ...optionalSources];
+  // Copy only the expected public address and fixed source names into shell commands.
+  if (!/^[a-z0-9-]+@[a-zA-Z0-9.:\[\]-]+:\d{1,5}#[a-zA-Z0-9_-]{64}$/.test(address) ||
+      !address.startsWith(h.name + '@' + state.collector_address + '#') ||
+      !h.collectors.length || !h.collectors.every((source) => sources.includes(source))) {
+    panel.append(node('p', '', 'Kopplungsadresse oder Quellen ungültig. Kopplung abbrechen und Einstellungen prüfen.'));
+    return;
+  }
+  const program = win ? '.\\monitor.exe install' : './install.sh';
+  const command = program + " -pair '" + address + "' -sources '" + h.collectors.join(',') + "'";
+  const manual = node('details');
+  manual.append(
+    node('summary', '', 'Kopplungsadresse für den Installationsassistenten'),
+    node('p', '', '„Client“ wählen und die vollständige Adresse bei „Kopplungsadresse“ einfügen. Für die Quellen „' + h.collectors.join(',') + '“ eingeben.'),
+    pairingCopy('Adresse kopieren', address),
+  );
+  panel.append(
+    node('p', '', win
+      ? 'Auf dem Windows-Server im Programmordner eine PowerShell als Administrator öffnen und diesen Befehl ausführen.'
+      : 'Auf dem Linux-Server im ArgusWacht-Projektordner diesen Befehl als normaler Benutzer ausführen.'),
+    pairingCopy('Befehl kopieren', command),
+    node('p', '', 'Dienstkonto und Installationsordner wählen. Anschließend erscheint die Nummer auf beiden Geräten.'),
+    manual,
+  );
+}
+
+const pairingSnapshots = new WeakMap();
+function updatePairing() {
+  const panel = $('clientPairing');
+  if (!panel) return;
+  const h = state.hosts.find((host) => host.name === accessOpen);
+  const p = state.pairing;
+  const sig = JSON.stringify([p, state.config.revision]);
+  if (sig === pairingSnapshots.get(panel)) return;
+  pairingSnapshots.set(panel, sig);
+  const hadFocus = panel.contains(document.activeElement);
+  panel.replaceChildren();
+  $('clientZip').hidden = p.name === h.name;
+  const button = (operation, label, cls) =>
+    actionButton(label, (e) => changePairing(operation, h.name, p.id, e.currentTarget), cls);
+  if (!p.name) {
+    panel.append(
+      node('strong', '', h.enrolled ? 'Clientzertifikat registriert' : 'Client ohne ZIP-Datei koppeln'),
+      node('p', '', h.enrolled
+        ? (active(h.name) ? '' : 'Starte den Clientdienst und schalte die Überwachung ein. ') +
+          'Bei einer neuen Kopplung bleibt das bisherige Zertifikat bis zur Bestätigung gültig.'
+        : 'Öffne die Kopplung für fünf Minuten. Vergleiche die Nummer auf dem Zielrechner mit der Nummer hier in der Zentrale.'),
+      button('open', h.enrolled ? 'Client neu koppeln' : 'Kopplung starten', h.enrolled ? 'textAction' : 'primary'),
+    );
+  } else if (p.name !== h.name) {
+    panel.append(
+      node('p', '', 'Eine Kopplung für ' + p.name + ' läuft bereits. Schließe sie zuerst ab oder brich sie ab.'),
+      actionButton('Zur laufenden Kopplung', () => {
+        accessOpen = p.name;
+        accessList();
+        $('clientPairing')?.focus();
+      }),
+    );
+  } else {
+    const actions = node('div', 'actions');
+    panel.append(node('div', 'minor', h.name + ' · Kopplung bis ' + formatTime(p.expires) + ' Uhr'));
+    if (p.revision !== state.config.revision) {
+      panel.append(node('p', '', 'Die Einstellungen haben sich geändert. Bitte die Kopplung abbrechen und neu starten.'));
+    } else if (!p.code) {
+      panel.append(node('strong', '', 'Warte auf den Client …'));
+      pairingInstructions(panel, h, p.address);
+    } else if (p.id && typeof p.code === 'string' && /^\d{8}$/.test(p.code)) {
+      panel.append(
+        node('strong', '', 'Nummer mit dem Client vergleichen' + (p.peer ? ' · ' + p.peer : '')),
+        node('div', 'pairingCode', p.code.slice(0, 4) + ' ' + p.code.slice(4)),
+        node('p', '', 'Bestätige nur, wenn auf dem vorgesehenen Rechner dieselben acht Ziffern stehen. Bei Abweichungen die Kopplung abbrechen.'),
+      );
+      if (h.enrolled) panel.append(node('p', 'pairingWarning', 'Mit der Bestätigung wird das bisherige Zertifikat ungültig und die Überwachung dieses Servers pausiert.'));
+      actions.append(button('confirm', 'Nummer stimmt überein · Koppeln', 'primary'));
+    } else {
+      panel.append(node('p', '', 'Keine gültige Vergleichsnummer. Bitte die Kopplung abbrechen.'));
+    }
+    actions.append(button('cancel', 'Kopplung abbrechen'));
+    panel.append(actions);
+  }
+  if (hadFocus) panel.focus({ preventScroll: true });
+}
+
 function accessList() {
   const demo = state.config.demo;
   const list = $('accessList');
-  const sig = serverSignature(accessOpen) + '|' + (state.collector_address || '');
-  if (sig === accessSignature) return updateServerStatus(list);
+  const sig = serverSignature(accessOpen) + '|' + (state.collector_address || '') + '|' + !!state.pairing;
+  if (sig === accessSignature) {
+    updatePairing();
+    return updateServerStatus(list);
+  }
   accessSignature = sig;
   list.replaceChildren();
   $('networkHelp').textContent = demo
@@ -2335,8 +2469,23 @@ function accessList() {
       }
       if (h.fingerprint) info.append(node('p', '', 'Geprüfter Hostschlüssel · ' + h.fingerprint));
     } else {
-      info.append(node('strong', '', 'Client einrichten'));
-      info.append(
+      const address = state.collector_address;
+      const pairing = !demo && h.method === 'collector' && ['linux', 'windows'].includes(h.platform) && address && state.pairing;
+      const zip = node(pairing ? 'details' : 'div');
+      if (pairing) {
+        const panel = node('section');
+        panel.id = 'clientPairing';
+        panel.tabIndex = -1;
+        panel.setAttribute('aria-label', 'Client-Kopplung für ' + h.name);
+        panel.setAttribute('aria-live', 'polite');
+        info.prepend(panel, zip);
+        zip.id = 'clientZip';
+        zip.append(node('summary', '', 'Alternativ mit Zertifikat-ZIP einrichten'));
+      } else {
+        zip.append(node('strong', '', 'Client einrichten'));
+        info.append(zip);
+      }
+      zip.append(
         node(
           'p',
           '',
@@ -2346,7 +2495,7 @@ function accessList() {
         ),
       );
       if (!demo) {
-        info.append(
+        zip.append(
           actionButton(
             h.enrolled ? 'Zertifikat erneuern und herunterladen' : 'Zertifikat erstellen und herunterladen',
             () => {
@@ -2358,12 +2507,11 @@ function accessList() {
         );
       }
       const binary = h.platform === 'windows' ? '.\\monitor.exe' : './monitor';
-      const address = state.collector_address;
       if (!demo && !address) {
-        info.append(node('p', '', 'Keine passende Client-Adresse verfügbar. Die Zentrale braucht eine erreichbare Empfangsadresse im Serverzertifikat. Bei 127.0.0.1 können sich nur lokale Prozesse verbinden.'));
+        zip.append(node('p', '', 'Keine passende Client-Adresse verfügbar. Die Zentrale braucht eine erreichbare Empfangsadresse im Serverzertifikat. Bei 127.0.0.1 können sich nur lokale Prozesse verbinden.'));
       }
-      if (address) info.append(node('strong', '', 'Serveradresse für Clients'), node('code', '', address));
-      info.append(
+      if (address) zip.append(node('strong', '', 'Serveradresse für Clients'), node('code', '', address));
+      zip.append(
         node('p', '', 'Auf dem Zielrechner als Administrator installieren. „Client“ wählen und Serveradresse sowie ZIP-Pfad eingeben. Für ein eigenes Dienstkonto die Option 1 wählen.'),
         node('code', '', (h.platform === 'windows' ? '' : 'sudo ') + binary + ' install'),
         node('p', '', '„auto“ lässt Nginx und Apache aus. Für die ausgewählten Quellen diese Kürzel im Installationsdialog angeben.'),
@@ -2419,6 +2567,7 @@ function accessList() {
     );
     info.append(controls);
   }
+  updatePairing();
   updateServerStatus(list);
 }
 

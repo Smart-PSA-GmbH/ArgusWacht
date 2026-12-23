@@ -1091,6 +1091,63 @@ pre {
 .accessInfo .danger {
   margin-left: auto;
 }
+#clientPairing {
+  margin-bottom: 16px;
+  padding: 16px;
+  background: white;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+#clientPairing .minor {
+  margin-bottom: 5px;
+}
+#clientZip {
+  margin-bottom: 16px;
+}
+#clientPairing summary,
+#clientZip summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--blue);
+  width: fit-content;
+}
+#clientPairing .pairingCopy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin: 0 0 14px;
+}
+#clientPairing code {
+  flex: 1 1 32rem;
+  min-width: 0;
+  margin: 0;
+  user-select: all;
+}
+#clientPairing .textAction {
+  white-space: normal;
+}
+#clientPairing .primary {
+  height: auto;
+  min-height: 42px;
+  padding-block: 8px;
+}
+#clientPairing .pairingCode {
+  width: fit-content;
+  margin: 10px 0;
+  padding: 8px 14px;
+  color: #193b60;
+  background: #eff4f9;
+  border-radius: 8px;
+  font: 650 clamp(20px, 5vw, 30px)/1.3 ui-monospace, Menlo, monospace;
+  letter-spacing: 0.1em;
+}
+#clientPairing .pairingWarning {
+  color: #794d09;
+  background: #fff5df;
+  border-radius: 8px;
+  padding: 10px 12px;
+}
 @media (max-width: 970px) {
   .top {
     gap: 20px;
