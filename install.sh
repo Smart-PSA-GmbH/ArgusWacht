@@ -11,18 +11,72 @@ as_admin() {
     if (( EUID == 0 )); then "$@"; else sudo -- "$@"; fi
 }
 
+uninstall_client() {
+    local service_name=smart-psa-client.service unit=/etc/systemd/system/smart-psa-client.service
+    local dir=/opt/smart-psa-client account fragment overrides answer backup file
+    [[ $(uname -s) == Linux ]] || fail 'Die Deinstallation unterstützt den Linux-Client mit systemd.'
+    [[ ! -L "$unit" && ! -L "$dir" ]] || fail 'Symbolischer Link am Dienst oder Installationsordner. Bitte manuell prüfen.'
+    if [[ ! -e "$unit" ]]; then
+        printf 'Kein Clientdienst unter %s. Nichts zu entfernen.\n' "$unit"
+        if [[ -e "$dir" ]]; then printf '%s bleibt unverändert.\n' "$dir"; fi
+        return 0
+    fi
+
+    # Never derive a privileged filesystem operation from a unit's contents.
+    if [[ ! -f "$unit" ]] || ! grep -Fxq 'Description=Smart PSA Systemüberwachung' "$unit" ||
+        ! grep -Fxq "ExecStart=\"$dir/monitor\" start" "$unit"; then
+        fail 'Abweichender Dienst oder Installationspfad. Bitte manuell prüfen.'
+    fi
+    account=$(awk '/^User=/ {print substr($0, 6)}' "$unit")
+    [[ $account =~ ^[a-z_][a-z0-9_-]{0,30}$ && $account != root ]] || fail 'Dienstkonto prüfen.'
+    if [[ -e "$dir" ]]; then
+        for file in monitor installation.json smart-psa.service; do
+            [[ -f "$dir/$file" && ! -L "$dir/$file" ]] || fail "Unerwarteter Inhalt in $dir. Bitte manuell prüfen."
+        done
+    fi
+    fragment=$(systemctl show -p FragmentPath --value "$service_name")
+    overrides=$(systemctl show -p DropInPaths --value "$service_name")
+    [[ $fragment == "$unit" && -z $overrides ]] || fail 'Abweichende systemd-Konfiguration. Bitte manuell prüfen.'
+
+    printf '%s\n' 'Vorher die Überwachung dieses Rechners in der Zentrale ausschalten, damit kein Ausfall gemeldet wird.' \
+        "Der Dienst $service_name wird gestoppt und entfernt. Die Dienstdatei und $dir werden gesichert." \
+        "Das Konto $account und seine Dateirechte bleiben erhalten."
+    if ! read -r -p 'Clientdienst entfernen? [j/N] ' answer; then answer=''; fi
+    case $answer in
+        j|J|ja|Ja|y|Y) ;;
+        *) printf 'Abgebrochen. Keine Änderung.\n'; return 0 ;;
+    esac
+
+    as_admin systemctl disable --now "$service_name" || fail 'Dienst konnte nicht deaktiviert werden. Dateien unverändert.'
+    backup=$(as_admin mktemp -d /opt/smart-psa-client-backup.XXXXXXXX)
+    printf 'Geschützte Sicherung unter %s\n' "$backup"
+    as_admin mv -- "$unit" "$backup/"
+    as_admin systemctl daemon-reload
+    if [[ -d "$dir" ]]; then as_admin mv -- "$dir" "$backup/"; fi
+    printf 'Clientdienst entfernt. Bei Neuinstallation „2 Bestehendes Dienstkonto“ wählen und %s angeben.\n' "$account"
+}
+
 service=yes
 case ${1:-} in
     -h|--help)
         cat <<'HELP'
 ./install.sh [--no-service] [Optionen für monitor install]
+./install.sh --uninstall
   Ohne Optionen richtet der Assistent eine Zentrale oder einen Client ein.
   -pair ADRESSE    Client mit der Kopplungsadresse aus der Zentrale einrichten
                    und die angezeigte Nummer dort vergleichen und bestätigen.
   -sources native  Für Linux-Clients nur Systemanmeldungen und Diensteliste wählen.
   --no-service     Im Benutzerkonto ohne Dienst und ohne sudo installieren.
+  --uninstall      Linux-Clientdienst nach Rückfrage entfernen und Installation sichern.
   Bei Vorgabe von -role für einen Dienst auch -account new oder -account existing angeben.
 HELP
+        exit 0 ;;
+    --uninstall)
+        (( $# == 1 )) || fail '--uninstall allein aufrufen.'
+        if [[ -e /etc/systemd/system/smart-psa-docker-events.service ]]; then
+            printf 'Der separate Dienst smart-psa-docker-events.service bleibt unverändert.\n'
+        fi
+        uninstall_client
         exit 0 ;;
     --no-service) service=no; shift ;;
 esac

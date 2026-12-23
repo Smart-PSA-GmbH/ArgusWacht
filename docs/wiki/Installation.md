@@ -88,6 +88,18 @@ Die interaktive Installation mit Administratorrechten schlägt **1 Eigenes Diens
 
 Bei einem Abbruch nach der Kontoanlage können Konto, Dienst oder einzelne Rechte bereits bestehen. Die ausgegebene Meldung prüfen. Der Installer löscht keine vorhandenen Benutzer oder Dienste. Nur ein vertrauenswürdiges Programm in einem administrativ geschützten Verzeichnis für die systemweite Installation verwenden.
 
+## Linux-Clientdienst entfernen
+
+Zuerst die Überwachung dieses Rechners in der Zentrale ausschalten, damit die Wartung keinen Ausfallalarm auslöst. Für den unter `/opt/smart-psa-client` eingerichteten systemd-Dienst im Projektordner ausführen.
+
+```sh
+./install.sh --uninstall
+```
+
+Nach Bestätigung stoppt und deaktiviert das Skript `smart-psa-client.service`. Die Dienstdatei und der Installationsordner einschließlich Zertifikaten und Lesepositionen werden in ein neues, nur für root zugängliches Verzeichnis unter `/opt/smart-psa-client-backup.*` verschoben. Den ausgegebenen Pfad aufbewahren. Die Sicherung enthält den privaten Schlüssel. Fehlt die Dienstdatei bereits, bleibt ein eventuell vorhandener Installationsordner unverändert. Für die Deinstallation ist kein Go erforderlich.
+
+Das Dienstkonto und bestehende Dateirechte bleiben erhalten. Bei erneuter Einrichtung **2 Bestehendes Dienstkonto** auswählen und den bisherigen Kontonamen angeben, standardmäßig `smart-psa-client`. Ein separater Docker-Exportdienst läuft unabhängig weiter. Bei dauerhafter Außerbetriebnahme auch den Zugang in der Zentrale widerrufen und verbleibende Rechte, Sicherungen und Exporte prüfen.
+
 ## Vorgaben für die Installation
 
 Mit `-role` entfallen die Fragen nach Rolle, Adresse und Ordner. Dann ist `-account none` voreingestellt. Für die Dienstregistrierung `-account new` oder `-account existing` angeben. Betriebssystemdialoge können weiterhin erforderlich sein. Beispiele für Linux mit zwei getrennten Rechnern und einer bereits ausgestellten ZIP-Datei auf dem Client folgen.
