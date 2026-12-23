@@ -32,6 +32,7 @@ Die Größenangaben sind Startwerte. Die [vollständigen Anforderungen](docs/wik
 2. Unter **Server → Server hinzufügen** einen [Zielserver einrichten](docs/wiki/Server.md). In der **Übersicht** die gewünschten [Dienste einschalten](docs/wiki/Dienste.md) und den ersten erfolgreichen Abruf prüfen.
 3. [Alarmregeln](docs/wiki/Alarmregeln.md) in der Vorschau prüfen. Bei Bedarf [GroupAlarm](docs/wiki/GroupAlarm.md) für Messenger und Alarm getrennt aktivieren.
 4. Optional ein [Android-Gerät oder iPhone per QR-Code koppeln](mobile/README.md). Die App kann kritische Alarme im WLAN empfangen, wenn GroupAlarm deren Annahme nicht bestätigt. Die iOS-Standardversion benötigt dafür die geöffnete App.
+5. Optional unter [Anbieterstatus](docs/wiki/Anbieterstatus.md) öffentliche Statusmeldungen für die genutzten Leitstellen- und Alarmierungsdienste einschalten.
 
 **Pilotbetrieb.** ArgusWacht liefert Hinweise zur Prüfung. Es sperrt keine Konten oder IP-Adressen. Ein auffälliges Ereignis allein beweist weder einen Angriff noch den Einsatz eines KI-Agenten.
 

@@ -53,6 +53,7 @@ Get-FileHash -Algorithm SHA256 -Path .\arguswacht-*-windows-amd64.zip
 | Frische Installation und erneuter Start | Rollenwahl einmalig. Nach dem Neustart bleiben Identität, Einstellungen und Quellen erhalten. |
 | Client-Zugriff | Nur ausdrücklich erlaubte Quellen aktiv. Ein neues, widerrufenes oder falsches Zertifikat erhält ohne passende Zuordnung keinen Zugriff. |
 | Ereignis mit synthetischen Testdaten | Die korrekte Quelle erscheint unter **Ereignisse**. Im Vorschaumodus verlässt kein Alarm die Zentrale. |
+| [Anbieterstatus](Anbieterstatus.md) mit abgeschaltetem Versand | Anfänglich sind alle Quellen aus. Nur ausgewählte Quellen fragen öffentliche Seiten ab. Bei einem fehlgeschlagenen Abruf steht dort „Unbekannt“. |
 | Getrennte Testempfänger | Warnung und kritischer Alarm folgen der gewählten Regel. Die HTTP-Annahme und die tatsächliche Zustellung separat kontrollieren. |
 | Geplanter Ausfall eines Testdienstes | Nach erster erfolgreicher Erkennung werden die eingestellten Fristen und die Rückkehr des Dienstes berücksichtigt. |
 | [App-Test](../../mobile/README.md#mitteilungen-testen) | WLAN, gesperrtes Gerät, Benachrichtigungston und Widerruf auf jedem Zielgerät prüfen. Die iOS-Standardversion benötigt die geöffnete App. |

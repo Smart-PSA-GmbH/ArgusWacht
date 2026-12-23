@@ -25,6 +25,7 @@
         <nav aria-label="Navigation">
           <a href="#overview" data-icon="grid">Übersicht</a>
           <a href="#network" data-icon="server">Server</a>
+          <a href="#providers" data-icon="cloud">Anbieterstatus</a>
           <a href="#learning" data-icon="learn">Lernen</a>
           <a href="#events" data-icon="log">Ereignisse</a>
           <a href="#incidents" data-icon="history">Sicherheitsvorfälle</a>
@@ -82,6 +83,44 @@
         </div>
         <div id="accessList"></div>
         <div class="hint" data-icon="info" id="networkHelp"></div>
+      </section>
+      <section id="providers" class="card" aria-labelledby="providerHeading" hidden>
+        <div class="heading">
+          <h2 id="providerHeading" data-icon="cloud">Öffentliche Statusseiten</h2>
+          <span id="providerCount" class="minor" role="status">Lade Anbieter …</span>
+          <button type="button" class="textAction" id="providerRefresh">Anzeige aktualisieren</button>
+        </div>
+        <div id="providerInfo" class="hint" data-icon="info">
+          <span id="providerNotice"></span>
+        </div>
+        <p id="providerError" class="hintTag" role="alert" hidden></p>
+        <ul id="providerList" aria-label="Anbieter und überwachte Dienste"></ul>
+        <template id="providerTemplate">
+          <li>
+            <div>
+              <strong class="providerName"></strong>
+              <p class="providerScope minor"></p>
+              <a class="textAction" target="_blank" rel="noopener noreferrer" hidden>Statusseite öffnen ↗</a>
+            </div>
+            <div class="providerReport">
+              <span class="tag"></span>
+              <p class="providerDetails"></p>
+              <p class="providerTime minor"></p>
+            </div>
+            <label>
+              <span>Abfrage</span>
+              <input type="checkbox" class="switch" role="switch" />
+            </label>
+          </li>
+        </template>
+        <div class="hint">
+          <span>Standardmäßig geht bei einer Einschränkung oder einem Ausfall zuerst eine Messenger-Warnung an die IT.
+            Bestätigt eine neue Abfrage nach mindestens fünf Minuten die Störung, folgt ein kritischer Alarm.
+            Nach einer Wartung oder einem unbekannten Status beginnt die Frist bei der nächsten bestätigten Störung neu.
+            Die Rückkehr zum Normalbetrieb bleibt standardmäßig lokal. Unter
+            <a class="textAction" href="#rules">Alarmregeln</a> kannst du Frist und Versandwege ändern.
+            Für den Versand müssen die jeweiligen GroupAlarm-Flows aktiviert sein.</span>
+        </div>
       </section>
       <section id="learning" hidden>
         <p id="learningResult" role="status"></p>

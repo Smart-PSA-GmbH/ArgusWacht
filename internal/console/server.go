@@ -27,6 +27,7 @@ import (
 	"feuerwache.local/monitor/internal/incidents"
 	"feuerwache.local/monitor/internal/lanalarm"
 	"feuerwache.local/monitor/internal/policy"
+	"feuerwache.local/monitor/internal/provider"
 	"feuerwache.local/monitor/internal/remote"
 )
 
@@ -153,6 +154,7 @@ func readPatch(raw []byte) *control.Patch {
 }
 
 type Learning struct {
+	Providers *provider.Monitor
 	Mobile    *lanalarm.Hub
 	Outages   func() []policy.Outage
 	Archive   *incidents.Store
@@ -352,6 +354,10 @@ func HandlerWithLearning(serverCA []byte, cfg *control.Control, logs *Logs, stat
 			}
 		} else if !cfg.View().Demo {
 			reject(w, 503, "Zugriff ohne Passwort gesperrt")
+			return
+		}
+		if r.URL.Path == "/api/providers" {
+			providerSettings(w, r, learning.Providers, cfg.View().Demo)
 			return
 		}
 		if r.URL.Path == "/api/mobile" {

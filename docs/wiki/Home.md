@@ -31,6 +31,7 @@ Die Befehle mit `go`, `examples/` oder `docker compose` beziehen sich auf das [P
 
 | Welche Quelle soll hinzukommen? | Anleitung |
 | --- | --- |
+| Statusmeldungen der Anbieter von Leitstellen- und Alarmierungssoftware | [Anbieterstatus und Quellenliste](Anbieterstatus.md) |
 | SSH, sudo, Windows-Anmeldungen, Fail2Ban und IPBan | [SSH-Schlüssel und sudo](SSH.md#ssh-schlüssel-und-sudo-unter-linux) · [Sammler je Quelle](Sammler.md#einzelne-sammler) |
 | Nginx oder Apache hinter einem Proxy | [Webprotokolle und Besucheradresse](../web-monitoring.md) |
 | Anwendung oder Identitätsdienst | [Anwendungsereignisse und Keycloak](Anwendungen-und-Keycloak.md) |

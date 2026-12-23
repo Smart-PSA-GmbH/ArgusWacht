@@ -36,6 +36,7 @@ import (
 	"feuerwache.local/monitor/internal/link"
 	"feuerwache.local/monitor/internal/monitor"
 	"feuerwache.local/monitor/internal/policy"
+	"feuerwache.local/monitor/internal/provider"
 	"feuerwache.local/monitor/internal/remote"
 	"feuerwache.local/monitor/internal/sequence"
 	"feuerwache.local/monitor/internal/source"
@@ -267,6 +268,10 @@ func runCommand(ctx context.Context, args []string, out io.Writer, installed *in
 	}
 	defer func() { runErr = errors.Join(runErr, profiles.Flush(cfg.Hosts)) }()
 	learning := console.Learning{Store: profiles, Directory: accounts != nil}
+	learning.Providers, err = provider.Open(state, isDemo)
+	if err != nil {
+		log.Error("Anbieterstatus nicht verfügbar", "error", err)
+	}
 	if model != nil {
 		learning.Model = model.Name()
 		log.Info("Lokale Ereignisanalyse aktiv", "model", model.Name(), "context", model.ContextSize())
@@ -396,6 +401,16 @@ func runCommand(ctx context.Context, args []string, out io.Writer, installed *in
 		}()
 	}
 	if !isDemo {
+		if providers := learning.Providers; providers != nil {
+			closed := make(chan struct{})
+			go func() {
+				defer close(closed)
+				providers.Run(ctx, m.ProviderStatus, func() time.Duration {
+					return time.Duration(cfg.Rules().Get("provider_escalation").Threshold) * time.Minute
+				})
+			}()
+			defer func() { cancel(); <-closed }()
+		}
 		finished := make(chan struct{})
 		go func() {
 			defer close(finished)

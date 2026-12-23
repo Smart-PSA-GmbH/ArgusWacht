@@ -1,0 +1,155 @@
+// Copyright (c) 2026 Smart PSA GmbH
+// SPDX-License-Identifier: MIT
+
+package provider
+
+import (
+	"fmt"
+	"io"
+	"net/http"
+	"net/netip"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
+
+func response(contentType, body string) *http.Response {
+	return &http.Response{
+		StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {contentType}},
+		Body: io.NopCloser(strings.NewReader(body)), ContentLength: -1,
+	}
+}
+
+func TestCatalog(t *testing.T) {
+	expected := map[string]string{
+		"ise":                       "https://ise-online.statuspage.io/api/v2/summary.json",
+		"groupalarm":                "https://status.groupalarm.com/api/v2/summary.json",
+		"divera":                    "https://divera247-status.de/summary.json",
+		"alamos":                    "https://alamos.betteruptime.com/index.json",
+		"feuersoftware":             "https://status.feuersoftware.com/index.json",
+		"feuersoftware-leitstellen": "https://leitstellen-status.feuersoftware.com/index.json",
+	}
+	client := newClient()
+	if client.Timeout != 10*time.Second {
+		t.Fatal(client.Timeout)
+	}
+	for _, src := range catalog {
+		client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			if r.URL.String() != expected[src.id] || r.Method != "GET" || r.Body != nil || len(r.Header) != 1 || r.Header.Get("Accept") != "application/json" {
+				t.Fatalf("unexpected request: %v", r)
+			}
+			delete(expected, src.id)
+			switch src.path {
+			case instatus:
+				return response("application/json", `{"page":{"url":"https://divera247-status.de","status":"UP"}}`), nil
+			case betterStack:
+				domain := fmt.Sprintf("%q", r.Host)
+				if src.id == "alamos" {
+					domain = "null"
+				}
+				return response("text/html; charset=utf-8", fmt.Sprintf(`{"data":{"type":"status_page","attributes":{"subdomain":"alamos","custom_domain":%s,"aggregate_state":"operational"}}}`, domain)), nil
+			default:
+				return response("application/json; charset=utf-8", fmt.Sprintf(`{"page":{"url":"%s/"},"status":{"indicator":"none"}}`, src.base)), nil
+			}
+		})
+		if result, err := fetch(t.Context(), client, src); err != nil || result.status != "operational" {
+			t.Fatalf("%s: %+v %v", src.id, result, err)
+		}
+	}
+	if len(expected) != 0 {
+		t.Fatalf("missing providers: %v", expected)
+	}
+	if _, err := fetch(t.Context(), client, source{base: "https://example.org", path: statuspage}); err != errFeed {
+		t.Fatal("allowed external source")
+	}
+}
+
+func TestPublicOnly(t *testing.T) {
+	pub := netip.MustParseAddr("1.1.1.1")
+	if publicOnly(nil) || !publicOnly([]netip.Addr{pub, netip.MustParseAddr("2606:4700:4700::1111")}) {
+		t.Fatal("public address validation")
+	}
+	for _, bad := range []string{"127.0.0.1", "::1", "10.0.0.1", "fd00::1", "::ffff:192.168.10.1", "169.254.169.254", "fe80::100", "100.64.0.1", "2001:db8::1"} {
+		if publicOnly([]netip.Addr{pub, netip.MustParseAddr(bad)}) {
+			t.Errorf("allowed mixed address set containing %s", bad)
+		}
+	}
+	for _, addr := range []string{"example.org:443", "127.0.0.1:443", "status.groupalarm.com:8443", "status.groupalarm.com"} {
+		if _, err := dialPublic(t.Context(), "tcp", addr); err != errFeed {
+			t.Errorf("accepted %s", addr)
+		}
+	}
+}
+
+func TestRejectUnexpectedResponses(t *testing.T) {
+	valid := `{"page":{"url":"https://ise-online.statuspage.io"},"status":{"indicator":"major"}}`
+	for _, tc := range []struct {
+		code       int
+		kind, body string
+	}{
+		{302, "application/json", valid},
+		{503, "application/json", valid},
+		{200, "text/html", valid},
+		{200, "application/json", valid + strings.Repeat(" ", maxBody)},
+		{200, "application/json", valid + "{}"},
+		{200, "application/json", strings.Replace(valid, "major", "unrecognized", 1)},
+		{200, "application/json", strings.Replace(valid, "ise-online.statuspage.io", "example.org", 1)},
+		{200, "application/json", strings.Replace(valid, `"major"`, `"major","indicator":"none"`, 1)},
+		{200, "application/json", strings.Replace(valid, `"major"`, `"major","description":"`+"\xff"+`"`, 1)},
+	} {
+		c := newClient()
+		calls := 0
+		c.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			calls++
+			resp := response(tc.kind, tc.body)
+			resp.StatusCode = tc.code
+			resp.Header.Set("Location", "https://example.org/")
+			return resp, nil
+		})
+		if _, err := fetch(t.Context(), c, catalog[0]); err != errFeed || calls != 1 {
+			t.Errorf("expected generic error with no retries or redirects: %d %v", calls, err)
+		}
+	}
+}
+
+func TestParseStatusPages(t *testing.T) {
+	for indicator, want := range map[string]string{"none": "operational", "minor": "degraded", "major": "outage", "critical": "outage", "maintenance": "maintenance"} {
+		data := fmt.Sprintf(`{"page":{"url":"https://status.groupalarm.com"},"status":{"indicator":"%s"},
+		"components":[{"name":"App","status":"operational"},{"name":"API","status":"partial_outage"},
+		{"name":"API","status":"major_outage"},{"name":"<b>HTML</b>","status":"major_outage"},{"name":"A\nB","status":"major_outage"}]}`, indicator)
+		got, err := parse(catalog[1], []byte(data))
+		if err != nil || got.status != want || !slices.Equal(got.affected, []string{"API"}) {
+			t.Errorf("Statuspage %s: %+v %v", indicator, got, err)
+		}
+	}
+	for status, want := range map[string]string{"UP": "operational", "HASISSUES": "degraded", "UNDERMAINTENANCE": "maintenance", "DOWN": ""} {
+		data := fmt.Sprintf(`{"page":{"url":"https://divera247-status.de","status":"%s"},"components":[{"name":"Unrelated","status":"major_outage"}]}`, status)
+		got, err := parse(catalog[2], []byte(data))
+		if (err != nil) != (want == "") || got.status != want || len(got.affected) != 0 {
+			t.Errorf("Instatus %s: %+v %v", status, got, err)
+		}
+	}
+	for aggregate, want := range map[string]string{"operational": "operational", "degraded": "degraded", "downtime": "outage", "maintenance": "maintenance"} {
+		data := fmt.Sprintf(`{"data":{"type":"status_page","attributes":{"custom_domain":"status.feuersoftware.com","aggregate_state":"%s"}},
+		"included":[{"type":"status_page_resource","attributes":{"public_name":"Backend","status":"degraded"}},
+		{"type":"status_report","attributes":{"public_name":"Old incident","aggregate_state":"downtime","status":"downtime"}},
+		{"type":"status_page_resource","attributes":{"public_name":"App","status":"operational","status_history":[{"status":"downtime"}]}}]}`, aggregate)
+		got, err := parse(catalog[4], []byte(data))
+		if err != nil || got.status != want || !slices.Equal(got.affected, []string{"Backend"}) {
+			t.Errorf("Better Stack %s: %+v %v", aggregate, got, err)
+		}
+		if _, err := parse(catalog[5], []byte(data)); err == nil {
+			t.Error("accepted a different status page from the same vendor")
+		}
+	}
+	for _, body := range []string{"<html>login</html>", `{"data":{"type":"status_report","attributes":{"aggregate_state":"downtime","subdomain":"alamos"}}}`, `{"data":{"type":"status_page","attributes":{"aggregate_state":"incident","subdomain":"alamos"}}}`} {
+		if _, err := parse(catalog[3], []byte(body)); err != errFeed {
+			t.Error("accepted unexpected Better Stack response")
+		}
+	}
+}

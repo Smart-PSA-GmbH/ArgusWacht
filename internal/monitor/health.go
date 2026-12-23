@@ -14,6 +14,7 @@ import (
 	"feuerwache.local/monitor/internal/flow"
 	"feuerwache.local/monitor/internal/incidents"
 	"feuerwache.local/monitor/internal/policy"
+	"feuerwache.local/monitor/internal/provider"
 )
 
 // SourceStatus handles outage and recovery edges from link.track, never raw
@@ -48,6 +49,34 @@ func (m *Monitor) SourceStatus(ctx context.Context, host, source, status string,
 	default:
 		return
 	}
+	m.recordHealth(ctx, h, source, status, code, reason, at)
+}
+
+// ProviderStatus handles only published changes from the fixed catalog. A
+// provider report alone never confirms a critical outage at a local site.
+func (m *Monitor) ProviderStatus(ctx context.Context, change provider.Change) {
+	if ctx.Err() != nil || change.At.IsZero() || change.Name == "" {
+		return
+	}
+	status := change.Status
+	var code, reason string
+	switch status {
+	case "degraded":
+		code, reason = "provider_unavailable", "Der Anbieter meldet eine Einschränkung. Eigene Anbindung prüfen."
+	case "outage":
+		code, reason = "provider_unavailable", "Der Anbieter meldet einen Ausfall. Eigene Anbindung prüfen."
+	case "escalated":
+		code, reason = "provider_escalation", "Die Statusseite bestätigt eine anhaltende Störung. Eigene Anbindung prüfen."
+	case "operational":
+		status, code, reason = "online", "provider_recovered", "Der Anbieter meldet wieder Normalbetrieb."
+	default:
+		return
+	}
+	h := policy.Host{Name: "Anbieter · " + change.Name, Platform: "provider"}
+	m.recordHealth(ctx, h, "provider", status, code, reason, change.At)
+}
+
+func (m *Monitor) recordHealth(ctx context.Context, h policy.Host, source, status, code, reason string, at time.Time) {
 	var rules policy.Rules
 	if config, ok := m.cfg.(interface{ Rules() policy.Rules }); ok {
 		rules = config.Rules()
@@ -98,6 +127,8 @@ func (m *Monitor) dispatchHealth(ctx context.Context, h policy.Host, n healthNot
 	}
 	subject := "Quelle " + item.Service
 	switch {
+	case strings.HasPrefix(item.Rule, "provider_"):
+		subject = "öffentliche Statusseite"
 	case strings.HasPrefix(item.Rule, "server_"):
 		subject = "Serverkontakt"
 	case strings.HasPrefix(item.Rule, "service_"), strings.HasPrefix(item.Rule, "web_"):

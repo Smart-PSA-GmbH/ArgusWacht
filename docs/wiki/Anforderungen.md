@@ -41,6 +41,7 @@ Der macOS-Build für Apple Silicon belegt mit eingebettetem SQLite rund 19 MiB, 
 | Sammler → Zentrale | TCP 9443 | Gegenseitige Zertifikatsprüfung mit TLS 1.3, nur bei lokaler Sammlung |
 | Zentrale → Zielserver | TCP 22, konfigurierbar | Nur für per SSH abgefragte Rechner |
 | Zentrale → Kontoverzeichnis | TCP 636 oder 443 | Optional für LDAPS oder Keycloak über HTTPS |
+| Zentrale → öffentliche Statusseiten | TCP 443 | Optional für die gewählten [Anbieter](Anbieterstatus.md), mit DNS-Auflösung |
 | Zentrale → app.groupalarm.com | TCP 443 | HTTPS-POST bei aktivem Alarm- oder Messenger-Versand, alternativ das explizit freigegebene Relay |
 
 Nur die für den gewählten Betrieb benötigten Verbindungen freigeben. Bei ausschließlichem SSH-Zugriff kann der Sammlereingang von `serve` auf `127.0.0.1:9443` bleiben. Compose veröffentlicht die drei Ports an der angegebenen Host-IP. DNS-Namen müssen von der Zentrale aus auflösbar sein. Jeder Zielserver wird einzeln eingerichtet.
