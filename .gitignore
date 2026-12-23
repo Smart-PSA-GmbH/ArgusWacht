@@ -2,6 +2,7 @@
 **/private/
 **/state/
 /bin/
+/arguswacht*.tar
 /monitor
 /monitor.exe
 /smart-psa-server/

@@ -38,6 +38,24 @@ func decodeServices(body io.Reader) ([]string, bool, error) {
 	return names, false, err
 }
 
+// A native source owns one inventory worker for the entire activation.
+// Retrying a failed Security log or journal reader must not interrupt probes.
+func (c *Client) startServices(ctx context.Context, log *slog.Logger) func() {
+	if c.serviceProbe == nil {
+		return func() {}
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		c.collectServices(ctx, log)
+	}()
+	return func() {
+		cancel()
+		<-done
+	}
+}
+
 func (c *Client) collectServices(ctx context.Context, log *slog.Logger) {
 	ticker := time.NewTicker(time.Minute)
 	defer ticker.Stop()

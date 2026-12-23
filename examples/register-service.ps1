@@ -56,6 +56,8 @@ if ($NewAccount -and $installation.role -ceq 'client') {
         json       = 'C:\ProgramData\SmartPSA\applications.jsonl'
         mqtt       = 'C:\ProgramData\SmartPSA\mosquitto.log'
         ipban      = 'C:\IPBan\logfile.txt'
+        nginx      = @('C:\ProgramData\SmartPSA\nginx\access.log', 'C:\ProgramData\SmartPSA\nginx\error.log')
+        apache     = @('C:\ProgramData\SmartPSA\apache\access.log', 'C:\ProgramData\SmartPSA\apache\error.log')
     }
     if ($installation.sources -isnot [string]) { throw 'Quellen in installation.json fehlen' }
     foreach ($source in $installation.sources.Split(',')) {
@@ -178,7 +180,9 @@ foreach ($source in $sources) {
         if ($source -ceq 'native') {
             Grant-SmartPSAEventLogAccess
         } else {
-            Grant-SmartPSAExportRead -Path $exports[$source]
+            foreach ($path in $exports[$source]) {
+                Grant-SmartPSAExportRead -Path $path
+            }
         }
     } catch {
         $pending += $source

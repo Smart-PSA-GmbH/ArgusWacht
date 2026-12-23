@@ -149,6 +149,19 @@ func deliveryState(item *incidents.Event, live, messengerLive bool) {
 	}
 }
 
+func (d decision) risk() string {
+	if d.assessment != nil {
+		return d.assessment.Risk
+	}
+	if d.code == "" {
+		return "low"
+	}
+	if d.warning {
+		return "medium"
+	}
+	return "critical"
+}
+
 func (m *Monitor) record(h policy.Host, e event.Record, id string, r, display policy.Result, cooldown time.Duration, live, messengerLive bool, log *slog.Logger) (decision, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -178,7 +191,7 @@ func (m *Monitor) record(h policy.Host, e event.Record, id string, r, display po
 	a := list[len(list)-1]
 	item := incidents.Event{
 		ID: id, At: e.Time.UTC(), Host: h.Name, Service: e.Service, Action: e.Action,
-		Account: e.User, IP: e.IP, Scope: e.Scope, Result: string(display), Risk: "low",
+		Account: e.User, IP: e.IP, Scope: e.Scope, Result: string(display), Risk: d.risk(),
 		Rule: d.code, Reason: d.reason, Route: d.route, Suppressed: d.repeated,
 	}
 	if h.Adaptive() {
@@ -193,13 +206,7 @@ func (m *Monitor) record(h policy.Host, e event.Record, id string, r, display po
 		}
 	}
 	if d.assessment != nil {
-		item.Risk = d.assessment.Risk
 		item.Reason = strings.Join(d.assessment.Reasons, " · ")
-	} else if d.code != "" {
-		item.Risk = "critical"
-		if d.warning {
-			item.Risk = "medium"
-		}
 	}
 	if item.Reason == "" {
 		item.Reason = r.Text()
@@ -230,18 +237,4 @@ func (m *Monitor) record(h policy.Host, e event.Record, id string, r, display po
 		d.assessment.Full = applied.Full
 	}
 	return d, nil
-}
-
-func (m *Monitor) recordHealth(host, source, status, id, code, route string, at time.Time, alarm, messenger bool) error {
-	if m.archive == nil {
-		return nil
-	}
-	item := incidents.Event{ID: id, Host: host, At: at, Service: source, Action: status, Rule: code, Route: route, Risk: "high", Result: status, Reason: "Überwachungsquelle nicht verfügbar"}
-	if status == "online" {
-		item.Risk = "low"
-		item.Reason = "Überwachungsquelle wieder erreichbar"
-	}
-	item.Analysis = decision{}.analysis(item.Risk)
-	deliveryState(&item, alarm, messenger)
-	return m.archive.Add(item, nil)
 }

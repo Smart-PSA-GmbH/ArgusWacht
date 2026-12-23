@@ -88,6 +88,12 @@ func (h Host) Services() []string {
 }
 
 func (h Host) Accepts(source string, e event.Record) bool {
+	if event.IsWeb(source) || event.IsWeb(e.Service) {
+		return source == e.Service && slices.Contains(h.Inputs(), source) && e.ValidWeb()
+	}
+	if e.Count != 0 {
+		return false
+	}
 	if e.Device != "" && (!event.ValidDevice(e.Device) || !(source == "json" || source == "native" && h.Platform == "windows")) {
 		return false
 	}
@@ -179,7 +185,7 @@ func Read(r io.Reader) (Hosts, error) {
 			return nil, fmt.Errorf("Host %q prüfen (eindeutiger Alias, platform und allow erforderlich)", h.Name)
 		}
 		for i, c := range h.Collectors {
-			if slices.Contains(h.Collectors[:i], c) || !(c == "native" || c == "json" || c == "keycloak" || c == "mqtt" || c == "docker" || c == "kubernetes" || (c == "fail2ban" && h.Platform == "linux") || (c == "ipban" && h.Platform == "windows")) {
+			if slices.Contains(h.Collectors[:i], c) || !(event.IsWeb(c) || c == "native" || c == "json" || c == "keycloak" || c == "mqtt" || c == "docker" || c == "kubernetes" || (c == "fail2ban" && h.Platform == "linux") || (c == "ipban" && h.Platform == "windows")) {
 				return nil, fmt.Errorf("%s: unbekannte oder doppelte Quelle", h.Name)
 			}
 		}
@@ -187,7 +193,7 @@ func Read(r io.Reader) (Hosts, error) {
 			return nil, fmt.Errorf("%s: JSON-Quelle und Anwendungen zusammen angeben", h.Name)
 		}
 		for i, s := range h.Applications {
-			if !label.MatchString(s) || slices.Contains(h.Applications[:i], s) || slices.Contains([]string{"ssh", "network", "rdp", "interactive", "ipban", "fail2ban", "keycloak", "mqtt", "docker", "kubernetes"}, s) {
+			if !label.MatchString(s) || event.IsWeb(s) || slices.Contains(h.Applications[:i], s) || slices.Contains([]string{"ssh", "network", "rdp", "interactive", "ipban", "fail2ban", "keycloak", "mqtt", "docker", "kubernetes"}, s) {
 				return nil, fmt.Errorf("%s: ungültiger Anwendungsname", h.Name)
 			}
 		}
@@ -220,7 +226,7 @@ func (h Host) validGrant(g Grant) bool {
 		return false
 	}
 	switch g.Service {
-	case "fail2ban", "ipban":
+	case "fail2ban", "ipban", "nginx", "apache":
 		return false
 	case "mqtt":
 		return event.ValidMQTT(g.Action, g.Scope, g.ClientID)
@@ -236,6 +242,7 @@ func (h Host) validGrant(g Grant) bool {
 type Result string
 
 const (
+	WebObservation  Result = "web_observation"
 	ContainerReview Result = "container_review"
 	ObservedAllowed Result = "observed_allowed"
 	ObservedDenied  Result = "observed_unverified"
@@ -253,10 +260,12 @@ const (
 )
 
 func (r Result) IsIncident() bool {
-	return r != ObservedAllowed && r != Failed && r != Allowed && r != Block && r != Release
+	return r != WebObservation && r != ObservedAllowed && r != Failed && r != Allowed && r != Block && r != Release
 }
 func (r Result) Text() string {
 	switch r {
+	case WebObservation:
+		return "Webserver-Beobachtung"
 	case ContainerReview:
 		return "Docker-Aktion ohne Freigabe, ausführendes Konto unbekannt"
 	case ObservedAllowed:
@@ -366,6 +375,9 @@ func (h Host) evaluate(e event.Record) (Result, error) {
 			return "", errors.New("ungültige Quelladresse")
 		}
 		ip = ip.Unmap()
+	}
+	if event.IsWeb(e.Service) {
+		return WebObservation, nil
 	}
 	if e.Service == "fail2ban" || e.Service == "ipban" {
 		if !ip.IsValid() || ip.IsUnspecified() {

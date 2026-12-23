@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 Smart PSA GmbH -->
+<!-- SPDX-License-Identifier: MIT -->
+<resources>
+    <string name="scan_instruction">QR-Code der ArgusWacht-Zentrale in den Rahmen halten</string>
+    <string name="cancel_scan">Abbrechen</string>
+</resources>

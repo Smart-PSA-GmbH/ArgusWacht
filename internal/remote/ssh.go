@@ -38,7 +38,8 @@ var (
 )
 
 type Client struct {
-	conn *ssh.Client
+	conn    *ssh.Client
+	onReply func()
 }
 
 // Some LAN resolvers return a private IPv4 and a global IPv6 for one host.
@@ -291,6 +292,12 @@ func (c *Client) Execute(ctx context.Context, command string) ([]byte, error) {
 	stop := context.AfterFunc(ctx, func() { _ = c.Close() })
 	defer stop()
 	session, err := c.conn.NewSession()
+	// A channel acknowledgement or explicit rejection is a fresh reply from
+	// the authenticated peer, even if the command cannot read its log.
+	var rejected *ssh.OpenChannelError
+	if c.onReply != nil && ctx.Err() == nil && (err == nil || errors.As(err, &rejected)) {
+		c.onReply()
+	}
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -318,9 +325,14 @@ func (c *Client) Execute(ctx context.Context, command string) ([]byte, error) {
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
+	// A long-running command may finish well after the channel opened.
+	var exit *ssh.ExitError
+	completed := err == nil || errors.As(err, &exit)
+	if c.onReply != nil && completed {
+		c.onReply()
+	}
 	if err != nil || readErr != nil {
-		var exit *ssh.ExitError
-		if strings.HasPrefix(command, "/usr/bin/journalctl ") && errors.As(err, &exit) && (exit.ExitStatus() == 126 || exit.ExitStatus() == 127) {
+		if strings.HasPrefix(command, "/usr/bin/journalctl ") && exit != nil && (exit.ExitStatus() == 126 || exit.ExitStatus() == 127) {
 			return nil, errJournalBinary
 		}
 		return nil, errCommand

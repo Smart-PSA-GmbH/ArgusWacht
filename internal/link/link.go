@@ -20,6 +20,8 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -30,6 +32,10 @@ import (
 )
 
 type Process func(context.Context, string, event.Record) error
+
+// HostReport records a verified contact using the server's receipt time.
+// Callbacks run on the reader's goroutine and must not perform I/O.
+type HostReport func(host string, instance int, at time.Time)
 
 // HealthHandler receives one change per outage and one on recovery.
 type HealthHandler func(ctx context.Context, host, source, status string, at time.Time)
@@ -294,7 +300,7 @@ func decodeEvent(body io.Reader) (event.Record, bool) {
 	}
 	fields := map[string]any{
 		"id": &e.ID, "time": &e.Time, "service": &e.Service, "action": &e.Action,
-		"user": &e.User, "ip": &e.IP, "scope": &e.Scope, "success": &e.Success,
+		"user": &e.User, "ip": &e.IP, "scope": &e.Scope, "success": &e.Success, "count": &e.Count,
 		"device": &e.Device, "client_id": &e.ClientID, "observed": &e.Observed,
 		"ssh_key": &e.SSHKey, "session": &e.Session, "ssh_process": &e.SSHProcess, "sudo_failures": &e.SudoFailures,
 	}
@@ -308,21 +314,40 @@ func decodeEvent(body io.Reader) (event.Record, bool) {
 		}
 		delete(fields, key)
 	}
-	return e, fields["success"] == nil
+	return e, fields["success"] == nil && (fields["count"] == nil) == event.IsWeb(e.Service)
 }
 
 type Registry interface {
 	Hosts() policy.Hosts
 	Enabled(host, service string) bool
+	WebStart(host, service string) int
 	Changes() <-chan struct{}
 	Collector(string, []byte) (policy.Host, bool)
 }
 
 // Handler derives the machine identity exclusively from a verified client certificate.
 func Handler(ctx context.Context, hosts Registry, process Process, log *slog.Logger, statusPath string, health ...HealthHandler) (http.Handler, func(string, string)) {
+	return HandlerWithHost(ctx, hosts, process, log, statusPath, nil, health...)
+}
+
+// HandlerWithHost tracks machine reachability independently of reader health.
+func HandlerWithHost(ctx context.Context, hosts Registry, process Process, log *slog.Logger, statusPath string, hostReport HostReport, health ...HealthHandler) (http.Handler, func(string, string)) {
 	contact := track(ctx, hosts, log, statusPath, health...)
+	observe := func(h policy.Host, der []byte, input, service string) {
+		if hostReport == nil || ctx.Err() != nil {
+			return
+		}
+		// A slow request can outlive a registration or a source activation.
+		current, ok := hosts.Collector(h.Name, der)
+		if !ok || current.Instance != h.Instance || !slices.Contains(current.Inputs(), input) || !inputEnabled(hosts, current, input) {
+			return
+		}
+		if service == "" || hosts.Enabled(h.Name, service) {
+			hostReport(h.Name, h.Instance, time.Now().UTC())
+		}
+	}
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /v1/{platform}/sources", sourcePlan(hosts))
+	mux.HandleFunc("GET /v1/{platform}/sources", sourcePlan(hosts, observe))
 	mux.HandleFunc("POST /v1/{platform}/{source}/{action}", func(w http.ResponseWriter, r *http.Request) {
 		if r.TLS == nil || len(r.TLS.VerifiedChains) == 0 || len(r.TLS.VerifiedChains[0]) == 0 {
 			w.WriteHeader(http.StatusForbidden)
@@ -335,6 +360,15 @@ func Handler(ctx context.Context, hosts Registry, process Process, log *slog.Log
 		if !ok || h.Platform != r.PathValue("platform") || !slices.Contains(h.Inputs(), source) {
 			w.WriteHeader(http.StatusForbidden)
 			return
+		}
+		var start int
+		if event.IsWeb(source) {
+			start = hosts.WebStart(name, source)
+			headers := r.Header.Values(webStartHeader + source)
+			if start < 1 || len(headers) != 1 || headers[0] != strconv.Itoa(start) {
+				w.WriteHeader(http.StatusForbidden)
+				return
+			}
 		}
 		switch r.PathValue("action") {
 		case "services":
@@ -353,6 +387,7 @@ func Handler(ctx context.Context, hosts Registry, process Process, log *slog.Log
 				return
 			}
 			// Inventory alone does not establish that the event reader is alive.
+			observe(h, cert.Raw, source, "")
 			w.WriteHeader(http.StatusNoContent)
 			return
 		case "heartbeat", "unavailable":
@@ -360,6 +395,7 @@ func Handler(ctx context.Context, hosts Registry, process Process, log *slog.Log
 				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
+			observe(h, cert.Raw, source, "")
 		case "event":
 			limit := int64(8192)
 			if source == "mqtt" || source == "kubernetes" {
@@ -378,6 +414,12 @@ func Handler(ctx context.Context, hosts Registry, process Process, log *slog.Log
 				w.WriteHeader(http.StatusUnprocessableEntity)
 				return
 			}
+			// A slow upload may span a pause and a new activation.
+			if start != 0 && start != hosts.WebStart(name, source) {
+				w.WriteHeader(http.StatusForbidden)
+				return
+			}
+			observe(h, cert.Raw, source, e.Service)
 			// Finish recording the incident even if the collector disconnects.
 			if err := process(context.WithoutCancel(r.Context()), name, e); err != nil {
 				log.Error("Ereignis konnte nicht verarbeitet werden", "host", name, "source", source, "error", err)
@@ -397,6 +439,8 @@ func Handler(ctx context.Context, hosts Registry, process Process, log *slog.Log
 type Client struct {
 	http         *http.Client
 	base         string
+	webSource    string
+	webStart     int
 	serviceProbe func(context.Context) ([]string, error)
 }
 
@@ -404,7 +448,7 @@ func NewClient(addr, platform, source string, config *tls.Config) (*Client, erro
 	host, port, err := net.SplitHostPort(addr)
 	u := url.URL{Scheme: "https", Host: addr, Path: "/v1/" + platform + "/" + source + "/"}
 	switch source {
-	case "native", "ipban", "fail2ban", "json", "keycloak", "mqtt", "docker", "kubernetes":
+	case "native", "ipban", "fail2ban", "json", "keycloak", "mqtt", "docker", "kubernetes", "nginx", "apache":
 	default:
 		return nil, errors.New("unbekannte Ereignisquelle")
 	}
@@ -419,6 +463,9 @@ func NewClient(addr, platform, source string, config *tls.Config) (*Client, erro
 	if source == "native" {
 		client.serviceProbe = services.Local
 	}
+	if event.IsWeb(source) {
+		client.webSource = source
+	}
 	return client, nil
 }
 
@@ -426,6 +473,9 @@ func (c *Client) post(ctx context.Context, e *event.Record) (bool, error) {
 	action := "heartbeat"
 	var data []byte
 	if e != nil {
+		if c.webSource != "" && (e.Service != c.webSource || !e.ValidWeb()) {
+			return false, errors.New("Ungültiges Webereignis, Übertragung abgebrochen")
+		}
 		action = "event"
 		var err error
 		data, err = json.Marshal(e)
@@ -442,6 +492,9 @@ func (c *Client) postJSON(ctx context.Context, action string, data []byte) (bool
 		return false, err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if c.webSource != "" {
+		req.Header.Set(webStartHeader+c.webSource, strconv.Itoa(c.webStart))
+	}
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return true, err
@@ -456,6 +509,9 @@ func (c *Client) postJSON(ctx context.Context, action string, data []byte) (bool
 type Watch func(context.Context, string, func(string, *event.Record) error) error
 
 func (c *Client) Collect(ctx context.Context, path string, watch Watch, log *slog.Logger) error {
+	defer c.http.CloseIdleConnections()
+	stop := c.startServices(ctx, log)
+	defer stop()
 	return c.collect(ctx, path, watch, log, 0)
 }
 
@@ -471,16 +527,30 @@ func (c *Client) collect(ctx context.Context, path string, watch Watch, log *slo
 			return errors.New("leere Leseposition, lokalen Zustand prüfen")
 		}
 	}
+	cursor, prefix := string(raw), ""
+	if c.webSource != "" {
+		if c.webStart < 1 {
+			return errors.New("Freigabe für Webprotokolle fehlt")
+		}
+		prefix = strconv.Itoa(c.webStart) + "/"
+		if cursor != "" {
+			revision, value, ok := strings.Cut(cursor, "/")
+			start, err := strconv.Atoi(revision)
+			if !ok || err != nil || start < 1 || value == "" {
+				return errors.New("Ungültige Leseposition für Webprotokolle")
+			}
+			cursor = ""
+			if start == c.webStart {
+				cursor = value
+			}
+		}
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	var background sync.WaitGroup
 	defer func() {
 		cancel()
 		background.Wait()
-		c.http.CloseIdleConnections()
 	}()
-	if c.serviceProbe != nil {
-		background.Go(func() { c.collectServices(ctx, log) })
-	}
 	background.Go(func() {
 		if firstHeartbeat > 0 {
 			select {
@@ -502,7 +572,7 @@ func (c *Client) collect(ctx context.Context, path string, watch Watch, log *slo
 			}
 		}
 	})
-	return watch(ctx, string(raw), func(next string, e *event.Record) error {
+	return watch(ctx, cursor, func(next string, e *event.Record) error {
 		if e != nil {
 			for delay := time.Second; ; delay = min(delay*2, 30*time.Second) {
 				retry, err := c.post(ctx, e)
@@ -526,7 +596,7 @@ func (c *Client) collect(ctx context.Context, path string, watch Watch, log *slo
 		if next == "" || path == "" {
 			return nil
 		}
-		return WriteAtomic(path, []byte(next))
+		return WriteAtomic(path, []byte(prefix+next))
 	})
 }
 

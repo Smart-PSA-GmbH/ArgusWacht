@@ -19,11 +19,13 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 
 	"feuerwache.local/monitor/internal/behavior"
 	"feuerwache.local/monitor/internal/control"
 	"feuerwache.local/monitor/internal/incidents"
+	"feuerwache.local/monitor/internal/lanalarm"
 	"feuerwache.local/monitor/internal/policy"
 	"feuerwache.local/monitor/internal/remote"
 )
@@ -44,6 +46,7 @@ var dockerUnit []byte
 type Logs struct {
 	mu          sync.Mutex
 	entries     [300]json.RawMessage
+	received    [300]time.Time
 	next, count int
 }
 
@@ -52,11 +55,27 @@ func (l *Logs) Write(p []byte) (int, error) {
 	if len(line) > 0 && line[0] == '{' && json.Valid(line) {
 		l.mu.Lock()
 		l.entries[l.next] = bytes.Clone(line)
+		l.received[l.next] = time.Now()
 		l.next = (l.next + 1) % len(l.entries)
 		l.count = min(len(l.entries), l.count+1)
 		l.mu.Unlock()
 	}
 	return len(p), nil
+}
+
+// Do not keep sensitive diagnostic fields indefinitely on quiet systems.
+// The persistent incident history has its own operator-defined retention.
+func (l *Logs) Prune(now time.Time) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for l.count > 0 {
+		i := (l.next + len(l.entries) - l.count) % len(l.entries)
+		if now.Sub(l.received[i]) < time.Hour {
+			break
+		}
+		l.entries[i], l.received[i] = nil, time.Time{}
+		l.count--
+	}
 }
 
 func (l *Logs) snapshot() []json.RawMessage {
@@ -134,6 +153,8 @@ func readPatch(raw []byte) *control.Patch {
 }
 
 type Learning struct {
+	Mobile    *lanalarm.Hub
+	Outages   func() []policy.Outage
 	Archive   *incidents.Store
 	Store     *behavior.Store
 	Model     string
@@ -308,7 +329,7 @@ func HandlerWithLearning(serverCA []byte, cfg *control.Control, logs *Logs, stat
 	expected := sha256.Sum256([]byte(password))
 	files := http.FileServer(http.FS(assets))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; form-action 'self'")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; form-action 'self'")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
@@ -331,6 +352,14 @@ func HandlerWithLearning(serverCA []byte, cfg *control.Control, logs *Logs, stat
 			}
 		} else if !cfg.View().Demo {
 			reject(w, 503, "Zugriff ohne Passwort gesperrt")
+			return
+		}
+		if r.URL.Path == "/api/mobile" {
+			if learning.Mobile == nil || cfg.View().Demo {
+				reject(w, 404, "Lokale Alarmierung ist in dieser Ansicht nicht verfügbar")
+				return
+			}
+			mobileSettings(w, r, learning.Mobile)
 			return
 		}
 		if r.URL.Path == "/api/incidents/feedback" || r.URL.Path == "/api/incidents/feedback/models" {
@@ -387,9 +416,46 @@ func HandlerWithLearning(serverCA []byte, cfg *control.Control, logs *Logs, stat
 					inventory = raw
 				}
 			}
-			reply(w, 200, map[string]any{"config": cfg.View(), "hosts": cfg.Servers(), "inventory": inventory, "logs": logs.snapshot(), "collector_address": collectorAddress})
+			var outages []policy.Outage
+			if learning.Outages != nil {
+				outages = learning.Outages()
+			}
+			reply(w, 200, map[string]any{"config": cfg.View(), "hosts": cfg.Servers(), "inventory": inventory, "logs": logs.snapshot(), "collector_address": collectorAddress, "outages": outages})
 		default:
 			reject(w, 404, "Unbekannter Pfad")
 		}
 	})
+}
+
+func mobileSettings(w http.ResponseWriter, r *http.Request, h *lanalarm.Hub) {
+	if !consoleRequest(r) {
+		reject(w, 403, "Anfrage nicht zugelassen")
+		return
+	}
+	switch r.Method {
+	case http.MethodGet:
+		reply(w, 200, h.View())
+	case http.MethodPost:
+		raw, ok := jsonBody(w, r, 2048)
+		if !ok {
+			return
+		}
+		var c lanalarm.Change
+		if policy.DecodeJSON(raw, &c) != nil {
+			reject(w, 400, "Ungültige App-Einstellungen")
+			return
+		}
+		v, err := h.Change(c)
+		if errors.Is(err, lanalarm.ErrConflict) {
+			reject(w, 409, err.Error())
+			return
+		}
+		if err != nil {
+			reject(w, 422, err.Error())
+			return
+		}
+		reply(w, 200, v)
+	default:
+		reject(w, 405, "Methode nicht erlaubt")
+	}
 }

@@ -9,6 +9,9 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"feuerwache.local/monitor/internal/event"
+	"feuerwache.local/monitor/internal/policy"
 )
 
 // Only exact, known service names may offer additional log readers. No name
@@ -16,42 +19,91 @@ import (
 func detectedSources(platform string, names []string) map[string]string {
 	out := make(map[string]string)
 	for _, name := range names {
-		unit := strings.ToLower(name)
-		if platform == "linux" {
-			unit = strings.TrimSuffix(unit, ".service")
-			unit, _, _ = strings.Cut(unit, "@")
-		}
-		switch unit {
-		case "ssh", "sshd":
-			if platform == "linux" {
-				out[name] = "ssh"
-			}
-		case "termservice":
-			if platform == "windows" {
-				out[name] = "rdp"
-			}
-		case "docker", "com.docker", "com.docker.service", "snap.docker.dockerd":
-			out[name] = "docker"
-		case "mosquitto", "emqx", "vernemq":
-			out[name] = "mqtt"
-		case "fail2ban":
-			if platform == "linux" {
-				out[name] = "fail2ban"
-			}
-		case "ipban":
-			if platform == "windows" {
-				out[name] = "ipban"
-			}
-		case "keycloak":
-			out[name] = "keycloak"
-		case "kubelet", "kube-apiserver", "k3s", "k3s-agent":
-			out[name] = "kubernetes"
+		if code := detectedSource(platform, name); code != "" {
+			out[name] = code
 		}
 	}
 	return out
 }
 
-func inputOn(cfg settings, s managed, input string) bool {
+func detectedSource(platform, name string) string {
+	unit := strings.ToLower(name)
+	if platform == "linux" {
+		unit = strings.TrimSuffix(unit, ".service")
+		unit, _, _ = strings.Cut(unit, "@")
+	}
+	switch unit {
+	case "ssh", "sshd":
+		if platform == "linux" {
+			return "ssh"
+		}
+	case "termservice":
+		if platform == "windows" {
+			return "rdp"
+		}
+	case "docker", "com.docker", "com.docker.service", "snap.docker.dockerd":
+		return "docker"
+	case "nginx":
+		return "nginx"
+	case "apache", "apache2", "apache2.4", "httpd":
+		return "apache"
+	case "mosquitto", "emqx", "vernemq":
+		return "mqtt"
+	case "fail2ban":
+		if platform == "linux" {
+			return "fail2ban"
+		}
+	case "ipban":
+		if platform == "windows" {
+			return "ipban"
+		}
+	case "keycloak":
+		return "keycloak"
+	case "kubelet", "kube-apiserver", "k3s", "k3s-agent":
+		return "kubernetes"
+	}
+	return ""
+}
+
+// A collector must not replay web requests made while monitoring was off.
+// Keep a start revision per active source, including static registrations.
+func webStarts(next settings, hosts policy.Hosts) map[string]int {
+	var starts map[string]int
+	for name, h := range hosts {
+		if next.Servers[name].Method == "ssh" {
+			continue
+		}
+		for _, kind := range h.Inputs() {
+			if !event.IsWeb(kind) || !inputOn(next, h, kind) {
+				continue
+			}
+			key := name + "/" + kind
+			start := next.WebStarts[key]
+			if start < 1 || start > next.Revision {
+				start = next.Revision
+			}
+			if starts == nil {
+				starts = make(map[string]int)
+			}
+			starts[key] = start
+		}
+	}
+	return starts
+}
+
+func (c *Control) WebStart(host, kind string) int {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	if !event.IsWeb(kind) {
+		return 0
+	}
+	if s := c.current.Servers[host]; s.Method == "ssh" {
+		return s.SourceStarts[kind]
+	}
+	return c.current.WebStarts[host+"/"+kind]
+}
+
+func inputOn(cfg settings, s policy.Host, input string) bool {
 	if _, off := slices.BinarySearch(cfg.Disabled, s.Name); off || !slices.Contains(s.Inputs(), input) {
 		return false
 	}
@@ -75,7 +127,7 @@ func (c *Control) updateStarts(next *settings) {
 		}
 		s.SourceStarts = nil
 		for _, kind := range s.Inputs() {
-			if kind == "native" || !inputOn(*next, s, kind) {
+			if kind == "native" || !inputOn(*next, s.Host, kind) {
 				continue
 			}
 			if s.SourceStarts == nil {
@@ -94,13 +146,13 @@ func (c *Control) updateStarts(next *settings) {
 func (c *Control) invalidateSources(next settings) {
 	for name, statuses := range c.sourceStatus {
 		s := next.Servers[name]
-		if s.Method != "ssh" || !slices.ContainsFunc(s.Inputs(), func(k string) bool { return inputOn(next, s, k) }) {
+		if s.Method != "ssh" || !slices.ContainsFunc(s.Inputs(), func(k string) bool { return inputOn(next, s.Host, k) }) {
 			delete(c.sourceStatus, name)
 			continue
 		}
 		old := c.current.Servers[name]
 		for k := range statuses {
-			if inputOn(next, s, k) != inputOn(c.current, old, k) {
+			if inputOn(next, s.Host, k) != inputOn(c.current, old.Host, k) {
 				delete(statuses, k)
 			}
 		}
@@ -122,7 +174,7 @@ func (c *Control) sourceView(name string) map[string]Connection {
 // latest authenticated inventory. Client-supplied target fields are ignored.
 func (c *Control) changeSource(change ServerChange, s managed) error {
 	kind := change.Source
-	if c.demo || kind == "" || kind == "native" || slices.Contains(s.Native(), kind) {
+	if c.demo || !c.enabled(s.Name, "") || kind == "" || kind == "native" || slices.Contains(s.Native(), kind) {
 		return errors.New("Nur zusätzliche Dienstquellen im regulären Betrieb auswählen")
 	}
 	if s.Method == "ssh" && c.connections[s.Name].State != "online" {
@@ -137,11 +189,13 @@ func (c *Control) changeSource(change ServerChange, s managed) error {
 			}
 		}
 	}
-	if !found && !(change.Operation == "probe_source" && slices.Contains(s.Inputs(), kind)) {
+	// Containerized web servers may only expose the two fixed log files.
+	// Explicitly choosing one of these readers does not require a system unit.
+	if !found && !event.IsWeb(kind) && !(change.Operation == "probe_source" && slices.Contains(s.Inputs(), kind)) {
 		return errors.New("Der Dienst fehlt in der aktuellen Diensteliste. Abfrage abwarten.")
 	}
 	if change.Operation == "probe_source" {
-		if s.Method != "ssh" || inputOn(c.current, s, kind) || !c.inventoryActive(s.Name) {
+		if s.Method != "ssh" || inputOn(c.current, s.Host, kind) || !c.inventoryActive(s.Name) {
 			return errors.New("Leserechte separat nur für ausgeschaltete Zusatzquellen eines verbundenen SSH-Servers prüfen")
 		}
 		if c.sourceView(s.Name)[kind].State == "checking" {
@@ -191,12 +245,12 @@ func (c *Control) SSHInputs(t Target) []SSHInput {
 	s := c.current.Servers[t.Name]
 	var out []SSHInput
 	for _, kind := range s.Inputs() {
-		if inputOn(c.current, s, kind) {
+		if inputOn(c.current, s.Host, kind) {
 			out = append(out, SSHInput{Kind: kind, Start: s.SourceStarts[kind]})
 		}
 	}
 	for kind, status := range c.sourceStatus[t.Name] {
-		if status.State == "checking" && !inputOn(c.current, s, kind) && time.Since(status.Time) < 90*time.Second {
+		if status.State == "checking" && !inputOn(c.current, s.Host, kind) && time.Since(status.Time) < 90*time.Second {
 			out = append(out, SSHInput{Kind: kind, Probe: status.Time})
 		}
 	}
@@ -210,9 +264,9 @@ func (c *Control) currentInput(t Target, in SSHInput) bool {
 	s := c.current.Servers[t.Name]
 	if !in.Probe.IsZero() {
 		status := c.sourceStatus[t.Name][in.Kind]
-		return !inputOn(c.current, s, in.Kind) && status.State == "checking" && status.Time == in.Probe && time.Since(status.Time) < 90*time.Second
+		return !inputOn(c.current, s.Host, in.Kind) && status.State == "checking" && status.Time == in.Probe && time.Since(status.Time) < 90*time.Second
 	}
-	return inputOn(c.current, s, in.Kind) && s.SourceStarts[in.Kind] == in.Start
+	return inputOn(c.current, s.Host, in.Kind) && s.SourceStarts[in.Kind] == in.Start
 }
 
 func (c *Control) Reading(t Target, in SSHInput) bool {

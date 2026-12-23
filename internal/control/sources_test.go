@@ -87,6 +87,62 @@ func TestDetectedSourceOptIn(t *testing.T) {
 	}
 }
 
+func TestWebReadersWithoutSystemService(t *testing.T) {
+	units := []string{"nginx.service", "apache2.service", "httpd@portal.service", "not-nginx.service", "httpd-backup.service"}
+	want := map[string]string{"nginx.service": "nginx", "apache2.service": "apache", "httpd@portal.service": "apache"}
+	if !maps.Equal(detectedSources("linux", units), want) {
+		t.Fatal("web service match must be exact")
+	}
+	path := filepath.Join(t.TempDir(), "settings.json")
+	c := openServers(t, path, false)
+	for _, r := range []Registration{sshServer(), windowsCollector()} {
+		configure(t, c, "create", r, nil)
+		if r.Method == "collector" {
+			configure(t, c, "enroll", r, serverCA(t))
+		}
+		if sourceAction(c, r, "enable_source", "nginx") == nil {
+			t.Fatal("activated a reader on a disabled host")
+		}
+		disabledServers(t, c)
+		if r.Method == "ssh" {
+			target := sourceTarget(t, c, r.Name, "docker.service")
+			if err := sourceAction(c, r, "probe_source", "nginx"); err != nil {
+				t.Fatal(err)
+			}
+			probe := sourceInput(t, c, target, "nginx")
+			if c.WebStart(r.Name, "nginx") != 0 || !c.ReportInput(target, probe, "ready", "ok") {
+				t.Fatal("probe created an activation or could not read both logs")
+			}
+		}
+		if sourceAction(c, r, "enable_source", "httpd") == nil {
+			t.Fatal("accepted a service alias as a reader")
+		}
+		if err := sourceAction(c, r, "enable_source", "nginx"); err != nil {
+			t.Fatal(err)
+		}
+		start := c.WebStart(r.Name, "nginx")
+		if start == 0 || c.WebStart(r.Name, "apache") != 0 {
+			t.Fatal("incorrect opt-in")
+		}
+		if err := sourceAction(c, r, "enable_source", "apache"); err != nil {
+			t.Fatal(err)
+		}
+		c = openServers(t, path, false)
+		apache := c.WebStart(r.Name, "apache")
+		if c.WebStart(r.Name, "nginx") != start || apache <= start {
+			t.Fatal("restart or unrelated update lost the reader generation")
+		}
+		disabledServers(t, c, r.Name+"/nginx")
+		if c.WebStart(r.Name, "nginx") != 0 || c.WebStart(r.Name, "apache") != apache {
+			t.Fatal("pause did not isolate the selected web server")
+		}
+		disabledServers(t, c)
+		if c.WebStart(r.Name, "nginx") <= start || c.WebStart(r.Name, "apache") != apache {
+			t.Fatal("reactivation could read logs collected during a pause")
+		}
+	}
+}
+
 func TestSourceProbeIsReadOnly(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
 	c := openServers(t, path, false)

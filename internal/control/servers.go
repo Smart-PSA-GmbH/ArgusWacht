@@ -48,6 +48,7 @@ type managed struct {
 
 type ServerView struct {
 	Registration
+	WatchedServices map[string]string     `json:"watched_services,omitempty"`
 	DetectedSources map[string]string     `json:"detected_sources,omitempty"`
 	SourceStatus    map[string]Connection `json:"source_status,omitempty"`
 	RunningServices *RunningServices      `json:"running_services,omitempty"`
@@ -221,6 +222,7 @@ func (c *Control) Servers() []ServerView {
 			v.Registration = Registration{Host: policy.Host{Name: name, Platform: h.Platform, Detection: h.Detection, Critical: h.Critical, Sensitivity: h.Sensitivity, Applications: slices.Clone(h.Applications)}, Method: "collector"}
 		}
 		v.Collectors = h.Inputs()
+		v.WatchedServices = maps.Clone(c.current.WatchedServices[name])
 		v.RunningServices = c.serviceView(name)
 		if v.RunningServices != nil {
 			v.DetectedSources = detectedSources(h.Platform, v.RunningServices.Names)
@@ -255,7 +257,7 @@ func (c *Control) Collector(name string, der []byte) (policy.Host, bool) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	if s, ok := c.current.Servers[name]; ok {
-		return s.Host, s.Method == "collector" && len(der) > 0 && bytes.Equal(s.Certificate, der)
+		return c.hosts[name], s.Method == "collector" && len(der) > 0 && bytes.Equal(s.Certificate, der)
 	}
 	h, ok := c.base[name]
 	return h, ok
@@ -278,7 +280,9 @@ func (c *Control) Targets() map[string]Target {
 }
 
 type ServerChange struct {
-	Source string `json:"source,omitempty"`
+	WatchUnit  string `json:"watch_unit,omitempty"`
+	WatchAlias string `json:"watch_alias,omitempty"`
+	Source     string `json:"source,omitempty"`
 	// Write-only. Never part of Registration, public views or JSON settings.
 	Password  *string      `json:"password,omitempty"`
 	Revision  int          `json:"revision"`
@@ -300,6 +304,12 @@ func (c *Control) Configure(change ServerChange, serverCA []byte) ([]byte, error
 		return nil, errors.New("Passwort nur bei Linux-Passwortanmeldung angeben")
 	}
 	name := r.Name
+	if change.Operation == "watch_service" || change.Operation == "unwatch_service" {
+		return nil, c.changeWatch(change)
+	}
+	if change.WatchUnit != "" || change.WatchAlias != "" {
+		return nil, errors.New("Dienstauswahl nur für die Verfügbarkeitsüberwachung angeben")
+	}
 	old, exists := next.Servers[name]
 	if _, fixed := c.base[name]; fixed {
 		return nil, errors.New("Dieser Alias ist durch die Startkonfiguration belegt")
@@ -333,8 +343,12 @@ func (c *Control) Configure(change ServerChange, serverCA []byte) ([]byte, error
 			r.Fingerprint = old.Fingerprint
 		}
 		s := managed{Registration: r, Generation: old.Generation}
-		if !exists || old.Method != r.Method || old.Address != r.Address || old.Port != r.Port || old.PublicSSH != r.PublicSSH || old.Fingerprint != r.Fingerprint || old.Adaptive() != r.Adaptive() {
+		newTarget := !exists || old.Method != r.Method || old.Address != r.Address || old.Port != r.Port || old.PublicSSH != r.PublicSSH || old.Fingerprint != r.Fingerprint
+		if newTarget || old.Adaptive() != r.Adaptive() {
 			s.Generation = next.Revision + 1
+		}
+		if newTarget {
+			next.removeWatches(name)
 		}
 		if r.SSHAuth == "password" {
 			if !c.demo {
@@ -364,6 +378,7 @@ func (c *Control) Configure(change ServerChange, serverCA []byte) ([]byte, error
 		next.Servers[name] = old
 	case "remove":
 		delete(next.Servers, name)
+		next.removeWatches(name)
 	case "enroll":
 		if c.demo || old.Method != "collector" {
 			return nil, errors.New("Zertifikate sind nur für echte Sammler verfügbar")

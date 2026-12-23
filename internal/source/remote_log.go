@@ -32,6 +32,10 @@ func RemoteLogPath(platform, kind string) string {
 	switch platform {
 	case "linux":
 		switch kind {
+		case "nginx":
+			return "/var/log/nginx/access.log"
+		case "apache":
+			return "/var/log/apache2/access.log"
 		case "docker", "kubernetes", "keycloak":
 			return "/var/log/smart-psa/" + kind + ".jsonl"
 		case "mqtt":
@@ -41,6 +45,8 @@ func RemoteLogPath(platform, kind string) string {
 		}
 	case "windows":
 		switch kind {
+		case "nginx", "apache":
+			return `C:\ProgramData\SmartPSA\` + kind + `\access.log`
 		case "docker", "kubernetes", "keycloak":
 			return `C:\ProgramData\SmartPSA\` + kind + ".jsonl"
 		case "mqtt":
@@ -52,7 +58,7 @@ func RemoteLogPath(platform, kind string) string {
 	return ""
 }
 
-// RemoteLog belongs to one target and one file. Only the cursor is persisted.
+// RemoteLog belongs to one target and one source. Only the cursor is persisted.
 type RemoteLog struct {
 	mqtt    mosquittoParser
 	started map[string]bool
@@ -120,9 +126,13 @@ const windowsLogRead = `powershell.exe -NoLogo -NoProfile -NonInteractive -Comma
 	`$b=New-Object byte[] 65536; while ($left -gt 0) { $r=$f.Read($b,0,[Math]::Min(65536,[int]$left)); ` +
 	`if (!$r) { exit 1 }; $out.Write($b,0,$r); $left-=$r } } } finally { $f.Dispose() }"`
 
-func remoteLogPage(ctx context.Context, platform, kind, cursor string, archive bool, execute func(context.Context, string) ([]byte, error)) (banPage, bool, error) {
+func remoteLogPage(ctx context.Context, platform, kind, cursor string, archive, errorLog bool, execute func(context.Context, string) ([]byte, error)) (banPage, bool, error) {
 	var p banPage
 	path := RemoteLogPath(platform, kind)
+	if errorLog {
+		path = WebErrorPath(platform, kind)
+		kind += "-error"
+	}
 	if path == "" {
 		return p, false, ErrRemoteLogSource
 	}
@@ -227,10 +237,15 @@ func (r *RemoteLog) rememberStart(id string) {
 // Poll reads a bounded snapshot. An empty cursor is a read check and a
 // bookmark at the current EOF. It never feeds historical events to emit.
 func (r *RemoteLog) Poll(ctx context.Context, platform, kind, cursor string, execute func(context.Context, string) ([]byte, error), emit func(string, *event.Record) error) (bool, error) {
-	p, more, err := remoteLogPage(ctx, platform, kind, cursor, false, execute)
+	if event.IsWeb(kind) {
+		return pollWeb(ctx, kind, cursor, func(pos string, errorLog, archive bool) (banPage, bool, error) {
+			return remoteLogPage(ctx, platform, kind, pos, archive, errorLog, execute)
+		}, emit)
+	}
+	p, more, err := remoteLogPage(ctx, platform, kind, cursor, false, false, execute)
 	archive := err == ErrRemoteLogGap && platform == "linux"
 	if archive {
-		p, more, err = remoteLogPage(ctx, platform, kind, cursor, true, execute)
+		p, more, err = remoteLogPage(ctx, platform, kind, cursor, true, false, execute)
 		if err != nil && ctx.Err() == nil {
 			return false, ErrRemoteLogGap
 		}

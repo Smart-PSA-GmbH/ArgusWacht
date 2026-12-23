@@ -58,14 +58,7 @@ func startInstallation(ctx context.Context, args []string, out io.Writer) error 
 		}
 		command := []string{"serve", "-config", "", "-listen", c.Server, "-web", strconv.Itoa(c.Web),
 			"-identity", filepath.Join(private, "server"), "-state", state}
-		for _, option := range []struct{ flag, name string }{
-			{"-model", "model.json"}, {"-training", "training.txt"}, {"-directory", "directory.json"},
-		} {
-			path := filepath.Join(private, option.name)
-			if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
-				command = append(command, option.flag, path)
-			}
-		}
+		command = optionalInputs(command, private)
 		return runCommand(ctx, command, out, &installedServer{password: strings.TrimSpace(string(password)), ready: ready})
 	}
 	if *windowsService {
@@ -96,4 +89,16 @@ func privateFile(path string, limit int64) ([]byte, error) {
 		return nil, errors.New("Datei und private Zugriffsrechte prüfen")
 	}
 	return os.ReadFile(path)
+}
+
+func optionalInputs(command []string, private string) []string {
+	for _, option := range []struct{ flag, name string }{
+		{"-model", "model.json"}, {"-training", "training.txt"}, {"-directory", "directory.json"},
+	} {
+		path := filepath.Join(private, option.name)
+		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+			command = append(command, option.flag, path)
+		}
+	}
+	return command
 }

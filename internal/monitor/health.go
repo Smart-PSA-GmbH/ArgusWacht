@@ -8,9 +8,11 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"feuerwache.local/monitor/internal/flow"
+	"feuerwache.local/monitor/internal/incidents"
 	"feuerwache.local/monitor/internal/policy"
 )
 
@@ -50,28 +52,61 @@ func (m *Monitor) SourceStatus(ctx context.Context, host, source, status string,
 	if config, ok := m.cfg.(interface{ Rules() policy.Rules }); ok {
 		rules = config.Rules()
 	}
+	n := m.healthNotice(h, source, status, code, reason, at, rules)
+	if m.archive != nil {
+		if err := m.archive.Add(n.item, nil); err != nil {
+			m.log.Error("Statuswechsel konnte nicht archiviert werden", "error", err)
+		}
+	}
+	m.dispatchHealth(ctx, h, n)
+}
+
+type healthNotice struct {
+	item            incidents.Event
+	send, messenger func(context.Context, flow.Alert) error
+}
+
+func (m *Monitor) healthNotice(h policy.Host, source, status, code, reason string, at time.Time, rules policy.Rules) healthNotice {
 	route := rules.Get(code).Route
 	at = at.UTC()
 	key := fmt.Sprintf("health\x00%s\x00%s\x00%s\x00%s", targetID(h), source, code, at.Format(time.RFC3339Nano))
 	id := fmt.Sprintf("%x", sha256.Sum256([]byte(key)))[:24]
-	log := m.log.With("host", host, "source", source, "status", status, "rule", code, "route", route, "incident_id", id)
 	send, _ := m.cfg.Delivery()
 	messenger := m.cfg.Messenger()
-	if err := m.recordHealth(host, source, status, id, code, route, at, send != nil, messenger != nil); err != nil {
-		log.Error("Statuswechsel konnte nicht archiviert werden", "error", err)
-	}
+	item := incidents.Event{ID: id, At: at, Host: h.Name, Service: source, Action: status, Result: status, Rule: code, Reason: reason, Route: route, Risk: "high"}
 	if status == "online" {
-		log.Info(reason)
-	} else {
-		log.Warn(reason)
+		item.Risk = "low"
+	} else if status == "escalated" {
+		item.Risk = "critical"
 	}
-	if route == "local" {
+	item.Analysis = decision{}.analysis(item.Risk)
+	deliveryState(&item, send != nil, messenger != nil)
+	return healthNotice{item, send, messenger}
+}
+
+func (m *Monitor) dispatchHealth(ctx context.Context, h policy.Host, n healthNotice) {
+	item := n.item
+	log := m.log.With("host", item.Host, "source", item.Service, "status", item.Action,
+		"rule", item.Rule, "route", item.Route, "incident_id", item.ID, "risk", item.Risk)
+	if item.Action == "online" {
+		log.Info(item.Reason)
+	} else {
+		log.Warn(item.Reason)
+	}
+	if item.Route == "local" {
 		return
 	}
+	subject := "Quelle " + item.Service
+	switch {
+	case strings.HasPrefix(item.Rule, "server_"):
+		subject = "Serverkontakt"
+	case strings.HasPrefix(item.Rule, "service_"), strings.HasPrefix(item.Rule, "web_"):
+		subject = "Dienst " + strings.TrimPrefix(item.Service, "unit.")
+	}
 	a := flow.Alert{
-		IncidentID: id, Host: host, Platform: h.Platform, Service: source,
-		Timestamp: at.Format(time.RFC3339), Action: status, Reason: code,
-		Message: fmt.Sprintf("Systemüberwachung auf %s, Quelle %s. %s Vorgang %s.", host, source, reason, id),
+		IncidentID: item.ID, Host: item.Host, Platform: h.Platform, Service: item.Service,
+		Timestamp: item.At.Format(time.RFC3339), Action: item.Action, Reason: item.Rule,
+		Message: fmt.Sprintf("Systemüberwachung auf %s, %s. %s Vorgang %s.", item.Host, subject, item.Reason, item.ID),
 	}
 	notify := func(channel string, alert flow.Alert, send func(context.Context, flow.Alert) error) {
 		if send == nil {
@@ -82,15 +117,15 @@ func (m *Monitor) SourceStatus(ctx context.Context, host, source, status string,
 			log.Error("Verzeichnis für Versandbelege fehlt", "channel", channel)
 			return
 		}
-		if err := m.deliver(ctx, alert, send, route == "both"); err != nil {
+		if err := m.deliver(ctx, alert, send, item.Route == "both", item.Risk == "critical"); err != nil {
 			log.Error("Versand der Statusmeldung fehlgeschlagen", "channel", channel, "error", err)
 		}
 	}
-	if route == "alarm" || route == "both" {
-		notify("Alarm", a.Button(), send)
+	if item.Route == "alarm" || item.Route == "both" {
+		notify("Alarm", a.Button(), n.send)
 	}
-	if route == "messenger" || route == "both" {
+	if item.Route == "messenger" || item.Route == "both" {
 		a.Type = flow.WarningType
-		notify("Messenger", a, messenger)
+		notify("Messenger", a, n.messenger)
 	}
 }

@@ -5,18 +5,22 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Systemüberwachung · Smart PSA</title>
+    <title>Systemüberwachung · ArgusWacht</title>
     <link rel="stylesheet" href="/app.css" />
     <script defer src="/app.js"></script>
   </head>
   <body>
     <header>
       <div class="wrap top">
-        <a class="brand" href="#overview" aria-label="Smart PSA zur Übersicht">
-          <svg viewBox="0 0 36 40" width="32" height="36" fill="none" aria-hidden="true">
-            <path fill="#f45342" d="M18 1 34 7v12c0 10-10 17-16 20C12 36 2 29 2 19V7z" />
-            <path d="M5 19h7l4-9 5 17 4-8h6" stroke="white" stroke-width="2.7" stroke-linejoin="round" /></svg
-          >Smart PSA
+        <a class="brand" href="#overview" aria-label="ArgusWacht zur Übersicht">
+          <svg viewBox="12 9 72 78" width="32" height="36" fill="none" aria-hidden="true">
+            <path fill="white" d="M48 13 78 24V44Q78 69 48 83Q18 69 18 44V24Z"/>
+            <path fill="#102943" d="M48 19 72 28V44Q72 65 48 76Q24 65 24 44V28Z"/>
+            <path fill="white" d="M27 45Q48 20 69 45Q48 70 27 45Z"/>
+            <circle cx="48" cy="45" r="10" fill="#e54538"/>
+            <circle cx="48" cy="45" r="5" fill="#102943"/>
+            <circle cx="51" cy="42" r="2" fill="white"/>
+          </svg>ArgusWacht
         </a>
         <nav aria-label="Navigation">
           <a href="#overview" data-icon="grid">Übersicht</a>
@@ -317,6 +321,62 @@
         </form>
       </section>
       <section id="groupalarm" class="columns" hidden>
+        <details id="mobileAlarms" class="card" hidden>
+          <summary class="heading">
+            <span data-icon="phone">Lokale Alarmierung per App</span>
+            <span id="mobileStatus" class="tag info"></span>
+            <span class="textAction" data-icon="down">QR-Code und Geräte</span>
+          </summary>
+          <div id="mobileError" role="alert" hidden></div>
+          <fieldset id="mobileFields" disabled hidden>
+            <div class="inner">
+              <p>
+                Die Zentrale sendet einen kritischen Alarm automatisch an die App, wenn GroupAlarm den Alarm
+                ablehnt oder die Annahme unklar bleibt. Dann kann der Alarm auf beiden Wegen ankommen.
+                Ein Internetausfall allein und Messenger-Warnungen lösen keinen App-Alarm aus.
+              </p>
+              <p id="mobileWarning" hidden></p>
+              <label for="mobileAddress">Lokale Adresse der Zentrale</label>
+              <div class="mobileRow">
+                <select id="mobileAddress" aria-describedby="mobileNetwork"></select>
+                <button type="button" class="primary" id="mobileEnable">Einschalten</button>
+              </div>
+              <p id="mobileNetwork"></p>
+              <form id="mobilePair" autocomplete="off" hidden>
+                <label for="mobileName">Gerätealias ohne Personenbezug</label>
+                <div class="mobileRow">
+                  <input id="mobileName" required maxlength="32" pattern="[a-z][a-z0-9_\-]{0,31}"
+                    title="Mit einem Kleinbuchstaben beginnen. Danach sind Kleinbuchstaben, Zahlen, Bindestrich und Unterstrich erlaubt."
+                    placeholder="z. B. wache-01" spellcheck="false" autocapitalize="off" />
+                  <button type="submit" class="primary">QR-Code erstellen</button>
+                </div>
+              </form>
+              <div id="mobilePairing" hidden>
+                <img id="mobileQR" alt="Einmaliger QR-Code für die Anmeldung in der App" draggable="false" hidden />
+                <div>
+                  <strong id="mobileExpiry" role="status"></strong>
+                  <p id="mobileInstructions"></p>
+                  <button type="button" class="danger" id="mobileCancel">QR-Code ungültig machen</button>
+                </div>
+              </div>
+            </div>
+            <div class="inner">
+              <strong>Gekoppelte Geräte</strong>
+              <p id="mobileEmpty">Noch kein Gerät gekoppelt.</p>
+              <p id="mobileTestHelp" hidden>
+                Jeder Test geht direkt an ein einzelnes Gerät im WLAN. GroupAlarm wird dabei nicht aufgerufen.
+                Die App hat 60 Sekunden zum Abruf.
+              </p>
+              <ul id="mobileDevices"></ul>
+              <p id="mobilePending" hidden></p>
+              <p>
+                Die App muss die Zentrale im lokalen WLAN erreichen. Für den Empfang im Hintergrund auf
+                dem iPhone und für kritische Hinweise trotz Stummschaltung sind gesonderte Freigaben
+                von Apple nötig.
+              </p>
+            </div>
+          </fieldset>
+        </details>
         <form class="card" id="delivery" autocomplete="off">
           <div id="flowDemo" hidden>
             <strong>Demo · Versand gesperrt</strong>
@@ -390,7 +450,8 @@
               <input type="number" id="cooldown" min="1" max="3600" required />
               <p>
                 Gilt für beide Flows. Wiederholungen werden je Server, Dienst, Vorgang, Konto, Bereich und
-                Quelladresse zusammengefasst. Für Fehlanmeldungen gelten die Schwellen unter
+                Quelladresse zusammengefasst. Bei Webprotokollen gilt die Sperrzeit je Server, Dienst,
+                Website und Regel für alle Quelladressen gemeinsam. Für Fehlanmeldungen gelten die Schwellen unter
                 <a class="textAction" href="#rules">Alarmregeln</a>.
               </p>
               <button type="submit" class="primary">Einstellungen speichern</button>
@@ -537,7 +598,7 @@
             /></label>
             <p id="fingerprintHelp"></p>
             <code id="fingerprintCommand"></code>
-            <p>Nach dem Einschalten kannst du unter „Einrichten“ erkannte Quellen prüfen und einzeln überwachen.</p>
+            <p>Nach dem Einschalten kannst du unter „Einrichten“ die Quellen prüfen und einzeln überwachen. Dort kannst du auch Nginx und Apache auswählen.</p>
           </fieldset>
           <fieldset id="collectorFields">
             <p>
@@ -551,7 +612,16 @@
               <label><input id="mqttInput" type="checkbox" /> MQTT / Mosquitto</label>
               <label><input id="dockerInput" type="checkbox" /> Docker Events</label>
               <label><input id="kubernetesInput" type="checkbox" /> Kubernetes-Audit</label>
+              <label><input id="nginxInput" type="checkbox" /> Nginx</label>
+              <label><input id="apacheInput" type="checkbox" /> Apache HTTP Server</label>
             </div>
+            <p id="webSourceNote" hidden>
+              Den Webserver auch beim Client ausdrücklich auswählen. „auto“ lässt Webprotokolle aus.
+              Für den Ausfallalarm zusätzlich „Systemanmeldungen“ (native) aktivieren.
+              Der Client liest Zugriffs- und Fehlerprotokoll vor Ort und meldet bei Auffälligkeiten auch
+              die IP-Adresse für den kurzzeitigen Abgleich. Nur erforderliche Felder protokollieren,
+              Zugriffsrechte und Löschfristen vorab festlegen.
+            </p>
             <label
               >Weitere Anwendungen (optional)<input
                 id="applications"

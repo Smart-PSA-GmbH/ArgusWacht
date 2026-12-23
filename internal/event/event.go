@@ -4,6 +4,7 @@
 package event
 
 import (
+	"net/netip"
 	"regexp"
 	"strings"
 	"time"
@@ -29,6 +30,29 @@ type Record struct {
 	Session      string    `json:"session,omitempty"`
 	SSHProcess   string    `json:"ssh_process,omitempty"`
 	SudoFailures int       `json:"sudo_failures,omitempty"`
+	Count        int       `json:"count,omitempty"`
+}
+
+func IsWeb(service string) bool { return service == "nginx" || service == "apache" }
+
+// A site is an operator-assigned alias, never a request target or Host header.
+var webSite = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
+
+func (e Record) ValidWeb() bool {
+	if !IsWeb(e.Service) || e.User != "" || e.Device != "" || e.ClientID != "" || e.HasSSHMetadata() ||
+		e.Success || e.Observed || e.Count < 1 || e.Count > 2048 || e.Scope != "" && !webSite.MatchString(e.Scope) {
+		return false
+	}
+	switch e.Action {
+	case "web_started", "web_stopped":
+		return e.Count == 1 && e.IP == ""
+	case "web_request", "web_server_error":
+		return e.IP == ""
+	case "web_denied", "web_missing", "web_sensitive", "web_injection", "web_rate_limited":
+		addr, err := netip.ParseAddr(e.IP)
+		return err == nil && addr.Zone() == "" && !addr.Unmap().IsUnspecified()
+	}
+	return false
 }
 
 var (

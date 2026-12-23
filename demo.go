@@ -60,6 +60,8 @@ func adaptiveDemo(ctx context.Context, m *monitor.Monitor) error {
 		{Service: "network", User: `WACHE\Sicherung$`, Device: "backup-01", IP: "10.40.2.7", Success: true},
 		{Service: "mqtt", Action: "connect", User: "anzeige", ClientID: "halle-01", IP: "10.40.3.15", Success: true},
 		{Service: "mqtt", Action: "subscribe", User: "anzeige", ClientID: "halle-01", Scope: "#", IP: "10.40.3.15", Success: true},
+		{Service: "nginx", Action: "web_denied", Scope: "portal", IP: "192.0.2.13", Count: 12},
+		{Service: "apache", Action: "web_server_error", Scope: "intern", Count: 10},
 	}
 	for i := range 5 {
 		action := "login"

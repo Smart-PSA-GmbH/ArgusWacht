@@ -21,6 +21,7 @@ type Context struct {
 	WarningAt, AlarmAt int
 	Directory          string
 	AfterBan           bool
+	WebBeforeLogin     bool
 	Unusual            bool
 	ModelConflict      bool
 }
@@ -42,6 +43,7 @@ func (a *Assessment) flag(code, reason string) {
 
 const (
 	BruteForceCode = "brute_force"
+	webLoginHint   = "Anmeldung nach auffälligen Webanfragen von derselben IP-Adresse innerhalb von zehn Minuten. Geteilte Adresse möglich"
 )
 
 // BruteForceRisk distinguishes a rejected login from a possible compromise.
@@ -152,6 +154,9 @@ func (a *Assessment) evaluate(h policy.Host, e event.Record, r policy.Result, p 
 		return
 	case c.BruteForce:
 		*a = BruteForceRisk(e.Success, c.AlarmAt)
+		if c.WebBeforeLogin {
+			a.Reasons = append(a.Reasons, webLoginHint)
+		}
 		return
 	case !e.Success:
 		if IsLogin(e) {
@@ -195,6 +200,9 @@ func (a *Assessment) evaluate(h policy.Host, e event.Record, r policy.Result, p 
 	}
 	if c.AfterFailures {
 		warn(6, "success_after_failures", "Erfolgreiche Anmeldung nach mindestens drei Fehlversuchen")
+	}
+	if c.WebBeforeLogin {
+		warn(4, "web_before_login", webLoginHint)
 	}
 	if c.SharedSource {
 		warn(6, "shared_source_secrets", "Zugriff auf Kubernetes-Secrets nach Zugriffen von derselben IP auf mehrere Server")

@@ -47,6 +47,39 @@ func checkPage(t *testing.T, s *Store, filter Filter, ids ...string) Page {
 	return p
 }
 
+func TestAvailabilityAndIncidentCommitTogether(t *testing.T) {
+	dir := t.TempDir()
+	s := testStore(t, dir)
+	key := AvailabilityKey{Host: "station", Service: "unit.portal"}
+	now := time.Now().UTC()
+	warning := AvailabilityState{Instance: 2, Start: 3, Since: now, Warned: now}
+	item := Event{ID: "warn", At: now, Host: key.Host, Service: key.Service, Risk: "high", Messenger: "pending"}
+	if err := s.SaveAvailability(key, warning, &item); err != nil {
+		t.Fatal(err)
+	}
+	escalated := warning
+	escalated.Escalated = true
+	// A duplicate incident ID must also roll back the state change.
+	if err := s.SaveAvailability(key, escalated, &item); err == nil {
+		t.Fatal("duplicate incident accepted")
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s = testStore(t, dir)
+	items, err := s.Availability()
+	if err != nil || len(items) != 1 || items[key] != warning {
+		t.Fatalf("wrong state after restart: %v %v", items, err)
+	}
+	if err := s.SaveAvailability(key, AvailabilityState{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if items, err = s.Availability(); err != nil || len(items) != 0 {
+		t.Fatalf("cleared state retained: %v %v", items, err)
+	}
+	checkPage(t, s, Filter{Level: "all"}, item.ID)
+}
+
 func TestStoreReopenAndFilters(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "state #1")
 	s := testStore(t, dir)

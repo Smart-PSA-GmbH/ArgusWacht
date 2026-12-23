@@ -1,8 +1,12 @@
-# Smart PSA Systemüberwachung
+# ArgusWacht
+
+**[Zentrale mit Docker Compose starten](docs/docker.md) · [Android oder iPhone per QR-Code koppeln](mobile/README.md)**
 
 Die Zentrale überwacht Linux- und Windows-Server im Feuerwehrnetz über SSH oder lokale Sammler. Sie lernt lokale Zugriffsmuster, erkennt auffällige Abläufe über mehrere Dienste und kann zusätzlich einen eigenen Ereignis-Transformer nutzen. GroupAlarm erhält Warnungen per Messenger und kritische Ereignisse über den Alarm-Flow. Bestehende Installationen behalten ihre manuellen Freigaben.
 
 **Pilotbetrieb.** Ein Regelverstoß ist ein Anlass zur Prüfung. Aus den Protokollen allein lässt sich weder ein Einbruch noch der Einsatz eines KI-Agenten beweisen. Der Monitor sperrt keine Konten oder Adressen.
+
+**Webserver und Datenschutz.** [Nginx und Apache einrichten](docs/web-monitoring.md) und vor der Inbetriebnahme [Datenwege und Löschfristen für alle Quellen prüfen](docs/datenschutz.md). Beide Webquellen sind einzeln zuschaltbar und bei der automatischen Clientauswahl ausgenommen.
 
 ## Mindestanforderungen
 
@@ -11,9 +15,12 @@ Die Zentrale verarbeitet Ereignisse und trainiert das Modell auf der CPU. Sie br
 | Komponente | Technische Voraussetzungen |
 | --- | --- |
 | Zentrale | Passendes 64-Bit-Programm für Linux, Windows oder macOS, schreibbares privates Datenverzeichnis, synchronisierte Uhr und ein aktueller Browser mit JavaScript für die Verwaltung |
+| Docker-Variante | Linux-Container auf AMD64 oder ARM64, Docker mit BuildKit und Compose, eigenes persistentes Volume, feste private IPv4-Adresse des Hosts. TCP 8788 für HTTPS, 9443 für Sammler und 9643 für die optionale App |
+| ArgusWacht App | Android ab API 24 oder iOS ab 15, Kamera, WLAN mit Zugriff auf die Zentrale und erlaubte Mitteilungen. Die iOS-Standardversion benötigt die geöffnete App. [Freigaben für den Hintergrundbetrieb](mobile/README.md#plattformen) beachten. |
 | Linux als Ziel | OpenSSH mit Anmeldeereignissen im systemd-Systemjournal, `journalctl` mit JSON-Ausgabe, `--output-fields` und Cursor-Unterstützung, Leserechte für das Systemjournal |
 | Windows als Ziel | Windows Server 2016 oder neuer für den lokalen Sammler, `wevtutil.exe`, aktive Anmeldeüberwachung für Erfolg und Fehler sowie Leserechte auf das Sicherheitsprotokoll mit Ereignissen 4624 und 4625 |
 | Direktzugriff ohne Sammler | Zusätzlich SSH-Server mit Ed25519-Hostschlüssel und privater Adresse oder einzeln freigegebenem öffentlichem Ziel. Linux unterstützt Schlüssel- oder Passwortanmeldung und benötigt `/usr/bin/journalctl`. Windows verwendet Schlüsselanmeldung. Für Windows Server ab 2019 ist die integrierte [OpenSSH-Serverfunktion](https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh_install_firstuse) mit Standard-Shell `cmd.exe` vorgesehen. |
+| Nginx und Apache | Für jede ausgewählte Quelle lesbare `access.log` und `error.log` an den [festen Lesepfaden](#feste-lesepfade). Common oder Combined mit numerischer Quelladresse. Für Ausfallmeldungen über den Dienststatus die Systemdienste abfragen lassen. |
 | Weitere Quellen | Für Fail2Ban und IPBan die jeweilige lesbare Logdatei. Für Keycloak, Docker Events, Kubernetes-Audit und Anwendungen einen vertrauenswürdigen JSON-Zeilenstrom. Für MQTT ein lesbares Mosquitto-Protokoll oder Broker-Auditdaten. Die [festen Lesepfade](#feste-lesepfade) lassen sich über SSH oder einen lokalen Sammler auswerten. Eigene JSON-Anwendungen und alternative Broker-Auditströme benötigen einen lokalen Sammler. |
 | GroupAlarm (optional) | Berechtigung zum Einrichten von Flows, separater HTTP-Trigger je Versandweg und die passenden Empfänger bzw. ein Chatraum. Ohne Versand läuft die Auswertung vollständig lokal. |
 
@@ -63,9 +70,9 @@ Für eine neue Installation auf jedem Rechner das passende Programm starten. Fü
 ### Dann die Clients verbinden
 
 1. Programm und das persönliche ZIP geschützt zum Client übertragen. **Client** wählen, die Serveradresse aus Schritt 4 und den Pfad zur ungeöffneten ZIP-Datei eingeben. Keine Webadresse, kein Admin-Passwort und keine GroupAlarm-Daten eingeben. Die Zentrale prüft die tatsächliche Zuordnung beim Verbindungsaufbau.
-2. **auto** lässt alle unterstützten lokalen Quellen zu. Alternativ die Liste einschränken, etwa auf `native,docker,mqtt`. Für die Diensteliste und Systemanmeldungen `native` einschließen. Der Client fragt alle zehn Sekunden ab, welche dieser Quellen die Zentrale freigeschaltet hat. Die Zentrale kann über diesen Weg keine beliebigen Pfade oder Befehle vorgeben.
+2. **auto** lässt die bisher unterstützten Quellen ohne Webprotokolle zu. Nginx und Apache erfordern eine ausdrückliche Auswahl, etwa `native,nginx` oder `native,docker,apache`. Für die Diensteliste und Systemanmeldungen `native` einschließen. Der Client fragt alle zehn Sekunden ab, welche dieser Quellen die Zentrale freigeschaltet hat. Die Zentrale kann über diesen Weg keine beliebigen Pfade oder Befehle vorgeben.
 3. Dienstkonto wählen und den ausgegebenen Startbefehl verwenden. Anschließend die Überwachung in der Zentrale einschalten. Unter **Server → Einrichten** den Kontakt und den Zustand jeder Quelle prüfen. Erkannte Dienste bleiben einzeln schaltbar. Die ZIP-Kopie nach der Einrichtung geschützt entfernen.
-4. Für Docker, MQTT, Kubernetes, Keycloak, Anwendungsereignisse und Fail2Ban bzw. IPBan die [festen Lesepfade](#feste-lesepfade) beachten. Ein laufender Dienst allein liefert noch keine Auditereignisse. Fehlt ein Export, muss ihn der jeweilige Betreiber einrichten. Nach einer Dateirotation die Leserechte kontrollieren.
+4. Für Nginx, Apache, Docker, MQTT, Kubernetes, Keycloak, Anwendungsereignisse und Fail2Ban bzw. IPBan die [festen Lesepfade](#feste-lesepfade) beachten. Ein laufender Dienst allein liefert noch keine Auditereignisse. Fehlt ein Export, muss ihn der jeweilige Betreiber einrichten. Nach einer Dateirotation die Leserechte kontrollieren.
 
 ### Dienstkonto und Start
 
@@ -163,6 +170,24 @@ Für die Erkennung einer Rechteerweiterung nach einem Login und den Zugriff auf 
 
 Die **Empfindlichkeit** beeinflusst, welche Kombinationen ungewohnter Merkmale eine Warnung auslösen. Bei **Kritisches System** genügt eine geringere Abweichung. Weitere Auffälligkeiten werden auch bei bekannten Konten und bestätigten Profilen geprüft. Ein einzelner Modellwert löst keinen kritischen Alarm aus.
 
+### Serverausfälle und gestoppte Dienste
+
+Unter **Alarmregeln** gibt es drei Gruppen für Ausfälle. Jede Gruppe hat eigene Zeiten und Versandwege. Diese Einstellungen gelten für alle überwachten Server. Für den echten Versand unter **GroupAlarm** beide HTTP-Flows einrichten und einschalten.
+
+| Gruppe | Erste Meldung im Messenger | Alarm in GroupAlarm |
+| --- | --- | --- |
+| Ausfälle · Server | 90 Sekunden ohne bestätigten Kontakt | Nach weiteren 5 Minuten ohne Kontakt |
+| Ausfälle · Dienste | Sobald ein zuvor laufender Dienst in der Diensteliste fehlt | Nach weiteren 5 Minuten, sobald eine aktuelle Abfrage den Ausfall bestätigt |
+| Ausfälle · Webserver | Wie bei Diensten, für die aktivierten Quellen Nginx und Apache | Nach weiteren 5 Minuten mit Bestätigung |
+
+Die erste Frist ist für Server von 60 bis 3.600 Sekunden einstellbar, für Dienste von 0 bis 3.600 Sekunden. Die zweite Frist läuft ab der ersten Meldestufe und beträgt 1 bis 1.440 Minuten. Für jede Stufe und für die Rückkehr stehen **Nur lokal**, **Messenger**, **Alarm** und beide Wege zur Wahl. Die Rückkehr wird standardmäßig nur lokal vermerkt. Eine bestätigte Rückkehr vor der zweiten Stufe beendet die Eskalation. Jede Stufe wird pro durchgehendem Ausfall einmal erfasst. Bereits gespeicherte Einstellungen für Webserver bleiben erhalten.
+
+**Serverkontakt.** Die Zentrale wertet bestätigte Antworten über SSH oder Meldungen des angemeldeten Clients aus. Beim Einschalten und nach einem Neustart hat der Server zunächst die eingestellte Kontaktfrist. Ein Verbindungsabbruch kann auch am Netzwerk oder an einem gestoppten Client liegen. Solange der Kontakt fehlt, erzeugt die Zentrale keine zusätzlichen Alarme für einzelne Dienste. Ein Lesefehler allein bedeutet keinen Serverausfall.
+
+**Dienststatus.** Die Zentrale prüft die [laufenden Systemdienste](#laufende-systemdienste) etwa einmal pro Minute. Erst eine erfolgreiche Abfrage mit laufendem Dienst aktiviert die Ausfallerkennung für diesen Dienst. Die Bestätigung für die zweite Stufe muss aus einer erfolgreichen Abfrage ab dem Fristende stammen. Der Alarm kann sich daher bis zur nächsten Abfrage verzögern. Fehlerhafte oder veraltete Listen belegen weder Ausfall noch Rückkehr.
+
+Unter **Übersicht** den Server aufklappen, um die laufenden Ausfälle und den frühesten Zeitpunkt der nächsten Meldung zu sehen. Den tatsächlichen Versandstatus zeigt **Sicherheitsvorfälle**. Die Zentrale speichert den Zustand und die erreichte Stufe im lokalen Vorfallsarchiv. Ein Neustart wiederholt bereits erfasste Stufen nicht. Das Abschalten der Überwachung beendet die zugehörigen Fristen ohne Rückkehrmeldung.
+
 ### Ausfall und Rückkehr einer Quelle
 
 Unter **Alarmregeln → Selbstüberwachung** lassen sich „Überwachungsquelle ausgefallen“ und „Überwachungsquelle wieder erreichbar“ getrennt einstellen. Beide Regeln sind anfangs nur lokal aktiv. Für eine Benachrichtigung den gewünschten Meldeweg wählen und unter **GroupAlarm** den zugehörigen Versand einschalten.
@@ -171,11 +196,11 @@ Die Zentrale prüft jede eingeschaltete Quelle einzeln. Meldet ein Sammler einen
 
 Je durchgehendem Ausfall entsteht eine Meldung. Wechselt der Status beispielsweise von `error` zu `offline`, bleibt es bei der ersten Meldung. Erst der nächste erfolgreiche Kontakt nach einem Ausfall löst die Rückkehrregel aus. Ausschalten und der erste reguläre Kontakt nach dem Einschalten bleiben ohne Benachrichtigung.
 
-Nach einem Neustart der Zentrale beginnt die Frist erneut. Bei einem andauernden Ausfall kann daher eine neue Meldung entstehen. Ein erfolgreicher Kontakt belegt die Erreichbarkeit des Lesers. Ob ein vorgeschalteter Export weiterhin alle Ereignisse liefert, muss der Betreiber gesondert prüfen. Den Ausfall der Zentrale selbst kann nur eine unabhängige Überwachung melden.
+Die Selbstüberwachung der einzelnen Protokollquellen beginnt nach einem Neustart erneut. Bei einem andauernden Lesefehler kann daher eine neue Quellenmeldung entstehen. Ein erfolgreicher Kontakt belegt die Erreichbarkeit des Lesers. Ob ein vorgeschalteter Export weiterhin alle Ereignisse liefert, muss der Betreiber gesondert prüfen. Den Ausfall der Zentrale selbst kann nur eine unabhängige Überwachung melden.
 
 ### Sicherheitsvorfälle und Versandstatus
 
-**Ereignisse** zeigt die letzten 300 Protokollmeldungen. Unter **Sicherheitsvorfälle** findest du die gespeicherten Entscheidungen der Zentrale. Die erste Ansicht enthält Warnungen und kritische Vorfälle. Wähle **Alle Ereignisse** für einzelne Fehlversuche, normale Anmeldungen und die Rückkehr einer ausgefallenen Quelle. Server und Konto müssen genau zum gespeicherten Eintrag passen. Zeiten werden im Browser in Ortszeit angezeigt. Die Liste ist nach Eingang sortiert und zeigt 50 Einträge je Seite.
+**Ereignisse** zeigt bis zu 300 Protokollmeldungen aus der letzten Stunde. Unter **Sicherheitsvorfälle** findest du die gespeicherten Entscheidungen der Zentrale. Die erste Ansicht enthält Warnungen und kritische Vorfälle. Wähle **Alle Ereignisse** für einzelne Fehlversuche, normale Anmeldungen und die Rückkehr einer ausgefallenen Quelle. Server und Konto müssen genau zum gespeicherten Eintrag passen. Zeiten werden im Browser in Ortszeit angezeigt. Die Liste ist nach Eingang sortiert und zeigt 50 Einträge je Seite.
 
 Öffne einen Eintrag, um Regel, Begründung, Versand und die zehn Minuten davor und danach zu prüfen. Bei einer bestätigten gemeinsamen Kennung umfasst der Verlauf auch andere Server und Konten. Maßgeblich ist die Zuordnung zum Zeitpunkt des Ereignisses. Ohne Verknüpfung gilt die Auswahl für denselben Server und, soweit vorhanden, denselben Kontonamen. Über **Zeitraum in der Liste öffnen** erreichst du alle Treffer.
 
@@ -209,6 +234,8 @@ Die Zentrale speichert das letzte Urteil mit Zeit und Versionsnummer in derselbe
 Bei `serve` und auf einem installierten Server entsteht im lokalen Datenverzeichnis `state/incidents.sqlite`. Sammler und Demo benötigen keine Ereignisdatenbank. Der Verlauf beginnt mit der aktualisierten Version. Ereignisse aus einem früheren Arbeitsspeicher lassen sich nachträglich nicht einlesen.
 
 Die Datenbank enthält unter anderem Zeitstempel, Quelladressen, Konten, Dienste, Aktionen, Bereiche, Regelentscheidungen, Folgen von Ereignistypen, Modellwerte und manuelle Bewertungen im Klartext. Zur Verknüpfung der Historie speichert sie einen Vergleichswert der bestätigten Kennung. Rohprotokolle, Passwörter und Trigger-URLs gehören nicht ins Archiv. Das Datenverzeichnis auf das Dienstkonto beschränken, unter Unix mit `0700` für das Verzeichnis und `0600` für die Datenbank. Unter Windows die NTFS-Berechtigungen entsprechend setzen. Für eine Dateisicherung die Zentrale geordnet beenden und den gesamten Zustand sichern. Die Dateien `-wal` und `-shm` gehören zur laufenden Datenbank.
+
+Webanfragen werden in kurzen Zeitfenstern gezählt. Nur Meldungen ab einer Regelschwelle und Statusmeldungen gelangen ins Archiv. Nginx- und Apache-Einträge enthalten weder Besucher-IP noch Kontoname oder URL. Ein separat erfasstes Anmeldeereignis, etwa aus Keycloak, kann weiterhin eine Quelladresse enthalten. [Datenwege je Quelle](docs/datenschutz.md)
 
 Optional lassen sich die Fristen in `state/retention.json` ändern. Die folgenden Werte sind die Voreinstellungen in Tagen. Alle vier Felder sind erforderlich. Erlaubt sind ganze Zahlen von 1 bis 3650. Änderungen gelten ab dem nächsten Start.
 
@@ -285,6 +312,8 @@ Das Lesekonto erhält durch die Einrichtung keine automatische Freigabe. Die eig
 
 Unter **Übersicht → Server aufklappen** oder **Server → Einrichten** erscheinen die Quellen, ihr Status und die zugeordneten Dienste. SSH fragt einmal pro Minute den Dienstmanager ab, solange mindestens eine Quelle eingeschaltet ist. Lokale Sammler melden die Liste über die Quelle `native`. Linux benötigt systemd und `/usr/bin/systemctl`, Windows PowerShell mit `Get-Service`. Nach 150 Sekunden ohne Aktualisierung gilt die Liste als veraltet.
 
+Bei eingeschalteten Quellen mit zugeordnetem Systemdienst ist die Ausfallerkennung automatisch aktiv. Unter **Zusätzliche Dienste überwachen** lassen sich pro Server bis zu 64 weitere laufende Dienste auswählen. Für jeden einen kurzen technischen Alias ohne Personenbezug vergeben, etwa `datenbank`. Die Zentrale verwendet den Alias für die Meldungen und braucht dafür keinen zusätzlichen Zugriff auf Protokolldateien. Falls später auch die passende Quelle eingeschaltet wird, hat sie Vorrang. Beim lokalen Client müssen `native` und mindestens eine Quelle für Systemanmeldungen aktiv sein. Die Demo unterstützt keine zusätzlichen Dienste.
+
 1. Den Server einschalten und die erste Diensteliste abwarten. **Erkannt · aus** bedeutet, dass ein passender Dienst läuft. Die Erkennung allein aktiviert keine Ereignisquelle.
 2. Bei SSH **Leserechte prüfen** wählen. Die Zentrale prüft die ausgeschaltete Zusatzquelle über die bestehende Verbindung. Sie speichert dabei keine Leseposition und sendet keine Ereignisse an die Alarmregeln. **Aus · Lesbar** bestätigt den Zugriff.
 3. Den Schalter neben der gewünschten Quelle aktivieren. Der erste Abruf setzt die Position ans aktuelle Ende. Erst nach erfolgreichem Abruf steht dort **Überwacht**. Das Lesekonto benötigt weder `sudo` noch die Erlaubnis zum Starten oder Stoppen eines Dienstes.
@@ -292,12 +321,20 @@ Unter **Übersicht → Server aufklappen** oder **Server → Einrichten** ersche
 
 Ein lesbares Protokoll kann leer oder sein Export gestoppt sein. Bei SSH-Dateiquellen zeigt die Zentrale deshalb auch den Zeitpunkt des letzten gelesenen Ereignisses seit dem Verbindungsaufbau. Bei lokalen Sammlern zeigt sie den Kontakt je Quelle. Ein Schalter beeinflusst nur die Auswertung und Erfassung im Monitor. Die Zentrale ändert keine Berechtigungen und steuert keine Betriebssystemdienste. Unbekannte Dienste erscheinen separat ohne Ereignisquelle. Insbesondere belegt `containerd.service` allein keinen laufenden Docker-Export.
 
+#### Nginx und Apache
+
+Unter **Übersicht → Server aufklappen** die gewünschte Quelle einzeln aktivieren. Vorher die [Webprotokolle datensparsam einrichten](docs/web-monitoring.md). Der lokale Client wertet sie vor Ort aus. Über SSH liest die Zentrale Protokollabschnitte einschließlich eventuell enthaltener personenbezogener Daten. Bei einer ausdrücklichen Pause beginnt der Webleser anschließend am neuen Dateiende.
+
+**Alarmregeln → Webserver** enthält die Schwellwerte und Versandwege für HTTP-Ereignisse. Ein einzelner HTTP-Fehler zählt nicht als gescheiterte Kontoanmeldung. Unter **Alarmregeln → Ausfälle · Webserver** stehen die Fristen und Versandwege für den Dienststatus. Die Erreichbarkeit von außen wird dabei nicht getestet.
+
 #### Feste Lesepfade
 
 Die Tabelle gilt für SSH und den [gemeinsamen lokalen Sammler](#ein-prozess-pro-server). Die IT richtet die angegebenen Exporte bei Bedarf vor Ort ein. Für Linux-Dateien über SSH werden eine POSIX-Shell, `/proc`, GNU `/usr/bin/stat` und `/usr/bin/dd` benötigt. Auf Windows erfolgt die Dateiabfrage über PowerShell in der Standard-Shell `cmd.exe`. Die Zentrale akzeptiert keine frei eingegebenen Shellbefehle oder Protokollpfade.
 
 | Quelle | Linux | Windows |
 | --- | --- | --- |
+| Nginx | `/var/log/nginx/access.log` und `error.log` im selben Ordner | `C:\ProgramData\SmartPSA\nginx\access.log` und `error.log` im selben Ordner |
+| Apache | `/var/log/apache2/access.log` und `error.log` im selben Ordner | `C:\ProgramData\SmartPSA\apache\access.log` und `error.log` im selben Ordner |
 | Docker Events | `/var/log/smart-psa/docker.jsonl` oder unter den unten genannten Bedingungen die Docker-CLI | `C:\ProgramData\SmartPSA\docker.jsonl` |
 | MQTT mit Mosquitto | `/var/log/mosquitto/mosquitto.log` | `C:\ProgramData\SmartPSA\mosquitto.log` |
 | Kubernetes-Audit | `/var/log/smart-psa/kubernetes.jsonl` | `C:\ProgramData\SmartPSA\kubernetes.jsonl` |
@@ -393,7 +430,7 @@ export MONITOR_ADMIN_PASSWORD
 
 Die Verwaltung ist standardmäßig an `127.0.0.1` gebunden. Die [Übersicht](http://127.0.0.1:8787/) direkt auf der Zentrale öffnen. Die erste Inbetriebnahme beginnt im Vorschaumodus.
 
-Die lokale API liefert mit `GET /api/state` die Einstellungen, den Verbindungsstatus und die letzten 300 Meldungen. Die vollständigen Trigger-URLs lädt nur die GroupAlarm-Seite über `GET /api/groupalarm` mit dem Header `X-Monitor: 1` vom selben Ursprung. Die Liste `config.rules` enthält alle wirksamen Alarmregeln. Änderungen unter `rules` werden je Regelcode zusammengeführt. Für `POST /api/settings` und `POST /api/servers` sind JSON, der Header `X-Monitor: 1` und die aktuelle `revision` aus `config` erforderlich. Bei HTTP 409 den aktuellen Stand neu laden.
+Die lokale API liefert mit `GET /api/state` die Einstellungen, den Verbindungsstatus und bis zu 300 Meldungen aus der letzten Stunde. Die vollständigen Trigger-URLs lädt nur die GroupAlarm-Seite über `GET /api/groupalarm` mit dem Header `X-Monitor: 1` vom selben Ursprung. Die Liste `config.rules` enthält alle wirksamen Alarmregeln. Änderungen unter `rules` werden je Regelcode zusammengeführt. Für `POST /api/settings` und `POST /api/servers` sind JSON, der Header `X-Monitor: 1` und die aktuelle `revision` aus `config` erforderlich. Bei HTTP 409 den aktuellen Stand neu laden.
 
 ## Verwaltung im LAN für die manuelle Einrichtung
 
@@ -436,9 +473,9 @@ $account = Get-Credential -UserName 'WACHE\svc_monitor' -Message 'Dienstkonto de
 .\install-collector.ps1 -Server '10.40.0.10:9443' -Sources native,ipban,docker -Credential $account -WhatIf
 ```
 
-Die Zentrale stellt über den mTLS-Eingang nur die eingeschalteten Quellennamen für das jeweilige Clientzertifikat bereit. Alle zehn Sekunden gleicht der Sammler diese mit seiner lokalen Auswahl ab. Kann er die Auswahl nicht abrufen, bleiben bereits gestartete Leser aktiv. Ohne erste erfolgreiche Abfrage startet kein Leser. Die Zentrale kann über diesen Weg keine Befehle oder Dateipfade vorgeben.
+Die Zentrale stellt über den mTLS-Eingang die eingeschalteten Quellennamen und für Webprotokolle die aktuelle Freigabeversion für das jeweilige Clientzertifikat bereit. Alle zehn Sekunden gleicht der Sammler diese mit seiner lokalen Auswahl ab. Kann er die Auswahl nicht abrufen, pausiert er die Webleser. Die übrigen laufenden Leser bleiben aktiv. Ohne erste erfolgreiche Abfrage startet kein Leser. Die Zentrale kann über diesen Weg keine Befehle oder Dateipfade vorgeben.
 
-Die Leser melden sich unabhängig. Bei einem Fehler erhält die Zentrale eine Fehlermeldung ohne Protokollinhalt. Der Sammler startet den betroffenen Leser nach 30 Sekunden erneut. Die Positionen stehen in `state/group/<Quelle>.cursor`. Auch nach einer Pause können ab der letzten gespeicherten Position frühere Einträge nachgeliefert werden. Die Gruppenoption unterstützt `native`, `docker` über einen Dateiexport, `mqtt` mit Mosquitto, `kubernetes`, `keycloak` und je nach System `fail2ban` oder `ipban`. Für eigene Anwendungsschnittstellen liest die Gruppenquelle `json` die Datei `/var/log/smart-psa/applications.jsonl` oder `C:\ProgramData\SmartPSA\applications.jsonl`. Die Dienstnamen müssen den eingetragenen Anwendungen entsprechen. Für abweichende Dateipfade und Datenströme über die Standardeingabe bleibt der Einzelbetrieb verfügbar.
+Die Leser melden sich unabhängig. Bei einem Fehler erhält die Zentrale eine Fehlermeldung ohne Protokollinhalt. Der Sammler startet den betroffenen Leser nach 30 Sekunden erneut. Die Positionen stehen in `state/group/<Quelle>.cursor`. Nach einer Pause können frühere Einträge nachgeliefert werden. Bei `nginx` und `apache` beginnt eine neue Freigabe am aktuellen Dateiende. Bei einer Verbindungsunterbrechung mit unveränderter Freigabe gilt die letzte bestätigte Position. Die Gruppenoption unterstützt `native`, `nginx`, `apache`, `docker` über einen Dateiexport, `mqtt` mit Mosquitto, `kubernetes`, `keycloak` und je nach System `fail2ban` oder `ipban`. Für eigene Anwendungsschnittstellen liest die Gruppenquelle `json` die Datei `/var/log/smart-psa/applications.jsonl` oder `C:\ProgramData\SmartPSA\applications.jsonl`. Die Dienstnamen müssen den eingetragenen Anwendungen entsprechen. Für abweichende Dateipfade und Datenströme über die Standardeingabe bleibt der Einzelbetrieb verfügbar.
 
 ### Einzelne Sammler
 

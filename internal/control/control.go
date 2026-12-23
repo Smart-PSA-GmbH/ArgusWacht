@@ -75,18 +75,22 @@ type Patch struct {
 }
 
 type settings struct {
-	Rules             policy.Rules       `json:"rules,omitempty"`
-	Servers           map[string]managed `json:"servers,omitempty"`
-	Revision          int                `json:"revision"`
-	Disabled          []string           `json:"disabled"`
-	Enabled           bool               `json:"enabled"`
-	Endpoint          string             `json:"endpoint"`
-	MessengerEnabled  bool               `json:"messenger_enabled"`
-	MessengerEndpoint string             `json:"messenger_endpoint"`
-	Cooldown          int                `json:"cooldown"`
+	AvailabilityStarts map[string]int               `json:"availability_starts,omitempty"`
+	WatchedServices    map[string]map[string]string `json:"watched_services,omitempty"`
+	Rules              policy.Rules                 `json:"rules,omitempty"`
+	Servers            map[string]managed           `json:"servers,omitempty"`
+	WebStarts          map[string]int               `json:"web_starts,omitempty"`
+	Revision           int                          `json:"revision"`
+	Disabled           []string                     `json:"disabled"`
+	Enabled            bool                         `json:"enabled"`
+	Endpoint           string                       `json:"endpoint"`
+	MessengerEnabled   bool                         `json:"messenger_enabled"`
+	MessengerEndpoint  string                       `json:"messenger_endpoint"`
+	Cooldown           int                          `json:"cooldown"`
 }
 
 type Control struct {
+	web          webInventory
 	sourceStatus map[string]map[string]Connection
 	running      map[string]RunningServices
 	connections  map[string]Connection
@@ -123,6 +127,8 @@ func Open(path string, hosts policy.Hosts, allowedOrigin string, demo bool) (*Co
 		}
 	}
 	c.current = settings{Revision: 1, Disabled: []string{}, Cooldown: 300}
+	c.current.WebStarts = webStarts(c.current, hosts)
+	c.current.AvailabilityStarts = availabilityStarts(c.current, hosts)
 	if path == "" {
 		return c, nil
 	}
@@ -168,6 +174,10 @@ func (c *Control) Rules() policy.Rules {
 func (c *Control) Enabled(host, service string) bool {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
+	return c.enabled(host, service)
+}
+
+func (c *Control) enabled(host, service string) bool {
 	if _, off := slices.BinarySearch(c.current.Disabled, host); off || !c.known[host] || strings.Contains(host, "/") {
 		return false
 	}
@@ -341,13 +351,18 @@ func (c *Control) apply(next settings, persist bool) error {
 	if persist {
 		c.updateStarts(&next)
 	}
+	if err := validateWatches(next.WatchedServices, hosts); err != nil {
+		return err
+	}
+	next.AvailabilityStarts = availabilityStarts(next, hosts)
+	next.WebStarts = webStarts(next, hosts)
 	if persist && c.path != "" && save(c.path, next) != nil {
 		return errors.New("Einstellungen konnten nicht gespeichert werden")
 	}
 	for name, conn := range c.connections {
 		_, off := slices.BinarySearch(next.Disabled, name)
 		s := next.Servers[name]
-		paused := off || !slices.ContainsFunc(s.Inputs(), func(kind string) bool { return inputOn(next, s, kind) })
+		paused := off || !slices.ContainsFunc(s.Inputs(), func(kind string) bool { return inputOn(next, s.Host, kind) })
 		if paused && (conn.State == "online" || conn.State == "connecting") || !off && conn.State == "tested" {
 			delete(c.connections, name)
 		}
@@ -355,6 +370,7 @@ func (c *Control) apply(next settings, persist bool) error {
 	c.invalidateSources(next)
 	c.current, c.client, c.messenger = next, client, messenger
 	c.hosts, c.known = hosts, known
+	c.invalidateWebInventory()
 	for name := range c.running {
 		if !c.inventoryActive(name) {
 			delete(c.running, name)

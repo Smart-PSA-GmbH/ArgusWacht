@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"feuerwache.local/monitor/internal/identity"
+	"feuerwache.local/monitor/internal/source"
 )
 
 func TestInstallationEndpoint(t *testing.T) {
@@ -209,6 +210,40 @@ func TestInstallationServiceSources(t *testing.T) {
 			_, err := os.Stat(filepath.Join(dir, file))
 			if (err == nil) != tc.docker {
 				t.Errorf("%s unexpected for %v", file, tc)
+			}
+		}
+	}
+}
+
+func TestWebReaderSelectionAndPermissions(t *testing.T) {
+	for _, platform := range []string{"linux", "windows"} {
+		if _, err := localSources(platform, "native,nginx,apache"); err != nil {
+			t.Fatal(err)
+		}
+		for _, kind := range []string{"nginx", "apache"} {
+			if strings.Contains(availableSources(platform), kind) {
+				t.Fatal("auto must not authorize web logs")
+			}
+			err := run(t.Context(), []string{"collect", "-source", kind, "-log", "other.log"}, io.Discard)
+			if err == nil || !strings.Contains(err.Error(), "-log") {
+				t.Fatal("web sources must use fixed paths")
+			}
+			root := t.TempDir()
+			c := installation{Role: "client", Sources: kind}
+			if err := c.serviceFiles(root, platform); err != nil {
+				t.Fatal(err)
+			}
+			script, err := os.ReadFile(filepath.Join(root, serviceScript(platform)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, path := range []string{source.LocalServicePath(platform, kind), source.WebErrorPath(platform, kind)} {
+				if path == "" || !bytes.Contains(script, []byte(path)) {
+					t.Errorf("missing %s %s log in permission helper", platform, kind)
+				}
+			}
+			if platform == "linux" && bytes.Count(script, []byte("/access.log")) != 1 {
+				t.Fatal("Linux service helper requests unselected web logs")
 			}
 		}
 	}

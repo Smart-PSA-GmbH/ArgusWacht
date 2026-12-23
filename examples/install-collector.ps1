@@ -9,7 +9,7 @@ param(
     [Parameter(Mandatory)]
     [ValidatePattern('^(?:[a-zA-Z0-9.-]+|\[[0-9a-fA-F:]+\]):[0-9]{1,5}$')]
     [string] $Server,
-    [ValidateSet('native', 'ipban', 'mqtt', 'docker', 'kubernetes', 'keycloak', 'json')]
+    [ValidateSet('native', 'ipban', 'mqtt', 'docker', 'kubernetes', 'keycloak', 'json', 'nginx', 'apache')]
     [string[]] $Sources = @('native'),
     [Parameter(Mandatory)]
     [System.Management.Automation.PSCredential] $Credential
