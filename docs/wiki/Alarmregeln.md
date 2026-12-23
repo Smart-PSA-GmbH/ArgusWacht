@@ -8,7 +8,15 @@ In der Webverwaltung unter **Alarmregeln** sind die vordefinierten Regeln nach T
 - **Nur lokal** hält das Ereignis im Protokoll fest.
 - **Messenger** und **Alarm** wählen den jeweiligen HTTP-Flow.
 - **Alarm + Messenger** führt beide Wege mit derselben Vorgangs-ID und getrennten Belegen aus. Für jeden ausgeschalteten Kanal zeigt die Zentrale nur eine Vorschau.
-- Die Risikobewertung bleibt vom Versandweg unabhängig. Bei mehreren Befunden zu einem Ereignis bestimmt die Hauptregel den Versand. Die Details zeigen die Regel, weitere Gründe und den gewählten Weg.
+- Die Risikobewertung bleibt vom Versandweg unabhängig. Bei mehreren Befunden zu einem Ereignis bestimmt die Hauptregel den Versand. Ein freigegebener Modellhinweis kann im adaptiven Modus einen weiteren Versandweg ergänzen. Das gilt auch im manuellen Modus für eine sonst erlaubte SSH-Anmeldung mit Benutzerschlüssel.
+
+## Wenn das Modell zusätzlich eine ungewöhnliche Ereignisfolge erkennt
+
+Eine ungeprüfte Änderung von Berechtigungen soll zum Beispiel einen Alarm auslösen. Erkennt das Modell zugleich eine ungewöhnliche Ereignisfolge, bleibt die Berechtigungsänderung die Hauptregel. Der Alarm nennt diesen Grund auch dann, wenn für **Ungewöhnliche Ereignisfolge** nur eine lokale Aufzeichnung eingestellt ist. Ist für den Modellhinweis der Messenger ausgewählt, meldet er die ungewöhnliche Folge unter derselben Vorgangs-ID. Wählen beide Regeln denselben Kanal, verschickt die Zentrale dort nur die Meldung der Hauptregel.
+
+Das gilt im adaptiven Modus auch für ungeprüfte administrative Aktionen in Keycloak, sensible Kubernetes-Ressourcen, MQTT-Abonnements mit Platzhaltern, SSH-Anmeldungen mit Benutzerschlüssel und Abweichungen, die bereits ohne Modell die eingestellte Empfindlichkeitsschwelle erreichen. Ein einzelnes neues Quellnetz bleibt unter dieser Schwelle. Kritische Befunde, Fehlanmeldungen und vorrangige Regeln wie der Zugriff mit deaktiviertem Konto behalten ihren eigenen Meldeweg.
+
+Die Versandsperrzeit der Hauptregel gilt unabhängig vom zusätzlichen Modellhinweis. Unter **Sicherheitsvorfälle** zeigt die Begründung, welche Kanäle allein die Modellregel ausgewählt hat. Den Versandstatus seht ihr für jeden Kanal getrennt. Im Modus **Nur Beobachtung** beeinflusst das Modell weder Risiko noch Versand.
 
 ## Voreinstellungen
 

@@ -9,14 +9,139 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"time"
 
 	"feuerwache.local/monitor/internal/flow"
+	"feuerwache.local/monitor/internal/policy"
 )
+
+// A preview must not suppress the first live delivery on the same channel.
+// Bit positions are persisted in the short-lived restart context.
+type channels uint8
+
+const (
+	liveAlarm channels = 1 << iota
+	previewAlarm
+	liveMessenger
+	previewMessenger
+	alarmChannels     = liveAlarm | previewAlarm
+	messengerChannels = liveMessenger | previewMessenger
+)
+
+type deliveryPolicy struct {
+	rules            policy.Rules
+	alarm, messenger bool
+	cooldown         time.Duration
+}
+
+func (p deliveryPolicy) selected(route string) channels {
+	var selected channels
+	if route == "alarm" || route == "both" {
+		if p.alarm {
+			selected |= liveAlarm
+		} else {
+			selected |= previewAlarm
+		}
+	}
+	if route == "messenger" || route == "both" {
+		if p.messenger {
+			selected |= liveMessenger
+		} else {
+			selected |= previewMessenger
+		}
+	}
+	return selected
+}
+
+// Preserve the dispatch keys stored in older restart records.
+func (p deliveryPolicy) key(code string) string {
+	key := p.rules.Get(code).Route
+	selected := p.selected(key)
+	if selected&liveAlarm != 0 {
+		key += "/alarm"
+	}
+	if selected&liveMessenger != 0 {
+		key += "/messenger"
+	}
+	return key
+}
+
+func (c channels) route() string {
+	switch {
+	case c&alarmChannels != 0 && c&messengerChannels != 0:
+		return "both"
+	case c&alarmChannels != 0:
+		return "alarm"
+	case c&messengerChannels != 0:
+		return "messenger"
+	default:
+		return "local"
+	}
+}
+
+// Reserve shared channels for the primary rule before applying its cooldown.
+// A model hint must not reopen an already notified channel.
+func (p deliveryPolicy) applyCooldown(d *decision, current *attempt, history []attempt, adaptive bool, key string) string {
+	primary := p.selected(d.route)
+	var model channels
+	if d.code == "unusual_sequence" {
+		model, primary = primary, 0
+	} else if d.sequenceHint {
+		model = p.selected(p.rules.Get("unusual_sequence").Route) &^ primary
+	}
+	requested := primary | model
+	for _, a := range history {
+		if a.user != current.user || a.clientID != current.clientID || a.ip != current.ip ||
+			a.service != current.service || a.scope != current.scope || a.action != current.action {
+			continue
+		}
+		age := current.when.Sub(a.when)
+		if !adaptive && age >= 0 && age <= 10*time.Minute && a.result == policy.Failed {
+			d.failures++
+		}
+		if age < 0 || age >= p.cooldown {
+			continue
+		}
+		model &^= a.modelChannels
+		if a.dispatch == key && a.code == d.code {
+			primary = 0
+			if d.code == "unusual_sequence" && a.modelChannels == 0 {
+				model = 0 // Restart context written before per-channel tracking.
+			}
+		}
+	}
+	if primary|model == 0 {
+		d.repeated = requested != 0
+		d.route = requested.route()
+		return key
+	}
+	d.route = (primary | model).route()
+	current.modelChannels = model
+	if d.code != "unusual_sequence" {
+		d.modelOnly = model
+		if primary == 0 {
+			return "" // A model-only delivery does not renew the primary cooldown.
+		}
+	}
+	return key
+}
 
 // Write the exact outbound JSON before attempting the POST. Keep uncertain
 // results for manual reconciliation. An HTTP timeout can still mean delivery.
-func (m *Monitor) deliver(ctx context.Context, a flow.Alert, send func(context.Context, flow.Alert) error, both, critical bool) error {
+func (m *Monitor) deliver(ctx context.Context, a flow.Alert, send func(context.Context, flow.Alert) error, both, critical bool) (deliveryErr error) {
 	key, channel := a.IncidentID, "Alarm"
+	if a.Type == flow.WarningType {
+		channel = "Messenger"
+	}
+	log := m.log.With("channel", channel, "host", a.Host, "service", a.Service)
+	defer func() {
+		if deliveryErr != nil {
+			log.Error("GroupAlarm-Versand vor HTTP-Aufruf abgebrochen. Belege und Flow-Verlauf manuell prüfen.", "incident_id", a.IncidentID, "error", deliveryErr)
+		}
+	}()
+	if m.dir == "" {
+		return errors.New("Verzeichnis für Versandbelege fehlt")
+	}
 	if a.Type == flow.WarningType {
 		// A replay after restart can lack the context of a previous critical
 		// chain. Never downgrade a pending or accepted alarm to a second POST.
@@ -29,12 +154,14 @@ func (m *Monitor) deliver(ctx context.Context, a flow.Alert, send func(context.C
 				}
 			}
 		}
-		key, channel = "messenger-"+key, "Messenger"
+		key = "messenger-" + key
 	}
-	log := m.log.With("channel", channel, "host", a.Host, "service", a.Service)
 	base := filepath.Join(m.dir, key)
 	pending, accepted := base+".pending.json", base+".accepted.json"
-	if _, err := os.Stat(accepted); err == nil {
+	if info, err := os.Lstat(accepted); err == nil {
+		if !info.Mode().IsRegular() {
+			return errors.New("Annahmebeleg ist keine reguläre Datei")
+		}
 		m.markAccepted(a)
 		return nil
 	} else if !errors.Is(err, os.ErrNotExist) {
@@ -42,7 +169,7 @@ func (m *Monitor) deliver(ctx context.Context, a flow.Alert, send func(context.C
 	}
 	f, err := os.OpenFile(pending, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if errors.Is(err, os.ErrExist) {
-		log.Warn("Versandstatus offen, kein erneuter Aufruf", "incident_id", a.IncidentID)
+		log.Warn("Versandstatus offen, kein erneuter Aufruf. Flow-Verlauf manuell prüfen.", "incident_id", a.IncidentID)
 		return nil
 	}
 	if err != nil {

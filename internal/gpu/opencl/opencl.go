@@ -43,6 +43,7 @@ const (
 	maxVocab  = 1024
 	maxWindow = 16
 	groupSize = 32
+	heads     = 4
 )
 
 // Float count of the v1 model's packed embeddings, attention, feed-forward,
@@ -156,7 +157,7 @@ func (d *Device) init(platform, id uintptr) error {
 		n      int
 		arg    uint32
 	}{
-		{&d.weights, readOnly, weightCount(maxVocab), 0},
+		{&d.weights, readOnly, weightCount(maxVocab) + heads, 0},
 		{&d.ids, readOnly, maxWindow, 2},
 		{&d.logits, writeOnly, maxVocab, 4},
 	} {
@@ -208,7 +209,7 @@ func (d *Device) Forward(weights []float32, vocab int, ids []int32) ([]float32, 
 	}
 	if vocab < 2 || vocab > maxVocab || len(ids) == 0 || len(ids) > maxWindow ||
 		(weights == nil && vocab != d.vocab) ||
-		(weights != nil && (len(weights) != weightCount(vocab) || !finite(weights))) {
+		(weights != nil && ((len(weights) != weightCount(vocab) && len(weights) != weightCount(vocab)+heads) || !finite(weights))) {
 		return nil, ErrInput
 	}
 	for _, id := range ids {
@@ -219,6 +220,10 @@ func (d *Device) Forward(weights []float32, vocab int, ids []int32) ([]float32, 
 	a := d.api
 	if weights != nil {
 		d.vocab = 0
+		// Explicitly clear any slopes left by a previous v2 model.
+		if len(weights) == weightCount(vocab) {
+			weights = append(weights[:len(weights):len(weights)], make([]float32, heads)...)
+		}
 		if a.write(d.queue, d.weights, blocking, 0, uintptr(len(weights)*4), unsafe.Pointer(&weights[0]), 0, 0, 0) != 0 {
 			return nil, ErrExecution
 		}

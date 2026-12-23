@@ -82,6 +82,7 @@ type attempt struct {
 	result                                         policy.Result
 	code                                           string
 	dispatch                                       string
+	modelChannels                                  channels
 	login                                          bool
 	session, process                               string
 	sudoFailures                                   int
@@ -232,13 +233,17 @@ func (m *Monitor) notify(ctx context.Context, h policy.Host, e event.Record, id 
 	}
 	name := h.Name
 	alert := flow.Alert{IncidentID: id, Timestamp: e.Time.UTC().Format(time.RFC3339), Host: h.Name, Platform: h.Platform, Service: e.Service, Action: e.Action, Reason: d.code}
-	notify := func(message bool, deliver func(context.Context, flow.Alert) error) error {
+	notify := func(channel channels, deliver func(context.Context, flow.Alert) error) error {
 		a := alert
+		reason := d.reason
+		if d.modelOnly&channel != 0 {
+			a.Reason, reason = "unusual_sequence", behavior.SequenceReason
+		}
 		preview := "GroupAlarm-Vorschau ohne Versand"
-		if message {
+		if channel == messengerChannels {
 			preview = "GroupAlarm-Messenger-Vorschau ohne Versand"
 			a.Type = flow.WarningType
-			a.Message = fmt.Sprintf("IT-Warnung auf %s. %s. %s. Bitte Vorgang %s prüfen.", name, description(e), d.reason, id)
+			a.Message = fmt.Sprintf("IT-Warnung auf %s. %s. %s. Bitte Vorgang %s prüfen.", name, description(e), reason, id)
 		} else {
 			outcome := "erfolgreich"
 			if event.IsWeb(e.Service) {
@@ -248,24 +253,21 @@ func (m *Monitor) notify(ctx context.Context, h policy.Host, e event.Record, id 
 			} else if e.Observed {
 				outcome = "beobachtet"
 			}
-			a.Message = fmt.Sprintf("IT-Alarm auf %s. %s %s. %s. Vorgang %s.", h.Name, description(e), outcome, d.reason, id)
+			a.Message = fmt.Sprintf("IT-Alarm auf %s. %s %s. %s. Vorgang %s.", h.Name, description(e), outcome, reason, id)
 			a = a.Button()
 		}
 		if deliver == nil {
 			m.log.Info(preview, "host", name, "service", e.Service, "payload", a.Payload())
 			return nil
 		}
-		if m.dir == "" {
-			return errors.New("Verzeichnis für Versandbelege fehlt")
-		}
 		return m.deliver(ctx, a, deliver, d.route == "both", !event.IsWeb(e.Service) && d.risk() == "critical")
 	}
 	var deliveryErr error
 	if d.route == "alarm" || d.route == "both" {
-		deliveryErr = notify(false, send)
+		deliveryErr = notify(alarmChannels, send)
 	}
 	if d.route == "messenger" || d.route == "both" {
-		deliveryErr = errors.Join(deliveryErr, notify(true, messenger))
+		deliveryErr = errors.Join(deliveryErr, notify(messengerChannels, messenger))
 	}
 	if deliveryErr != nil {
 		m.forget(name, id)
@@ -299,9 +301,12 @@ type decision struct {
 	learning            *behavior.Context
 	principal           string
 	usedModel           bool
+	shortGap            bool
 	sequence            string
 	probability         float64
 	code, reason, route string
+	modelOnly           channels
+	sequenceHint        bool
 	sshMatch            string
 	sudoFailures        int
 	warning, repeated   bool
@@ -377,28 +382,18 @@ func (m *Monitor) decide(h policy.Host, e event.Record, id string, r policy.Resu
 	if source, ok := m.cfg.(interface{ Rules() policy.Rules }); ok {
 		rules = source.Rules()
 	}
-	dispatch := func(code string) string {
-		route := rules.Get(code).Route
-		key := route
-		if live && (route == "both" || route == "alarm") {
-			key += "/alarm"
-		}
-		if messengerLive && (route == "both" || route == "messenger") {
-			key += "/messenger"
-		}
-		return key
-	}
+	delivery := deliveryPolicy{rules: rules, alarm: live, messenger: messengerLive, cooldown: cooldown}
 
 	if e.Service == "ssh" && (e.Action == "ssh_session" || e.Action == "ssh_closed" || e.Action == "sudo_failure") {
-		d = sshActivity(list, current, rules.Get("sudo_failures"), dispatch("sudo_failures"))
-		m.remember(h.Name, list, current, d, dispatch(d.code))
+		d = sshActivity(list, current, rules.Get("sudo_failures"), delivery.key("sudo_failures"))
+		m.remember(h.Name, list, current, d, delivery.key(d.code))
 		return d
 	}
 	var context behavior.Context
 	context.AlarmAt = rules.Get(behavior.BruteForceCode).Threshold
 	context.WarningAt = rules.Get("repeated_login_failures").Threshold
 	if current.login {
-		series := loginFailures(list, current, dispatch(behavior.BruteForceCode), dispatch("repeated_login_failures"))
+		series := loginFailures(list, current, delivery.key(behavior.BruteForceCode), delivery.key("repeated_login_failures"))
 		ip, _ := netip.ParseAddr(current.ip)
 		identified := strings.TrimSpace(user) != "" && ip.IsValid() && !ip.IsUnspecified()
 		if r == policy.Failed {
@@ -496,6 +491,7 @@ func (m *Monitor) decide(h policy.Host, e event.Record, id string, r policy.Resu
 		d.assessment = &a
 	}
 	if a := d.assessment; a != nil {
+		d.sequenceHint = a.SequenceHint
 		if a.Risk != "low" {
 			d.code, d.reason, d.warning = a.Code, a.Reasons[0], a.Risk != "critical"
 		}
@@ -507,6 +503,8 @@ func (m *Monitor) decide(h policy.Host, e event.Record, id string, r policy.Resu
 			d.warning = r == policy.MissingIP || r == policy.MissingAccount || r == policy.ObservedDenied || r == policy.MissingClient || r == policy.ContainerReview
 		case context.AfterBan:
 			d.code, d.reason, d.warning = "access_after_ban", "Erfolgreicher Zugriff nach gemeldeter IP-Sperre", true
+		case e.SSHKey != "":
+			d.sequenceHint = context.Unusual
 		case context.Unusual:
 			d.code, d.reason, d.warning = "unusual_sequence", "Ungewöhnliche Ereignisfolge", true
 		}
@@ -514,28 +512,16 @@ func (m *Monitor) decide(h policy.Host, e event.Record, id string, r policy.Resu
 	if d.code == "" {
 		switch {
 		case e.SSHKey != "":
-			d.code, d.reason, d.warning = "ssh_key", "SSH-Anmeldung mit Benutzerschlüssel", true
+			d.code, d.reason, d.warning = "ssh_key", behavior.SSHKeyReason, true
 		case r == policy.Block || r == policy.Release:
 			d.code, d.reason, d.warning = string(r), r.Text(), true
 		}
 	}
 	d.route = rules.Get(d.code).Route
-	key := dispatch(d.code)
-	// Each login series handles its own suppression. The warning, the failed
-	// login alarm and the subsequent success are independent notifications.
+	key := delivery.key(d.code)
+	// Login series handle their own suppression, including the subsequent success.
 	if d.failedAttempts == 0 && !context.BruteForce && d.code != "" {
-		for _, a := range list {
-			if a.user != user || a.clientID != e.ClientID || a.ip != e.IP || a.service != e.Service || a.scope != e.Scope || a.action != e.Action {
-				continue
-			}
-			age := e.Time.Sub(a.when)
-			if !h.Adaptive() && age >= 0 && age <= 10*time.Minute && a.result == policy.Failed {
-				d.failures++
-			}
-			if age >= 0 && age < cooldown && d.route != "local" && a.dispatch == key && a.code == d.code {
-				d.repeated = true
-			}
-		}
+		key = delivery.applyCooldown(&d, &current, list, h.Adaptive(), key)
 	}
 	m.remember(h.Name, list, current, d, key)
 	return d
@@ -559,7 +545,7 @@ func (m *Monitor) remember(host string, list []attempt, current attempt, d decis
 		list = list[1:]
 	}
 	current.dispatch = key
-	if !d.repeated {
+	if !d.repeated && key != "" {
 		current.code = d.code
 	}
 	m.history[host] = append(list, current)
@@ -574,16 +560,23 @@ func (m *Monitor) observe(principal string, e event.Record, h policy.Host, d *de
 	if e.Time.Sub(prev.when) > 10*time.Minute || slices.ContainsFunc(prev.sources, func(s origin) bool { return !m.correlationActive(s.target, s.service) }) {
 		prev = trail{}
 	}
-	token := e.Service + "." + e.Action
-	if e.Success {
-		token += ".ok"
-	} else {
-		token += ".failed"
-	}
+	site, managed := m.model.(interface {
+		PredictSite([]string, string) (incidents.ModelValue, []string)
+	})
+	token := e.SequenceToken(managed)
+	target := correlationTarget(h)
 	if d != nil {
-		d.predictions = predict(m.model, prev.labels, token)
-		if len(d.predictions) > 0 {
-			d.labels = append(slices.Clone(prev.labels), token)
+		if managed {
+			if v, labels := site.PredictSite(prev.labels, token); v.Name != "" {
+				d.predictions, d.labels = predictions{v}, labels
+				d.shortGap = len(labels) > 1 && !prev.when.IsZero() && e.Time.Sub(prev.when) < time.Minute &&
+					len(prev.sources) > 0 && prev.sources[len(prev.sources)-1].target == target
+			}
+		} else {
+			d.predictions = predict(m.model, prev.labels, token)
+			if len(d.predictions) > 0 {
+				d.labels = append(slices.Clone(prev.labels), token)
+			}
 		}
 		if p, signal := d.predictions.signal(); signal {
 			unusual = true
@@ -602,7 +595,7 @@ func (m *Monitor) observe(principal string, e event.Record, h policy.Host, d *de
 		}
 	}
 	labels := append(prev.labels, token)
-	sources := append(prev.sources, origin{correlationTarget(h), e.Service})
+	sources := append(prev.sources, origin{target, e.Service})
 	start := max(0, len(labels)-m.model.ContextSize())
 	m.paths[principal] = trail{when: e.Time, labels: labels[start:], sources: sources[start:]}
 	return unusual

@@ -57,6 +57,8 @@ __kernel void event_forward(__global const float *weights, int vocab,
     __global const float *w_output = output_norm + 2 * WIDTH;
     __global const float *b_output = w_output + WIDTH * vocab;
 
+    __global const float *distance_bias = b_output + vocab;
+
     __local float input[WINDOW * WIDTH], keys[WINDOW * WIDTH], values[WINDOW * WIDTH];
     __local float query[WIDTH], context[WIDTH], residual[WIDTH];
     __local float attention[HEADS * WINDOW], hidden[HIDDEN];
@@ -89,7 +91,8 @@ __kernel void event_forward(__global const float *weights, int vocab,
         float score = 0.0f;
         for (int k = start; k < start + HEAD_WIDTH; ++k)
             score += query[k] * keys[token * WIDTH + k];
-        attention[i] = score * (1.0f / sqrt((float)HEAD_WIDTH));
+        attention[i] = score * (1.0f / sqrt((float)HEAD_WIDTH))
+                     - distance_bias[i / count] * (float)(count - 1 - token);
     }
     barrier(CLK_LOCAL_MEM_FENCE);
     if (lane < HEADS) {

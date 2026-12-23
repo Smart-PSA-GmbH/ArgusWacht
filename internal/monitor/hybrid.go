@@ -138,6 +138,9 @@ func (v predictions) explain() string {
 // score orders the observations within that category for local review.
 func (d decision) analysis(risk string) *incidents.Analysis {
 	a := &incidents.Analysis{Models: append([]incidents.ModelValue{}, d.predictions...), Sequence: slices.Clone(d.labels), Explanation: d.predictions.explain()}
+	if d.shortGap {
+		a.Explanation += " Laut Zeitstempeln lagen die beiden letzten Ereignisse auf demselben Server weniger als eine Minute auseinander."
+	}
 	if len(d.predictions) == 2 {
 		p, ok := d.predictions.statistic()
 		a.Combined = &incidents.JointVerdict{Known: ok, Unusual: ok && p < UnusualThreshold}

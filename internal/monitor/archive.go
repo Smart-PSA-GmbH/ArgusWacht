@@ -27,6 +27,7 @@ type resumeEvent struct {
 	Event              event.Record
 	Result             policy.Result
 	Code, Dispatch     string
+	ModelChannels      channels `json:",omitempty"`
 	Principal, Mapping string
 	Model              bool
 }
@@ -71,7 +72,21 @@ func (m *Monitor) Attach(s *incidents.Store) error {
 		return errors.New("Ereignisdatenbank nicht verfügbar oder bereits verbunden")
 	}
 	m.archive = s
+	m.WarnMissingReceipts(time.Time{})
 	return m.restore()
+}
+
+// WarnMissingReceipts checks every open channel before ingress. During service leave enough time
+// for the sender to prepare the receipt for each channel of a new event.
+func (m *Monitor) WarnMissingReceipts(before time.Time) {
+	if m.archive == nil {
+		return
+	}
+	if err := m.archive.MissingReceipts(m.dir, before, func(id, channel string) {
+		m.log.Warn("GroupAlarm-Versandbeleg fehlt oder ist nicht prüfbar. Flow-Verlauf manuell prüfen.", "incident_id", id, "channel", channel)
+	}); err != nil {
+		m.log.Error("Offene Versandbelege konnten nicht geprüft werden", "error", err)
+	}
 }
 
 func (m *Monitor) restore() error {
@@ -92,6 +107,7 @@ func (m *Monitor) restore() error {
 			return nil
 		}
 		a := newAttempt(h, e, id, item.Result)
+		a.modelChannels = item.ModelChannels
 		m.remember(h.Name, m.history[h.Name], a, decision{code: item.Code}, item.Dispatch)
 		switch item.Result {
 		case policy.Block, policy.Release:
@@ -223,6 +239,13 @@ func (m *Monitor) record(h policy.Host, e event.Record, id string, r, display po
 	}
 	if d.assessment != nil {
 		item.Reason = strings.Join(d.assessment.Reasons, " · ")
+		if d.code == "ssh_key" && d.assessment.Code == "" {
+			item.Reason = d.reason + " · " + item.Reason
+		}
+	}
+	if d.modelOnly != 0 {
+		channel := map[string]string{"alarm": "Alarm", "messenger": "Messenger", "both": "Alarm und Messenger"}[d.modelOnly.route()]
+		item.Reason += " · " + channel + " über die Regel „Ungewöhnliche Ereignisfolge“"
 	}
 	if item.Reason == "" {
 		item.Reason = r.Text()
@@ -237,7 +260,7 @@ func (m *Monitor) record(h policy.Host, e event.Record, id string, r, display po
 	replay.ID = id
 	b, err := json.Marshal(resumeEvent{
 		Host: h.Name, Instance: h.Instance, Event: replay, Result: r,
-		Code: a.code, Dispatch: a.dispatch, Principal: d.principal,
+		Code: a.code, Dispatch: a.dispatch, ModelChannels: a.modelChannels, Principal: d.principal,
 		Mapping: correlationTarget(h), Model: d.usedModel,
 	})
 	if err == nil {

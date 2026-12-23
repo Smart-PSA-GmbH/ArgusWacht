@@ -74,10 +74,16 @@ func TestPrivateTransformerEndToEnd(t *testing.T) {
 			}
 		}
 	}
-	for range 6 {
-		for _, path := range []string{"", "rdp.login ", "ssh.login ", "ssh.login rdp.login "} {
+	for range 4 {
+		for i, path := range []string{"", "rdp.login ", "ssh.login rdp.login ", "ssh.login rdp.login ", "rdp.login ", ""} {
 			for _, pair := range []string{"php.roster_read java.roster_export", "php.vehicle_read java.vehicle_export"} {
-				play(path + "keycloak.login javascript.dashboard_open " + pair + " javascript.dashboard_close")
+				row := path + "keycloak.login javascript.dashboard_open " + pair
+				if i < 3 {
+					row += " javascript.dashboard_close"
+				} else if i == 5 {
+					row = strings.TrimPrefix(row, "keycloak.login ") + " javascript.dashboard_close"
+				}
+				play(row)
 			}
 		}
 	}
@@ -120,7 +126,7 @@ func TestPrivateTransformerEndToEnd(t *testing.T) {
 		}
 		v := e.Analysis.Models[0]
 		t.Logf("score %+v risk=%s rule=%s", v, e.Risk, e.Rule)
-		if !v.Known || v.Shadow != shadow || !v.Unusual || v.Threshold != s.Report.Threshold || v.Probability >= v.Threshold || len(v.Expected) != 3 || v.Expected[0].Token != "javascript.dashboard_open.ok" {
+		if v.ModelID == "" || v.ModelID != s.ModelID || !v.Known || v.Shadow != shadow || !v.Unusual || v.Threshold != s.Report.Threshold || v.Probability >= v.Threshold || len(v.Expected) != 3 || v.Expected[0].Token != "javascript.dashboard_open.ok" {
 			t.Fatalf("unexpected prediction %+v", v)
 		}
 		if shadow && (e.Risk != "low" || e.Rule != "" || e.Analysis.Score != 0 || len(warnings)+len(alarms) != 0) {
@@ -129,6 +135,13 @@ func TestPrivateTransformerEndToEnd(t *testing.T) {
 		if !shadow && (e.Rule != "unusual_sequence" || len(warnings) != 1 || len(alarms) != 0) {
 			t.Fatalf("rule not delivered: %+v, warnings=%d alarms=%d", e, len(warnings), len(alarms))
 		}
+		label := "incident"
+		if shadow {
+			label = "legitimate"
+		}
+		if _, err := store.SetFeedback(t.Context(), e.Seq, e.ID, label, 0); err != nil {
+			t.Fatal(err)
+		}
 	}
 	testEvent(true)
 	if err = model.Action("activate", s.Version); err != nil {
@@ -136,8 +149,17 @@ func TestPrivateTransformerEndToEnd(t *testing.T) {
 	}
 	testEvent(false)
 	reloaded, err := localai.Open(dir)
-	if err != nil || reloaded.Status().Mode != "active" {
+	if err != nil || reloaded.Status().Mode != "active" || reloaded.Status().ModelID != s.ModelID {
 		t.Fatalf("cannot reload active site model: %v", err)
+	}
+	comparison, err := store.CompareFeedback(t.Context())
+	if err != nil || len(comparison.Site.Groups) != 2 {
+		t.Fatalf("cannot compare stored judgments: %v %+v", err, comparison)
+	}
+	active, shadow := comparison.Site.Groups[0], comparison.Site.Groups[1]
+	if active.Mode != "active" || active.ModelID != s.ModelID || active.ConfirmedHits != 1 || active.FalseHints != 0 ||
+		shadow.Mode != "shadow" || shadow.ModelID != s.ModelID || shadow.ConfirmedHits != 0 || shadow.FalseHints != 1 {
+		t.Fatalf("mixed feedback across modes: %+v %+v", active, shadow)
 	}
 	if err = model.Action("disable", model.Status().Version); err != nil {
 		t.Fatal(err)
@@ -145,5 +167,71 @@ func TestPrivateTransformerEndToEnd(t *testing.T) {
 	play("ssh.login rdp.login keycloak.login java.roster_export")
 	if len(warnings) != 1 || len(alarms) != 0 {
 		t.Fatal("disabled model delivered a message")
+	}
+}
+
+type siteSessions [][]string
+
+func (s siteSessions) TrainingSessions(context.Context) ([][]string, error) { return s, nil }
+
+func TestSiteHintCannotDisplaceKubernetesAlarm(t *testing.T) {
+	// Both resource types are known, but a login normally leads to the portal.
+	var rows siteSessions
+	for range 6 {
+		for _, ending := range []string{" portal.close.ok", ""} {
+			for _, via := range []string{"", "rdp.login.ok ", "ssh.login.ok "} {
+				prefix, suffix := via+"keycloak.login.ok ", ending
+				if ending == "" && via == "ssh.login.ok " {
+					prefix, suffix = "", " portal.close.ok"
+				}
+				rows = append(rows, strings.Fields(prefix+"portal.open.ok portal.dashboard.ok kubernetes.get_pods.ok kubernetes.get_secrets.ok"+suffix),
+					strings.Fields(prefix+"portal.open.ok portal.dashboard.ok kubernetes.get_pods.ok"+suffix))
+			}
+		}
+	}
+	model, err := localai.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { defer close(done); model.Run(ctx, rows) }()
+	defer func() { cancel(); <-done }()
+	for until := time.Now().Add(20 * time.Second); time.Now().Before(until) && model.Status().Mode == "collecting" && model.Status().Error == ""; {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if model.Status().Mode != "shadow" {
+		t.Fatal(model.Status())
+	}
+	h := policy.Host{Name: "site", Platform: "linux", Detection: "adaptive", Collectors: []string{"keycloak", "kubernetes"}, Identities: []policy.Identity{
+		{Service: "keycloak", Scope: "realm", User: "review", Principal: "operator"},
+		{Service: "kubernetes", User: "review", Principal: "operator"},
+	}}
+	for _, active := range []bool{false, true} {
+		if active {
+			if err := model.Action("activate", model.Status().Version); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var alarms, warnings []flow.Alert
+		cfg := testRules{&fakeSettings{send: captureAlerts(&alarms), messenger: captureAlerts(&warnings)}, policy.Rules{"sensitive_resource": {Route: "alarm"}}}
+		m := archivedMonitor(t, t.TempDir(), policy.Hosts{"site": h}, cfg)
+		m.model = model
+		e := event.Record{ID: "start", Time: time.Now().UTC().Add(-1 * time.Minute), Service: "keycloak", Scope: "realm", User: "review", IP: "192.0.2.1", Action: "login", Success: true}
+		emitArchived(t, m, "site", e)
+		e.ID, e.Time, e.Service, e.Scope, e.Action = "followup", e.Time.Add(time.Second), "kubernetes", "test/secrets/example/-", "get"
+		emitArchived(t, m, "site", e)
+		item := latestRoutingEvent(t, m)
+		if item.Rule != "sensitive_resource" || len(alarms) != 1 || alarms[0].Reason != item.Rule || item.Alarm != "accepted" {
+			t.Fatalf("lost alarm: %+v", item)
+		}
+		v := item.Analysis.Models[0]
+		if !v.Unusual || !v.Known || v.Shadow == active || v.ModelID != model.Status().ModelID {
+			t.Fatal(v)
+		}
+		if !active && len(warnings) != 0 || active && (len(warnings) != 1 || warnings[0].Reason != "unusual_sequence" || warnings[0].IncidentID != alarms[0].IncidentID) {
+			t.Fatal(warnings)
+		}
+		t.Logf("mode=%s alarm=%d messenger=%d rule=%s", model.Status().Mode, len(alarms), len(warnings), item.Rule)
 	}
 }

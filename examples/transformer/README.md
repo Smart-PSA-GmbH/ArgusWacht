@@ -37,6 +37,8 @@ und der Trainingsbefehl stehen in der [Projektanleitung](../../docs/wiki/Ereigni
 
 `go run . ai-check -details` trainiert die lokale Variante mit den ausschließlich erfolgreichen Sitzungen aus `train.txt` und `extra.txt`. Der getrennte Satz `site-test.txt` enthält 24 Paare mit identischer Vorgeschichte und unterschiedlichen Schlussaktionen sowie sechs Beispiele mit bisher unbekannten Ereignistypen. Die Kennzeichnung `unknown` prüft, ob sich das Modell enthält. Dieser Satz ist für `ai-check` vorgesehen.
 
+Der Standardlauf trennt 81 Trainingssitzungen und jeweils elf Sitzungen für Epochenwahl, Kalibrierung und Abschlussprüfung. `go run . ai-check -stability` mischt dieselben 114 Sitzungen anschließend mit 20 festen Startwerten neu. Die [Ergebnisse](../../docs/wiki/Ereignis-Transformer.md#training-offline-testen) nennen auch Enthaltungen bei bekannten Ereignissen. Die früheren Aktionen in `site-test.txt` haben kein eigenes Prüfurteil.
+
 Die fachlichen Annahmen gelten ausschließlich für diese synthetischen Abläufe. Die Beispiele setzen verknüpfte Konten, eine vollständige Erfassung und die im Training gezeigte Abfolge von Portal-, Wartungs-, MQTT- und Kubernetes-Aktionen voraus. Die Prüffälle steuern weder die Wahl der Gewichte noch die Meldeschwelle.
 
 ## Eigene Daten

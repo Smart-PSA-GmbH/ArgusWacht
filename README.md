@@ -32,7 +32,9 @@ Die [Demo](docs/wiki/Demo.md) zeigt unter **Ereignisse** unter anderem eine Reih
 
 ArgusWacht trainiert einen [eigenen Ereignis-Transformer](docs/wiki/Ereignis-Transformer.md) direkt auf der Zentrale. Unter **Lernen** seht ihr, ob genug geeignete Sitzungen vorliegen und wie das Modell neue Ereignisse einordnet. Erst **Für Hinweise freigeben** verbindet die lokale Modellbewertung mit euren Alarmregeln.
 
-Mit `go run . ai-check` könnt ihr das Training und die Vorhersagen offline an synthetischen Fällen prüfen. Die Zentrale benötigt weder einen externen KI-Dienst noch fremde Modellgewichte.
+Mit `go run . ai-check` könnt ihr das Training und die Vorhersagen offline an synthetischen Fällen prüfen. Mit `go run . ai-check -stability` vergleicht ihr 20 weitere Aufteilungen mit dem Häufigkeitsmodell. Die Zentrale benötigt weder einen externen KI-Dienst noch fremde Modellgewichte.
+
+Unter [Sicherheitsvorfälle](docs/wiki/Sicherheitsvorfaelle.md#lokale-ki) könnt ihr für jede Modellversion getrennt prüfen, wie viele bestätigte Vorfälle sie erkannt hat, wie häufig sie bei legitimen Zugriffen gewarnt hat und wo sie kein Urteil abgeben konnte.
 
 ## Mindestanforderungen
 

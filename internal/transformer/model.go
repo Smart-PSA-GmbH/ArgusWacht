@@ -15,12 +15,13 @@ func ValidToken(token string) bool { return eventToken.MatchString(token) }
 
 // A trained or loaded Model is immutable and safe for concurrent inference.
 type Model struct {
-	tokens    []string
-	ids       map[string]int
-	weights   []float64
-	training  trainingInfo
-	device    Accelerator
-	threshold float64
+	tokens      []string
+	ids         map[string]int
+	weights     []float64
+	transitions []float64
+	training    trainingInfo
+	device      Accelerator
+	threshold   float64
 }
 
 func (*Model) Name() string     { return "Smart PSA Event Transformer" }
@@ -31,6 +32,19 @@ func (*Model) ContextSize() int { return Window }
 type Alternative struct {
 	Token       string  `json:"token"`
 	Probability float64 `json:"probability"`
+}
+
+// KnownHistory returns the contiguous context consumed by this model.
+// The result aliases the input and excludes everything up to the last unknown.
+func (m *Model) KnownHistory(history []string) []string {
+	start := len(history)
+	for start > 0 && len(history)-start < Window {
+		if _, ok := m.ids[history[start-1]]; !ok {
+			break
+		}
+		start--
+	}
+	return history[start:]
 }
 
 // Score uses only the contiguous known suffix after the last unknown event.
@@ -54,19 +68,14 @@ func (m *Model) predict(history []string, next string, explain bool) (float64, b
 		return 0, false, nil
 	}
 	var ids [Window]int
-	start := Window
-	for i := len(history) - 1; i >= 0 && start > 0; i-- {
-		id, ok := m.ids[history[i]]
-		if !ok {
-			break
-		}
-		start--
-		ids[start] = id
-	}
-	if start == Window {
+	history = m.KnownHistory(history)
+	if len(history) == 0 {
 		return 0, false, nil
 	}
-	prob := m.infer(ids[start:], target)
+	for i, token := range history {
+		ids[i] = m.ids[token]
+	}
+	prob := m.infer(ids[:len(history)], target)
 	if !explain {
 		return prob[target], true, nil
 	}

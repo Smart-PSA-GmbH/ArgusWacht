@@ -6,6 +6,7 @@ package incidents
 import (
 	"encoding/json"
 	"errors"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -27,6 +28,66 @@ func (s *Store) Accepted(id string, messenger bool) error {
 }
 
 var receiptName = regexp.MustCompile(`^(messenger-)?([0-9a-f]{24})\.(accepted|pending)\.json$`)
+
+// MissingReceipts checks the reverse direction after file reconciliation.
+// Read newest first so a busy collector cannot extend the scan. Release the
+// single database connection before looking at files or reporting an issue.
+func (s *Store) MissingReceipts(dir string, before time.Time, report func(id, channel string)) error {
+	const batch = 128
+	type pending struct {
+		id               string
+		alarm, messenger bool
+	}
+	cutoff := int64(math.MaxInt64)
+	if !before.IsZero() {
+		cutoff = before.UnixMilli()
+	}
+	beforeSeq := int64(math.MaxInt64)
+	for {
+		rows, err := s.db.Query(`SELECT seq,id,alarm='pending',messenger='pending' FROM events
+ WHERE (alarm='pending' OR messenger='pending') AND seq<? AND received<?
+ ORDER BY seq DESC LIMIT ?`, beforeSeq, cutoff, batch)
+		if err != nil {
+			return err
+		}
+		page := make([]pending, 0, batch)
+		for rows.Next() {
+			var p pending
+			if err := rows.Scan(&beforeSeq, &p.id, &p.alarm, &p.messenger); err != nil {
+				rows.Close()
+				return err
+			}
+			page = append(page, p)
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		for _, p := range page {
+			if p.alarm && !hasReceipt(dir, p.id) {
+				report(p.id, "Alarm")
+			}
+			if p.messenger && !hasReceipt(dir, "messenger-"+p.id) {
+				report(p.id, "Messenger")
+			}
+		}
+		if len(page) < batch {
+			return nil
+		}
+	}
+}
+
+func hasReceipt(dir, stem string) bool {
+	if dir == "" || !receiptName.MatchString(stem+".pending.json") {
+		return false
+	}
+	// A receipt may be renamed from pending to accepted between checks.
+	for _, suffix := range []string{".pending.json", ".accepted.json"} {
+		if info, err := os.Lstat(filepath.Join(dir, stem+suffix)); err == nil && info.Mode().IsRegular() {
+			return true
+		}
+	}
+	return false
+}
 
 // Receipts also predating the archive are never submitted automatically.
 // Keep unresolved receipts until reviewed, regardless of age.
@@ -59,6 +120,9 @@ func (s *Store) Receipts(dir string, now time.Time) error {
 					continue
 				}
 				return err
+			}
+			if !info.Mode().IsRegular() {
+				continue
 			}
 			path := filepath.Join(dir, entry.Name())
 			id, msg := parts[2], parts[1] != ""

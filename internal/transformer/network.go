@@ -31,6 +31,7 @@ type parameters struct {
 	up, upBias, down, downBias []float64
 	beforeOutput               normWeights
 	output, outputBias         []float64
+	distance                   [Heads]float64
 }
 
 func parameterCount(vocab int) int {
@@ -49,7 +50,7 @@ func unpack(data []float64, vocab int) parameters {
 		return part
 	}
 	norm := func() normWeights { return normWeights{take(Width), take(Width)} }
-	return parameters{
+	p := parameters{
 		token:             take(vocab * Width),
 		position:          take(Window * Width),
 		beforeAttention:   norm(),
@@ -66,6 +67,14 @@ func unpack(data []float64, vocab int) parameters {
 		output:            take(Width * vocab),
 		outputBias:        take(vocab),
 	}
+	copy(p.distance[:], data)
+	return p
+}
+
+// Keep one head global and three at different time scales. These fixed
+// slopes follow the trainable tensors in the packed CPU and GPU buffers.
+func withDistance(weights []float64) []float64 {
+	return append(weights, 0, .125, .5, 1)
 }
 
 func initialize(vocab int, seed int64) []float64 {
@@ -178,7 +187,7 @@ type tokenState struct {
 }
 
 // Each query can only see the keys and values in its own prefix.
-func (s *tokenState) attend(prefix []tokenState) {
+func (s *tokenState) attend(prefix []tokenState, distance [Heads]float64) {
 	scale := 1 / math.Sqrt(headWidth)
 	for h := range Heads {
 		start := h * headWidth
@@ -188,7 +197,7 @@ func (s *tokenState) attend(prefix []tokenState) {
 			for k := start; k < start+headWidth; k++ {
 				dot += s.query[k] * prefix[j].key[k]
 			}
-			probs[j] = dot * scale
+			probs[j] = dot*scale - distance[h]*float64(len(prefix)-1-j)
 		}
 		softmax(probs)
 		for j, prob := range probs {
@@ -216,7 +225,7 @@ func encode(p *parameters, ids []int, firstQuery int, states *[Window]tokenState
 			continue
 		}
 		project(input, p.query, s.query[:])
-		s.attend(states[:t+1])
+		s.attend(states[:t+1], p.distance)
 		project(s.context[:], p.mix, x[:])
 
 		s.feedInput.apply(&x, p.beforeFeedForward)
@@ -282,6 +291,20 @@ func (s *tokenState) attentionBackward(prefix []tokenState, dContext *vector, gr
 // backward adds gradients for the sum of next-token losses. The caller
 // supplies the shifted targets and chooses when to average or reset grad.
 func backward(weights, grad []float64, vocab int, ids, targets []int) float64 {
+	return backwardWithPrior(weights, grad, vocab, ids, targets, nil)
+}
+
+func addPrior(logits, bias []float64, previous int) {
+	if len(bias) == 0 {
+		return
+	}
+	start := previous * len(logits)
+	for i := range logits {
+		logits[i] += bias[start+i]
+	}
+}
+
+func backwardWithPrior(weights, grad []float64, vocab int, ids, targets []int, bias []float64) float64 {
 	p, g := unpack(weights, vocab), unpack(grad, vocab)
 	var states [Window]tokenState
 	encode(&p, ids, 0, &states)
@@ -294,6 +317,7 @@ func backward(weights, grad []float64, vocab int, ids, targets []int) float64 {
 	for t := len(ids) - 1; t >= 0; t-- {
 		s := &states[t]
 		s.logits(&p, dLogits)
+		addPrior(dLogits, bias, ids[t])
 		targetLogit := dLogits[targets[t]]
 		maximum, logSum := softmax(dLogits)
 		loss += (maximum - targetLogit) + logSum

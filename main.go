@@ -528,6 +528,8 @@ wait:
 			if archive != nil && !now.Before(nextReceipts) {
 				if err := archive.Receipts(receipts, now); err != nil {
 					log.Error("Versandbelege konnten nicht abgeglichen werden", "error", err)
+				} else {
+					m.WarnMissingReceipts(now.Add(-time.Minute))
 				}
 				nextReceipts = now.Add(24 * time.Hour)
 			}

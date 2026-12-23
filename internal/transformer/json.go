@@ -18,6 +18,7 @@ import (
 const (
 	maxModelBytes  = 3 << 20
 	modelFormat    = "smart-psa-event-transformer-v1"
+	siteFormat     = "smart-psa-event-transformer-v2"
 	modelCopyright = "Copyright (c) 2026 Smart PSA GmbH"
 	modelLicense   = "SPDX-License-Identifier: MIT"
 )
@@ -58,6 +59,7 @@ type modelFile struct {
 	Vocabulary     []string     `json:"vocabulary"`
 	ParameterCount int          `json:"parameter_count"`
 	Tensors        []tensor     `json:"tensors"`
+	Transitions    []float64    `json:"transition_log_bias,omitempty"`
 	Checksum       string       `json:"checksum_sha256,omitempty"`
 }
 
@@ -107,13 +109,21 @@ func (f modelFile) checksum() (string, error) {
 }
 
 func (m *Model) Save(w io.Writer) error {
-	if m == nil || w == nil || len(m.tokens) < 2 || len(m.tokens) > maxVocabulary || len(m.weights) != parameterCount(len(m.tokens)) {
+	if m == nil || w == nil || len(m.tokens) < 2 || len(m.tokens) > maxVocabulary {
 		return errors.New("Modell kann nicht gespeichert werden")
 	}
+	format, count := modelFormat, parameterCount(len(m.tokens))
+	if m.transitions != nil {
+		format = siteFormat
+		count += Heads
+	}
+	if len(m.weights) != count {
+		return errors.New("ungültige Parameterzahl")
+	}
 	f := modelFile{
-		Format: modelFormat, Copyright: modelCopyright, License: modelLicense,
+		Format: format, Copyright: modelCopyright, License: modelLicense,
 		Architecture: m.architecture(), Training: m.training, Vocabulary: m.tokens,
-		ParameterCount: len(m.weights), Tensors: m.tensors(),
+		ParameterCount: parameterCount(len(m.tokens)), Tensors: m.tensors(), Transitions: m.transitions,
 	}
 	var err error
 	f.Checksum, err = f.checksum()
@@ -184,7 +194,7 @@ func (t trainingInfo) valid(vocab int) bool {
 
 func (f modelFile) model() (*Model, error) {
 	m := &Model{tokens: f.Vocabulary, training: f.Training}
-	if f.Format != modelFormat || f.Copyright != modelCopyright || f.License != modelLicense || f.Architecture != m.architecture() {
+	if (f.Format != modelFormat && f.Format != siteFormat) || (f.Format == siteFormat) != (f.Transitions != nil) || f.Copyright != modelCopyright || f.License != modelLicense || f.Architecture != m.architecture() {
 		return nil, errors.New("unbekanntes Modellformat oder abweichende Architektur")
 	}
 	vocab := len(m.tokens)
@@ -194,6 +204,17 @@ func (f modelFile) model() (*Model, error) {
 	if !f.Training.valid(vocab) {
 		return nil, errors.New("ungültige Trainingsangaben")
 	}
+	if f.Transitions != nil {
+		if vocab > siteVocabulary || len(f.Transitions) != vocab*vocab {
+			return nil, errors.New("ungültige Größe der Übergangsmatrix")
+		}
+		for _, x := range f.Transitions {
+			if !(x >= 0 && x <= math.Log1p(siteSessions*Window*siteVocabulary)) {
+				return nil, errors.New("ungültiger Übergangswert")
+			}
+		}
+		m.transitions = f.Transitions
+	}
 	m.ids = make(map[string]int, vocab)
 	for id, token := range m.tokens {
 		if _, exists := m.ids[token]; exists || !ValidToken(token) {
@@ -202,6 +223,9 @@ func (f modelFile) model() (*Model, error) {
 		m.ids[token] = id
 	}
 	m.weights = make([]float64, f.ParameterCount)
+	if f.Format == siteFormat {
+		m.weights = withDistance(m.weights)
+	}
 	expected := m.tensors()
 	if len(f.Tensors) != len(expected) {
 		return nil, errors.New("ungültige Anzahl der Tensoren")

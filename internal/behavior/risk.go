@@ -27,11 +27,12 @@ type Context struct {
 }
 
 type Assessment struct {
-	Risk    string
-	Code    string
-	Reasons []string
-	Learned bool
-	Full    bool
+	Risk         string
+	Code         string
+	Reasons      []string
+	SequenceHint bool
+	Learned      bool
+	Full         bool
 }
 
 func (a *Assessment) flag(code, reason string) {
@@ -43,6 +44,8 @@ func (a *Assessment) flag(code, reason string) {
 
 const (
 	BruteForceCode = "brute_force"
+	SequenceReason = "Ungewöhnliche Ereignisfolge im lokalen Modell"
+	SSHKeyReason   = "SSH-Anmeldung mit Benutzerschlüssel"
 	webLoginHint   = "Anmeldung nach auffälligen Webanfragen von derselben IP-Adresse innerhalb von zehn Minuten. Geteilte Adresse möglich"
 )
 
@@ -210,9 +213,9 @@ func (a *Assessment) evaluate(h policy.Host, e event.Record, r policy.Result, p 
 	if c.AfterBan {
 		warn(5, "access_after_ban", "Erfolgreicher Zugriff nach gemeldeter IP-Sperre")
 	}
-	if c.Unusual {
-		warn(4, "unusual_sequence", "Ungewöhnliche Ereignisfolge im lokalen Modell")
-	}
+	// Earlier findings (e.g. a disabled account) already had priority over
+	// model notifications. Keep their routing unchanged.
+	a.SequenceHint = c.Unusual && a.Code == ""
 	if r != policy.Allowed {
 		switch {
 		case e.Service == "mqtt" && e.Action == "subscribe" && strings.ContainsAny(e.Scope, "+#"):
@@ -233,18 +236,6 @@ func (a *Assessment) evaluate(h policy.Host, e event.Record, r policy.Result, p 
 	if c.ModelConflict {
 		a.Reasons = append(a.Reasons, "Abweichende Modellbewertungen, keine Übernahme ins Lernprofil")
 	}
-	if len(a.Reasons) == 0 {
-		switch {
-		case r == policy.Allowed:
-			a.Reasons = []string{r.Text()}
-		case a.Learned:
-			a.Reasons = []string{"Bestätigtes lokales Verhaltensmuster"}
-		case b.elapsed(now) < learningDays:
-			a.Reasons = []string{"Lernphase, keine weiteren Auffälligkeiten"}
-		default:
-			a.Reasons = []string{"Keine weiteren Auffälligkeiten"}
-		}
-	}
 	// Adapt sensitivity for combinations. A new network on its own stays
 	// local at every setting. Strong signals above always reach review.
 	threshold := 3
@@ -257,13 +248,40 @@ func (a *Assessment) evaluate(h policy.Host, e event.Record, r policy.Result, p 
 	if h.Critical {
 		threshold = max(2, threshold-1)
 	}
+	// Select the rule that would fire without the predictor. Only the risk
+	// level may increase when the sequence adds evidence to that finding.
+	if weight >= threshold && a.Code == "" {
+		a.Code = "behavior_change"
+	}
+	if c.Unusual {
+		if a.Code == "" && e.SSHKey != "" {
+			a.Code = "ssh_key"
+			a.Reasons = slices.Insert(a.Reasons, 0, SSHKeyReason)
+		}
+		if a.Code == "" {
+			a.Code = "unusual_sequence"
+			a.Reasons = slices.Insert(a.Reasons, 0, SequenceReason)
+		} else {
+			a.Reasons = append(a.Reasons, SequenceReason)
+		}
+		weight += 4
+	}
 	if weight >= threshold {
 		a.Risk = "medium"
 		if weight >= 6 || h.Critical {
 			a.Risk = "high"
 		}
-		if a.Code == "" {
-			a.Code = "behavior_change"
+	}
+	if len(a.Reasons) == 0 {
+		switch {
+		case r == policy.Allowed:
+			a.Reasons = []string{r.Text()}
+		case a.Learned:
+			a.Reasons = []string{"Bestätigtes lokales Verhaltensmuster"}
+		case b.elapsed(now) < learningDays:
+			a.Reasons = []string{"Lernphase, keine weiteren Auffälligkeiten"}
+		default:
+			a.Reasons = []string{"Keine weiteren Auffälligkeiten"}
 		}
 	}
 }

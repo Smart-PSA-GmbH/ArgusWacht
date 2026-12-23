@@ -1,0 +1,64 @@
+# Copyright (c) 2026 Smart PSA GmbH
+# SPDX-License-Identifier: MIT
+
+name: Go core
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/go-core.yml'
+      - '*.go'
+      - 'go.mod'
+      - 'go.sum'
+      - 'VERSION'
+      - 'install.sh'
+      - 'internal/**'
+      - 'setupui/**'
+      - 'examples/**'
+      - 'tools/**/*.go'
+      - '!**/*.md'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: go-core-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Check embedded JavaScript
+        run: |
+          node --check internal/console/app.js
+          node --check setupui/setup.js
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.x'
+          cache: false
+      - name: Verify modules and test with the race detector
+        run: |
+          go mod download
+          go mod verify
+          go vet ./...
+          go test -race ./...
+      - name: Check model stability on AI changes or manual runs
+        shell: bash
+        run: |
+          # Compare the PR merge commit with its base parent, including earlier commits.
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]] &&
+            git diff --quiet HEAD^1 HEAD -- .github/workflows/go-core.yml go.mod go.sum \
+              main.go 'ai*.go' 'training*.go' examples/{sequences.txt,transformer} \
+              internal/{behavior,event,gpu,incidents,localai,monitor,sequence,transformer} \
+              ':!**/*.md'; then
+            echo 'No model changes in this pull request.'
+            exit 0
+          fi
+          go run . ai-check -stability
