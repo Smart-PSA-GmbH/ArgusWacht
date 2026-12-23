@@ -32,6 +32,7 @@ import (
 	"feuerwache.local/monitor/internal/policy"
 	"feuerwache.local/monitor/internal/provider"
 	"feuerwache.local/monitor/internal/remote"
+	"feuerwache.local/monitor/internal/updates"
 )
 
 //go:embed index.html app.css app.js
@@ -163,6 +164,7 @@ type Learning struct {
 	Providers *provider.Monitor
 	Mobile    *lanalarm.Hub
 	Pairing   *pairing.Hub
+	Updates   *updates.Hub
 	Outages   func() []policy.Outage
 	Archive   *incidents.Store
 	Store     *behavior.Store
@@ -198,6 +200,32 @@ func jsonBody(w http.ResponseWriter, r *http.Request, limit int64) ([]byte, bool
 	return raw, true
 }
 
+// A label change must never carry connection settings, grants or passwords.
+func renameServer(w http.ResponseWriter, raw []byte, cfg *control.Control, log *slog.Logger) {
+	var change struct {
+		Revision    int     `json:"revision"`
+		Operation   string  `json:"operation"`
+		DisplayName *string `json:"display_name"`
+		Server      struct {
+			Name string `json:"name"`
+		} `json:"server"`
+	}
+	if policy.DecodeJSON(raw, &change) != nil || change.Operation != "rename" || change.DisplayName == nil || change.Server.Name == "" {
+		reject(w, 400, "Ungültige Änderung des Anzeigenamens")
+		return
+	}
+	if err := cfg.RenameServer(change.Revision, change.Server.Name, *change.DisplayName); err != nil {
+		if errors.Is(err, control.ErrConflict) {
+			reject(w, 409, "Einstellungen haben sich geändert. Bitte neu laden.")
+		} else {
+			reject(w, 422, err.Error())
+		}
+		return
+	}
+	log.Info("Serververwaltung", "host", change.Server.Name, "operation", change.Operation, "revision", change.Revision+1)
+	reply(w, 200, cfg.View())
+}
+
 func update(w http.ResponseWriter, r *http.Request, cfg *control.Control, log *slog.Logger, serverCA []byte, learning Learning) {
 	if !consoleRequest(r) {
 		reject(w, 403, "Anfrage nicht zugelassen")
@@ -231,6 +259,11 @@ func update(w http.ResponseWriter, r *http.Request, cfg *control.Control, log *s
 	}
 	if r.URL.Path == "/api/servers" {
 		defer clear(raw)
+		var op struct{ Operation string }
+		if json.Unmarshal(raw, &op) == nil && op.Operation == "rename" {
+			renameServer(w, raw, cfg, log)
+			return
+		}
 		var change control.ServerChange
 		if policy.DecodeJSON(raw, &change) != nil || change.Server.Name == "" {
 			reject(w, 400, "Ungültige Serverkonfiguration")
@@ -376,6 +409,14 @@ func HandlerWithLearning(serverCA []byte, cfg *control.Control, logs *Logs, stat
 				return
 			}
 			mobileSettings(w, r, learning.Mobile)
+			return
+		}
+		if r.URL.Path == "/api/updates" {
+			if !required || learning.Updates == nil || cfg.View().Demo {
+				reject(w, 404, "Client-Updates nicht verfügbar")
+				return
+			}
+			clientUpdates(w, r, learning.Updates, log)
 			return
 		}
 		if r.URL.Path == "/api/pairing" || r.URL.Path == "/api/pairing/events" {
@@ -544,6 +585,36 @@ func pairClient(w http.ResponseWriter, r *http.Request, hub *pairing.Hub, log *s
 	}
 	log.Info("Client-Kopplung", "host", change.Name, "operation", change.Operation)
 	reply(w, 200, struct{}{})
+}
+
+func clientUpdates(w http.ResponseWriter, r *http.Request, hub *updates.Hub, log *slog.Logger) {
+	if !consoleRequest(r) {
+		reject(w, 403, "Anfrage nicht zugelassen")
+		return
+	}
+	switch r.Method {
+	case http.MethodGet:
+	case http.MethodPost:
+		raw, ok := jsonBody(w, r, 1024)
+		if !ok {
+			return
+		}
+		var change updates.Change
+		if policy.DecodeJSON(raw, &change) != nil || change.Name == "" || change.Build <= 0 ||
+			(change.Operation != "approve" && change.Operation != "cancel") {
+			reject(w, 400, "Ungültige Updateaktion")
+			return
+		}
+		if err := hub.Change(change); err != nil {
+			reject(w, 409, err.Error())
+			return
+		}
+		log.Info("Client-Update", "host", change.Name, "operation", change.Operation, "build", change.Build)
+	default:
+		reject(w, 405, "GET oder POST erforderlich")
+		return
+	}
+	reply(w, 200, hub.View())
 }
 
 func mobileSettings(w http.ResponseWriter, r *http.Request, h *lanalarm.Hub) {

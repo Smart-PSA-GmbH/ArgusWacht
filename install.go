@@ -293,10 +293,16 @@ func installWithPairing(args []string, in io.Reader, out io.Writer, platform str
 		fmt.Fprintln(out, "1  Eigenes Dienstkonto einrichten und Dienst registrieren")
 		fmt.Fprintln(out, "2  Bestehendes Dienstkonto verwenden und Dienst registrieren")
 		fmt.Fprintln(out, "0  Ohne Dienst installieren")
+		if platform == "linux" {
+			fmt.Fprintln(out, "Der Installer aktiviert und startet den gewählten Systemdienst und prüft seinen Status.")
+		}
 		if c.Role == "client" {
 			fmt.Fprintln(out, "Das neue Konto erhält Leserechte für die gewählten Quellen. Aktiviert werden sie in der Zentrale.")
-			if platform == "linux" && strings.Contains(c.Sources, "docker") {
-				fmt.Fprintln(out, "Bei Docker Engine wird bei Bedarf ein separater Ereignisexport vorbereitet.")
+			if platform == "linux" && c.Sources != "native" {
+				fmt.Fprintln(out, "Bei Bedarf installiert der Assistent Hilfspakete für Protokollzugriffe über APT oder DNF.")
+				if strings.Contains(c.Sources, "docker") {
+					fmt.Fprintln(out, "Bei lokaler Docker Engine richtet er einen separaten Ereignisexport ein und startet ihn.")
+				}
 			}
 		}
 		account = ask("Dienstkonto (1/2/0)", preferred)

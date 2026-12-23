@@ -68,6 +68,53 @@ Vor der schrittweisen Erweiterung [Datenwege, Leserechte und Löschfristen](../d
 - Bei Fehlern den neuen Dienst stoppen. Das bisherige Programm bzw. Image mit genau der dazugehörigen Sicherung und den ursprünglichen Startparametern wiederherstellen. Eingang, Fristen, letzte Vorfälle und Versandbelege abgleichen. Für das Wartungsfenster mögliche Protokolllücken und offene Sendungen nachprüfen.
 - Nach abgebrochener Ersteinrichtung mit unvollständiger Identität den Datenordner aufbewahren. Bei einer **neuen Testinstallation** mit einem eigenen leeren Ordner bzw. Volume erneut beginnen. Bei einem bereits genutzten Standort die vollständige Sicherung wiederherstellen. Bei falscher Zieladresse oder Schlüsselverlust den betroffenen Client stoppen, in der Zentrale ein neues ZIP für seinen Alias ausstellen und den Client in einem neuen Ordner einrichten. Die Neuausstellung deaktiviert die Überwachung dieses Ziels. Anschließend wieder aktivieren und auf Lücken prüfen.
 
+## Client-Updates über die Zentrale
+
+Unter **Server → Client-Updates** zeigt die Zentrale für jeden gekoppelten nativen Client die gemeldete Version, das Betriebssystem, die Architektur, den letzten Kontakt und das passende Paket. Die Build-Nummer unterscheidet auch zwei Builds derselben Versionsnummer. Die Zentrale kann Pakete für Linux AMD64, Linux ARM64 und Windows AMD64 bereitstellen. SSH-Ziele und Container werden separat aktualisiert.
+
+### Schritt 1 · Zentrale und Pakete vorbereiten
+
+Den gewünschten Quellstand auf dem Build-Rechner prüfen. Das Skript baut genau diesen ausgecheckten Stand. Es führt keinen automatischen Branchwechsel oder Git-Pull aus. Für eine im eigenen Benutzerkonto installierte Zentrale zuerst den bisherigen Datenordner identifizieren und [eine vollständige Sicherung anlegen](#update-und-rückkehr-zur-vorherigen-version).
+
+Für eine Mac-Zentrale aus dem Projektordner beispielsweise ausführen.
+
+```sh
+./install.sh --update-central "$HOME/Applications/ArgusWacht"
+```
+
+Der angegebene Ordner enthält die verwendete Programmdatei `monitor` und je nach Installationsweg `installation.json` oder `arguswacht-data/installation.json`. Läuft die Zentrale aus dem Verzeichnis `bin` mit eigenen Daten, lautet der Befehl stattdessen `./install.sh --update-central ./bin`. Die Verzeichnisse können unterschiedliche Zertifikate und Kopplungen enthalten.
+
+Das Skript sichert die bisherige Programmdatei unter dem ausgegebenen Pfad, ersetzt sie und bereitet drei signierte Client-Pakete unter `state/updates` im Datenverzeichnis vor. Die neue Zentrale anschließend aus demselben Programmordner starten. Laufende Programme werden durch den Build allein nicht neu gestartet.
+
+Für eine Zentrale als Systemdienst oder in Docker lassen sich die Pakete auf einem getrennten Build-Rechner vorbereiten.
+
+```sh
+go run ./tools/clientupdates -out ./bin/client-updates
+```
+
+Den vollständigen Paketordner samt `publisher.pub` und den drei JSON-Dateien geschützt als `state/updates` im Datenverzeichnis bereitstellen. Leserechte für das Konto der Zentrale prüfen. Das passende Programm bzw. Image der Zentrale getrennt aktualisieren. Beim Start liest die Zentrale den Paketbestand ein.
+
+**Signaturschlüssel sichern.** Beim erstmaligen Paketbau erstellt das Werkzeug einen privaten Ed25519-Schlüssel im Konfigurationsordner des Benutzers. Unter macOS liegt er standardmäßig in `~/Library/Application Support/ArgusWacht/update-signing.key`, unter Linux in `$XDG_CONFIG_HOME/ArgusWacht/update-signing.key` bzw. `~/.config/ArgusWacht/update-signing.key`. Diesen Schlüssel getrennt vom Paketbestand geschützt sichern und beim Wechsel des Build-Rechners übernehmen. Er gehört weder ins Repository noch in die Verteilung. Jeder Client übernimmt den öffentlichen Schlüssel beim ersten Kontakt mit einer dafür eingerichteten, per TLS authentifizierten Zentrale und speichert ihn lokal. Spätere Änderungen werden abgelehnt. Eine automatische Schlüsselrotation ist nicht vorgesehen.
+
+### Schritt 2 · Ältere Clients einmalig nachrüsten
+
+Bei einer neuen Installation mit der Updatefunktion entfällt dieser Schritt. Steht bei einem älteren Client **Version fehlt**, zuerst Dienst und Verbindung prüfen. Auf einem bisherigen Linux-Client im Standardordner `/opt/smart-psa-client` den Quellstand aktualisieren und im Projektordner ausführen.
+
+```sh
+./install.sh --update-client
+```
+
+Das Skript prüft die registrierte systemd-Unit, sichert die alte Programmdatei, ersetzt das Programm und startet den Clientdienst neu. Schlägt die unmittelbare Startprüfung fehl, versucht das Skript die vorherige Version wieder zu starten. Konfiguration, Zertifikate und Lesepositionen bleiben bestehen. Die Schritte für den [Docker-Export](Installation.md#linux-clientdienst-reparieren) sind enthalten. Bei bisherigen Windows-Clients den Dienst stoppen, das geprüfte Programm im Installationsordner ersetzen und den Dienst wieder starten.
+
+### Schritt 3 · Update freigeben
+
+1. **Server → Client-Updates** öffnen. Zuerst einen Testclient auswählen, Zielversion und Build prüfen und **Update freigeben** bestätigen. Die Freigabe gilt für das registrierte Zertifikat und genau einen Build. Bis zum Beginn der Installation lässt sie sich zurückziehen. Bei einem Neustart der Zentrale verfallen offene Freigaben.
+2. Der Client fragt etwa alle 30 Sekunden über den bestehenden TLS-Port der Zentrale nach. Er benötigt keinen eingehenden Port und keinen eigenen Internetzugang. Beim Download läuft die Überwachung weiter. Der Wechsel des Sammlers unterbricht sie kurz.
+3. Der Client prüft Plattform, Architektur, Signatur, Größe und SHA-256-Prüfsumme und holt vor dem Wechsel die Freigabe erneut ein. Die zuvor installierte Dienstdatei startet den aktualisierten Sammler aus `state/client-updates` mit den Rechten des Dienstkontos. Dafür muss das Konto dort schreiben und Programme ausführen dürfen. Bei einem Startfehler versucht der Client den vorherigen geprüften Stand und danach das Basisprogramm. Ein fehlgeschlagener Build wird nicht automatisch erneut installiert.
+4. Unter **Stand prüfen** die Rückmeldung des Clients kontrollieren und unter **Server → Einrichten** den Eingang der gewünschten Quellen prüfen. Danach weitere Clients einzeln freigeben.
+
+Die Verteilung aktualisiert den Sammler. Für Änderungen am lokalen Startprogramm, an Betriebssystempaketen oder Dienstrechten bleibt eine lokale Wartung erforderlich. Ein Client mit Administratorrechten nimmt an der Verteilung nicht teil.
+
 ## Kandidat aus dem Quellcode
 
 Im sauberen Git-Arbeitsverzeichnis mit Go, Bash, Docker Buildx und Unterstützung für beide Linux-Architekturen ausführen. Für native und Docker-Pakete genügt der erste Befehl. Die zweite Variante baut auf einem Mac mit Flutter, Android SDK und Xcode zusätzlich die mobilen Testpakete. Nur eine Variante pro Ausgabeverzeichnis wählen.

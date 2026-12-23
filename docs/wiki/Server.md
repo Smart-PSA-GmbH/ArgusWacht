@@ -14,9 +14,15 @@ Für SSH, eigene JSON-Anwendungen, ZIP oder eine gezielte Kopplung kannst du den
 1. **Server → Server hinzufügen** öffnen. Alias und Betriebssystem wählen. Den Alias dauerhaft eindeutig halten, weil er auch zur Zuordnung von Ereignissen und Belegen dient.
 2. **Direktzugriff über SSH** oder **Lokaler Sammler mit Zertifikat** auswählen. Pro Alias ist eine Methode aktiv. Ein Wechsel erfolgt unter **Einrichten → Server bearbeiten**. Für Linux steht auch [Benutzername und Passwort](SSH.md#linux-mit-benutzername-und-passwort) zur Wahl.
 3. Unter **Zugriffe bewerten** ist bei neuen Servern **Lokale Verhaltensanalyse** ausgewählt. Die Liste der Freigaben darf leer bleiben. Bei Bedarf Empfindlichkeit und Kennzeichnung als kritisches System einstellen. Für bestehende Server lässt sich das Prüfverfahren einzeln ändern.
-4. Speichern und den [SSH-Zugang](SSH.md) prüfen oder das [Sammlerzertifikat](Sammler.md) erstellen. Neue oder geänderte Server starten ausgeschaltet. Erst danach die Überwachung einschalten und in der **Übersicht** die [einzelnen Dienste auswählen](Dienste.md). Erreichbarkeit und erste Ereignisse kontrollieren, bevor ein Versandweg aktiviert wird.
+4. Speichern und den [SSH-Zugang](SSH.md) prüfen oder das [Sammlerzertifikat](Sammler.md) erstellen. Die Überwachung ist nach dem Anlegen und nach Änderungen unter **Server bearbeiten** ausgeschaltet. Anschließend die Überwachung einschalten und in der **Übersicht** die [einzelnen Dienste auswählen](Dienste.md). Erreichbarkeit und erste Ereignisse kontrollieren, bevor ein Versandweg aktiviert wird.
 
 Die Webeinträge stehen in `state/settings.json`. Eine vorhandene [statische Serverliste](Serverliste.md) in `policy.json` kann parallel über `-config policy.json` geladen werden. Diese Rechner werden im Web als dateiverwaltet angezeigt und in der Datei bearbeitet. Die Zugänge der beiden Varianten bleiben getrennt.
+
+## Server umbenennen
+
+Unter **Server → Umbenennen** kannst du einem Rechner einen lokalen Anzeigenamen wie `Wache Nord (Keller)` geben. Erlaubt sind bis zu 64 Zeichen aus Buchstaben, Ziffern, Leerzeichen, Punkten, Bindestrichen, Unterstrichen und runden Klammern. Leere das Feld und speichere, um wieder die technische ID anzuzeigen.
+
+Der technische Alias, das Zertifikat und der Ereignisverlauf bleiben erhalten. Die Überwachung läuft ohne erneute Kopplung weiter. Externe Alarmmeldungen verwenden weiterhin den technischen Alias.
 
 ## Zentrale manuell starten
 

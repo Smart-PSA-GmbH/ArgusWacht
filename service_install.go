@@ -142,6 +142,9 @@ func registerService(root, account string, in io.Reader, out io.Writer) error {
 	}
 	command.Dir, command.Stdin, command.Stdout, command.Stderr = root, in, out, out
 	if err := command.Run(); err != nil {
+		if exit, ok := err.(*exec.ExitError); ok && runtime.GOOS == "linux" && exit.ExitCode() == 3 {
+			return errors.New("Linux-Client gestartet. Docker-Export nach Behebung des Fehlers mit ./install.sh --repair nachholen")
+		}
 		return fmt.Errorf("Dienstregistrierung unvollständig. Dateien bleiben unter %s. Konto, Rechte und Dienst vor einem neuen Versuch prüfen (%w)", root, err)
 	}
 	return nil

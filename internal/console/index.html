@@ -96,6 +96,19 @@
           </div>
           <input type="checkbox" class="switch" id="allowClients" role="switch" aria-describedby="requestHelp" />
         </div>
+        <details id="clientUpdates" hidden>
+          <summary class="heading">
+            <strong>Client-Updates</strong>
+            <span class="minor" id="updateCount"></span>
+            <span class="textAction" data-icon="down">Details</span>
+          </summary>
+          <div class="updateInfo">
+            <span class="minor" id="updateHint"></span>
+            <button type="button" class="textAction" id="refreshUpdates">Stand prüfen</button>
+          </div>
+          <p id="updateError" role="alert" hidden></p>
+          <ul id="updateClients" aria-label="Softwarestand der Clients"></ul>
+        </details>
         <div id="accessList"></div>
         <div class="hint" data-icon="info" id="networkHelp"></div>
       </section>
@@ -414,7 +427,7 @@
               </select>
             </label>
             <label>Server
-              <input id="incidentHost" type="search" list="incidentHosts" placeholder="Alle Server" maxlength="63" />
+              <input id="incidentHost" type="search" list="incidentHosts" placeholder="Name oder ID" maxlength="128" />
               <datalist id="incidentHosts"></datalist>
             </label>
             <label>Konto
@@ -659,6 +672,24 @@
       </section>
       <footer><span>© 2026 Smart PSA GmbH</span><span id="clock"></span></footer>
     </main>
+    <dialog id="renameServer" aria-labelledby="renameTitle">
+      <form id="renameForm" autocomplete="off">
+        <div class="heading">
+          <h2 id="renameTitle" data-icon="server">Server umbenennen</h2>
+        </div>
+        <div class="inner">
+          <p>Server-ID · <strong id="renameID"></strong></p>
+          <label for="displayName">Anzeigename</label>
+          <input id="displayName" aria-describedby="renameHelp renameError" autofocus />
+          <p id="renameHelp">Bis zu 64 Zeichen. Leer lassen, um die Server-ID anzuzeigen. Die ID, die Verbindung und der Überwachungsstatus bleiben erhalten.</p>
+          <p id="renameError" role="alert" hidden></p>
+          <div class="actions">
+            <button type="button" class="textAction" id="cancelRename">Abbrechen</button>
+            <button type="submit" class="primary" id="saveRename">Speichern</button>
+          </div>
+        </div>
+      </form>
+    </dialog>
     <dialog id="serverEditor" aria-labelledby="editorTitle">
       <form id="serverForm" autocomplete="off">
         <div class="heading">
@@ -678,7 +709,7 @@
           </p>
           <div class="pair">
             <label
-              >Serveralias<input
+              >Server-ID<input
                 id="alias"
                 placeholder="wache-01"
                 pattern="[a-z0-9][a-z0-9\-]{0,62}"
