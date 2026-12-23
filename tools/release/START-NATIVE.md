@@ -14,7 +14,7 @@ Die Datei `VERSION` nennt den Release-Kandidaten. Vor der Installation den Hash 
 
 ## Als Systemdienst installieren
 
-Für einen neuen Dienst von Anfang an die Terminalinstallation wählen. Unter Linux und macOS aus einem administrativ geschützten Ordner `sudo ./monitor install` aufrufen. Unter Windows in einer administrativen PowerShell `.\monitor.exe install` ausführen. Rolle und Dienstkonto auswählen und die ausgegebenen Startbefehle beachten.
+Für einen neuen Dienst von Anfang an die Terminalinstallation wählen. Unter Linux und macOS aus einem administrativ geschützten Ordner `sudo ./monitor install` aufrufen. Unter Windows in einer administrativen PowerShell `.\monitor.exe install` ausführen. Für einen Client kann der Administrator in der Zentrale unter **Server → Einrichten → Kopplung starten** eine Kopplungsadresse erstellen. Im Terminal **Client** wählen, die Adresse einfügen, Quellen, Dienstkonto und Ordner auswählen. Nur bei gleicher achtstelliger Nummer auf beiden Geräten in der Zentrale bestätigen. Anschließend die ausgegebenen Startbefehle beachten.
 
 ## Aktualisieren und zurückkehren
 

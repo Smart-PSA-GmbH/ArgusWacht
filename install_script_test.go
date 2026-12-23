@@ -49,7 +49,7 @@ func TestSourceInstaller(t *testing.T) {
 	}
 	write("uname", "#!/bin/sh\nif [ \"$1\" = -s ]; then echo Linux; else echo \"$ARCH\"; fi\n")
 	write("systemctl", "#!/bin/sh\nexit 0\n")
-	write("sudo", "#!/bin/sh\n[ \"$1\" = -- ] || exit 1\nshift\nexec \"$@\"\n")
+	write("sudo", "#!/bin/sh\n[ \"$1\" = -- ] || exit 1\nshift\necho sudo-invoked\nexec \"$@\"\n")
 	write("curl", `#!/bin/sh
 set -eu
 while [ "$1" != --output ]; do shift; done
@@ -123,12 +123,14 @@ esac
 			got, err := run("-sources", "native", "-zip", "test file.zip")
 			if (err == nil) != tc.success || !strings.Contains(got, tc.want) ||
 				strings.Contains(got, "download https://") != tc.download ||
+				strings.Contains(got, "sudo-invoked") != (tc.success && os.Geteuid() != 0) ||
 				strings.Contains(got, "choice=2\n<install>\n<-sources>\n<native>\n<-zip>\n<test file.zip>") != tc.success {
 				t.Fatalf("unexpected installer result (%v)\n%s", err, got)
 			}
 			if tc.download && tc.success {
 				got, err = run("--no-service")
-				if err != nil || strings.Contains(got, "download https://") || !strings.Contains(got, "<install>\n<-account>\n<none>") {
+				if err != nil || strings.Contains(got, "download https://") || strings.Contains(got, "sudo-invoked") ||
+					!strings.Contains(got, "<install>\n<-account>\n<none>") {
 					t.Fatalf("reusing Go without a service failed (%v)\n%s", err, got)
 				}
 			}

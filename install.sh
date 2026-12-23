@@ -17,12 +17,19 @@ case ${1:-} in
         cat <<'HELP'
 ./install.sh [--no-service] [Optionen für monitor install]
   Ohne Optionen richtet der Assistent eine Zentrale oder einen Client ein.
+  -pair ADRESSE    Client mit der Kopplungsadresse aus der Zentrale einrichten
+                   und die angezeigte Nummer dort vergleichen und bestätigen.
   -sources native  Für Linux-Clients nur Systemanmeldungen und Diensteliste wählen.
   --no-service     Im Benutzerkonto ohne Dienst und ohne sudo installieren.
+  Bei Vorgabe von -role für einen Dienst auch -account new oder -account existing angeben.
 HELP
         exit 0 ;;
     --no-service) service=no; shift ;;
 esac
+
+if (( EUID == 0 )) && [[ ${SUDO_UID:-0} != 0 ]]; then
+    fail 'Bitte ./install.sh ohne vorangestelltes sudo starten. Das Skript fordert Administratorrechte bei Bedarf selbst an.'
+fi
 
 source_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
 [[ -f "$source_dir/go.mod" && -f "$source_dir/main.go" ]] ||

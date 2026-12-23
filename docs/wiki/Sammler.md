@@ -3,7 +3,7 @@
 
 # Lokaler Sammler mit Zertifikat
 
-Beim [Hinzufügen des Servers](Server.md) die Option **Lokaler Sammler mit Zertifikat** und die gewünschten Quellen auswählen. Nach dem Speichern unter **Einrichten → Zertifikat erstellen und herunterladen** das ZIP einmalig abrufen. Es enthält den privaten Sammlerschlüssel. Geschützt zum Ziel übertragen. Der [Installationsassistent](Installation.md) liest das ZIP direkt. Nur für die manuellen Sammlerbefehle den Ordner `identity` neben dem Programm entpacken. Die Downloadkopie sicher entfernen. Die Zentrale speichert das öffentliche Zertifikat für diesen Alias. Eine Neuausstellung ersetzt ausschließlich diesen Zugang und schaltet die Überwachung für ihn aus. Die [Sammlerbefehle](#sammler-starten) gelten je Quelle.
+Beim [Hinzufügen des Servers](Server.md) die Option **Lokaler Sammler mit Zertifikat** und die gewünschten Quellen auswählen. Nach dem Speichern unter **Einrichten** die [Kopplung per Nummernvergleich](Installation.md#client-per-nummer-koppeln) starten. Alternativ das Zertifikat-ZIP einmalig abrufen. Es enthält den privaten Sammlerschlüssel. Geschützt zum Ziel übertragen. Der [Installationsassistent](Installation.md) liest das ZIP direkt. Nur für die manuellen Sammlerbefehle den Ordner `identity` neben dem Programm entpacken. Die Downloadkopie sicher entfernen. Die Zentrale speichert das öffentliche Zertifikat für diesen Alias. Eine Neuausstellung ersetzt ausschließlich diesen Zugang und schaltet die Überwachung für ihn aus. Die [Sammlerbefehle](#sammler-starten) gelten je Quelle.
 
 ## Sammler starten
 
@@ -11,7 +11,7 @@ Beim [Hinzufügen des Servers](Server.md) die Option **Lokaler Sammler mit Zerti
 
 Auf jedem Server läuft ein lokaler Sammler mit einem eigenen Zertifikat. Die Zentrale überwacht die Lebenszeichen, wertet Ereignisse über mehrere Rechner hinweg aus und übernimmt die GroupAlarm-Flows. Jeder Sammler verbindet sich ausschließlich ausgehend zur Zentrale. Er benötigt keine SSH-Anmeldedaten anderer Rechner. Es gibt eine zentrale Auswertung ohne automatischen Wechsel auf eine Ersatz-Zentrale.
 
-1. In der Zentrale pro Rechner **Lokaler Sammler mit Zertifikat** auswählen, Systemanmeldungen und die gewünschten Quellen ankreuzen. Unter **Einrichten** das Zertifikat erzeugen und nur das zu diesem Rechner gehörende Verzeichnis `identity` übertragen.
+1. In der Zentrale pro Rechner **Lokaler Sammler mit Zertifikat** auswählen, Systemanmeldungen und die gewünschten Quellen ankreuzen. Den Client unter **Einrichten** koppeln. Für die folgenden manuellen Befehle das Zertifikat-ZIP verwenden und nur das zu diesem Rechner gehörende Verzeichnis `identity` übertragen.
 2. Auf dem jeweiligen Rechner unter einem Lesekonto starten. Die Option `-sources` begrenzt die lokal zulässigen Quellen. Für Dateiquellen gelten die [festen Lesepfade](Dienste.md#feste-lesepfade). Eine Datenquelle pro Server nur einmal betreiben.
 3. In der Zentrale den Server einschalten und die einzelnen Quellen prüfen. Später erkannte Dienste lassen sich direkt im Web hinzufügen. Bereits lokal zugelassene Quellen starten dann beim nächsten Abruf.
 

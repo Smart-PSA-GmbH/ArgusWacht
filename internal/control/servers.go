@@ -293,6 +293,18 @@ type ServerChange struct {
 // Configure atomically persists the connection, grants and switches. A new
 // or changed connection always requires a second, explicit activation.
 func (c *Control) Configure(change ServerChange, serverCA []byte) ([]byte, error) {
+	return c.configure(change, serverCA, nil)
+}
+
+// PairCollector pins the client certificate approved in the pairing session.
+// The certificate comes from TLS and is never read from a ServerChange.
+func (c *Control) PairCollector(revision int, name string, der []byte) error {
+	change := ServerChange{Revision: revision, Operation: "pair", Server: Registration{Host: policy.Host{Name: name}}}
+	_, err := c.configure(change, nil, der)
+	return err
+}
+
+func (c *Control) configure(change ServerChange, serverCA, pairedDER []byte) ([]byte, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	next := c.current
@@ -379,14 +391,21 @@ func (c *Control) Configure(change ServerChange, serverCA []byte) ([]byte, error
 	case "remove":
 		delete(next.Servers, name)
 		next.removeWatches(name)
-	case "enroll":
+	case "enroll", "pair":
 		if c.demo || old.Method != "collector" {
 			return nil, errors.New("Zertifikate sind nur für echte Sammler verfügbar")
 		}
-		var err error
-		bundle, old.Certificate, err = identity.Enroll(serverCA, name)
-		if err != nil {
-			return nil, errors.New("Zertifikat konnte nicht ausgestellt werden")
+		if change.Operation == "pair" {
+			if !identity.ValidCollector(name, pairedDER) {
+				return nil, errors.New("Ungültiges Clientzertifikat für diese Kopplung")
+			}
+			old.Certificate = bytes.Clone(pairedDER)
+		} else {
+			var err error
+			bundle, old.Certificate, err = identity.Enroll(serverCA, name)
+			if err != nil {
+				return nil, errors.New("Zertifikat konnte nicht ausgestellt werden")
+			}
 		}
 		next.Servers[name] = old
 	default:

@@ -37,6 +37,7 @@ import (
 	"feuerwache.local/monitor/internal/link"
 	"feuerwache.local/monitor/internal/localai"
 	"feuerwache.local/monitor/internal/monitor"
+	"feuerwache.local/monitor/internal/pairing"
 	"feuerwache.local/monitor/internal/policy"
 	"feuerwache.local/monitor/internal/provider"
 	"feuerwache.local/monitor/internal/remote"
@@ -397,6 +398,12 @@ func runCommand(ctx context.Context, args []string, out io.Writer, installed *in
 		listeners = append(listeners, ln)
 	}
 	if !isDemo {
+		if collectorAddress != "" && password != "" {
+			learning.Pairing, err = pairing.Attach(ctx, servers[0], cfg, collectorAddress, serverCA)
+			if err != nil {
+				log.Warn("Client-Kopplung nicht verfügbar", "error", err)
+			}
+		}
 		archive, err = incidents.Open(state)
 		if err != nil {
 			return err

@@ -15,7 +15,7 @@ Weitere Starts mit demselben Programm verwenden die gespeicherte Rolle. Die Webe
 
 ## Aus dem Quellcode installieren
 
-Auf Linux mit systemd oder macOS (jeweils AMD64 oder ARM64) im eigenen Benutzerkonto beginnen. Bei einem vorhandenen Klon reicht der letzte Befehl im Projektordner. Für einen **Client** zuerst das persönliche Zertifikat-ZIP [in der Zentrale herunterladen](#zuerst-den-server-einrichten) und geschützt auf den Zielrechner übertragen.
+Auf Linux mit systemd oder macOS (jeweils AMD64 oder ARM64) im eigenen Benutzerkonto beginnen. Bei einem vorhandenen Klon reicht der letzte Befehl im Projektordner. Für einen **Client** den Rechner zuerst [in der Zentrale anlegen](#zuerst-den-server-einrichten).
 
 ```sh
 git clone https://github.com/Smart-PSA-GmbH/ArgusWacht.git
@@ -25,11 +25,23 @@ cd ArgusWacht
 
 Das [Skript](../../install.sh) liest die Mindestversion aus `go.mod`. Fehlt ein passendes Go, lädt es die zur Plattform passende Version von [go.dev](https://go.dev/dl/), prüft vor dem Entpacken die hinterlegte SHA-256-Prüfsumme und installiert Go unter `~/.local/share/arguswacht/` oder `$XDG_DATA_HOME/arguswacht/`. Weitere Aufrufe verwenden diese Kopie wieder. Die systemweite Go-Installation und der Suchpfad bleiben unverändert.
 
-Für den ersten Build braucht ihr Internetzugriff auf die Go-Module. Bei fehlenden Download-Werkzeugen bietet das Skript unter Linux im Terminal die Installation über APT oder DNF an. Nach dem Build ruft es den Dienstassistenten mit `sudo` auf. Für eine Installation im eigenen Benutzerkonto ohne Dienst `./install.sh --no-service` verwenden.
+Für den ersten Build braucht ihr Internetzugriff auf die Go-Module. Bei fehlenden Download-Werkzeugen bietet das Skript unter Linux im Terminal die Installation über APT oder DNF an. Startet das Skript ohne vorangestelltes `sudo`. Nach dem Build ruft es den Dienstassistenten selbst mit `sudo` auf. Für eine Installation im eigenen Benutzerkonto ohne Dienst `./install.sh --no-service` verwenden.
+
+## Client per Nummer koppeln
+
+Der Terminal-Installer unter Linux und Windows kann einen neuen Client ohne Dateitransfer einrichten. Zentrale und Installer müssen die Kopplung unterstützen. Vor dem ersten Build auf langsameren Rechnern zunächst `./install.sh` starten und **2 Client** wählen. Dann läuft die Wartezeit für den Download und den Build außerhalb der fünf Minuten.
+
+1. In der Zentrale unter **Server → Einrichten** am vorgesehenen Rechner **Kopplung starten** wählen. Pro Zentrale kann jeweils eine Kopplung für fünf Minuten offen sein.
+2. Im bereits geöffneten Installer die vollständige **Kopplungsadresse** aus der Zentrale einfügen. Alternativ den angezeigten Befehl für `./install.sh` oder Windows PowerShell kopieren. Der Befehl enthält die Adresse der Zentrale, ihren CA-Fingerabdruck, den Alias, eine zeitlich begrenzte Kennung und die ausgewählten Quellen. Bei einer fertigen Linux-Programmdatei `sudo ./monitor install` starten, **Client** wählen und die Kopplungsadresse einfügen.
+3. Dienstkonto und Installationsordner wählen. Der Client erzeugt seinen privaten Schlüssel lokal und verbindet sich über den Client-Port der Zentrale (standardmäßig TCP 9443). Die Zentrale zeigt die ankommende IP-Adresse und dieselbe achtstellige Nummer wie der Client.
+4. **Alle acht Ziffern vergleichen.** Nur bei Übereinstimmung auf dem vorgesehenen Rechner **Nummer stimmt überein · Koppeln** in der Zentrale anklicken. Bei abweichenden Nummern oder unbekannten Anfragen abbrechen. Für einen neuen Versuch eine neue Kopplungsadresse holen.
+5. Den vom Installer ausgegebenen Startbefehl ausführen, in der Zentrale die Überwachung einschalten und den ersten Kontakt prüfen.
+
+Die Zentrale speichert das öffentliche Clientzertifikat. Bei **Client neu koppeln** bleibt der bisherige Zugang bis zur Bestätigung gültig. Eine Bestätigung ersetzt ihn und pausiert die Überwachung für diesen Rechner. Bereits funktionierende ZIP-Installationen können unverändert weiterlaufen. Die Browser-Ersteinrichtung auf dem Client und der Docker-Client verwenden weiterhin das ZIP.
 
 ### Linux-Client für SSH, sudo und die Diensteliste
 
-Im Projektordner `./install.sh -sources native` aufrufen. **2 Client** wählen, die Adresse der Zentrale mit Port und den vollständigen Pfad zum ungeöffneten ZIP eingeben. Die Quellenauswahl ist damit erledigt. **1 Eigenes Dienstkonto** wählen und den vorgeschlagenen Ordner bestätigen. Nach erfolgreicher Registrierung den Dienst starten und prüfen.
+Im Projektordner `./install.sh -sources native` aufrufen. **2 Client** wählen und die Kopplungsadresse einfügen. Für den ZIP-Weg die Serveradresse mit Port und danach den vollständigen Pfad zur ungeöffneten ZIP-Datei eingeben, etwa `/home/benutzer/identity-wache-1.zip`. Die Quellenauswahl ist damit erledigt. **1 Eigenes Dienstkonto** wählen und den vorgeschlagenen Ordner bestätigen. Nach erfolgreicher Registrierung den Dienst starten und prüfen.
 
 ```sh
 sudo systemctl daemon-reload
@@ -55,12 +67,12 @@ Wer ohne Client überwachen möchte, richtet nach Schritt 3 den [Direktzugriff p
 1. **Server** wählen. Die eigene feste LAN-IP oder einen DNS-Namen eingeben, zum Beispiel `10.40.0.10` oder `zentrale.wache.example:9443`. Der Name muss am Server auf eine eigene Netzwerkadresse zeigen. Clients müssen diese Adresse erreichen können. Genau dieser Name oder diese IP steht im neuen Zertifikat. Ohne Portangabe gilt TCP 9443.
 2. **Dienstkonto** und einen neuen Installationsordner wählen. Anschließend den ausgegebenen Startbefehl verwenden. Ohne Dienst im **neuen Ordner** `./monitor start` oder `.\monitor.exe start` ausführen. Die Konfiguration liegt neben dem installierten Programm in `installation.json`. Die Installation kontaktiert keine Clients und startet keine Überwachung.
 3. Am Server die [Webverwaltung](http://127.0.0.1:8787/) öffnen. Benutzername ist `admin`. Das zufällig erzeugte Passwort steht im Installationsordner unter `private/admin-password.txt`. Bei einem bereits belegten Port vor der Installation beispielsweise `monitor install -web 8789` aufrufen. Die Webverwaltung ist beim Assistenten nur lokal erreichbar.
-4. Unter **Server → Server hinzufügen** den Zielrechner mit passendem Betriebssystem anlegen. **Lokaler Sammler mit Zertifikat (Client)** wählen und die gewünschten Quellen markieren. Unter **Einrichten** die Serveradresse ablesen und **Zertifikat erstellen und herunterladen** wählen. Das ZIP enthält den privaten Schlüssel für genau diesen Rechner.
+4. Unter **Server → Server hinzufügen** den Zielrechner mit passendem Betriebssystem anlegen. **Lokaler Sammler mit Zertifikat (Client)** wählen und die gewünschten Quellen markieren. Unter **Einrichten** die [Kopplung starten](#client-per-nummer-koppeln). Als Alternative unter **Alternativ mit Zertifikat-ZIP einrichten** die Serveradresse ablesen und **Zertifikat erstellen und herunterladen** wählen.
 5. [Alarmregeln](Alarmregeln.md) und [GroupAlarm](GroupAlarm.md) auf dem Server konfigurieren. Die beiden HTTPS-Trigger für Alarm und Messenger bleiben bei der Erstinstallation ausgeschaltet. Auf dem Server läuft die adaptive Analyse. Für den [Hybridbetrieb](Ereignis-Transformer.md#hybridbetrieb) vor dem Start die geprüften Dateien `private/model.json` und `private/training.txt` für das Dienstkonto lesbar bereitstellen. Jede Datei funktioniert auch einzeln.
 
 ## Dann die Clients verbinden
 
-1. Programm und das persönliche ZIP geschützt zum Client übertragen. **Client** wählen, die Serveradresse aus Schritt 4 und den Pfad zur ungeöffneten ZIP-Datei eingeben. Keine Webadresse, kein Admin-Passwort und keine GroupAlarm-Daten eingeben. Die Zentrale prüft die tatsächliche Zuordnung beim Verbindungsaufbau.
+1. Den Client [per Nummer koppeln](#client-per-nummer-koppeln) oder das persönliche ZIP mit dem privaten Schlüssel geschützt zum Client übertragen. Für die ZIP-Installation **Client** wählen, die Serveradresse aus Schritt 4 und den Pfad zur ungeöffneten ZIP-Datei eingeben. Keine Webadresse, kein Admin-Passwort und keine GroupAlarm-Daten eingeben. Die Zentrale prüft die tatsächliche Zuordnung beim Verbindungsaufbau.
 2. **auto** lässt die bisher unterstützten Quellen ohne Webprotokolle zu. Nginx und Apache erfordern eine ausdrückliche Auswahl, etwa `native,nginx` oder `native,docker,apache`. Für die Diensteliste und Systemanmeldungen `native` einschließen. Der Client fragt alle zehn Sekunden ab, welche dieser Quellen die Zentrale freigeschaltet hat. Die Zentrale kann über diesen Weg keine beliebigen Pfade oder Befehle vorgeben.
 3. Dienstkonto wählen und den ausgegebenen Startbefehl verwenden. Anschließend die Überwachung in der Zentrale einschalten. Unter **Server → Einrichten** den Kontakt und den Zustand jeder Quelle prüfen. Erkannte Dienste bleiben einzeln schaltbar. Die ZIP-Kopie nach der Einrichtung geschützt entfernen.
 4. Für Nginx, Apache, Docker, MQTT, Kubernetes, Keycloak, Anwendungsereignisse und Fail2Ban bzw. IPBan die [festen Lesepfade](Dienste.md#feste-lesepfade) beachten. Ein laufender Dienst allein liefert noch keine Auditereignisse. Fehlt ein Export, muss ihn der jeweilige Betreiber einrichten. Nach einer Dateirotation die Leserechte kontrollieren.

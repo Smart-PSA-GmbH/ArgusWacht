@@ -6,6 +6,9 @@ package identity
 import (
 	"archive/zip"
 	"bytes"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
@@ -122,6 +125,93 @@ func TestEnrollmentValidation(t *testing.T) {
 		if zip, der, err := Enroll(invalid, "valid"); err == nil || zip != nil || der != nil {
 			t.Error("issued a bundle with invalid or extraneous CA data")
 		}
+	}
+}
+
+func TestLocalCollectorBundle(t *testing.T) {
+	ca, _, _ := enrollmentSite(t)
+	const name = "client-1"
+	cert, err := NewCollector(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cert.Leaf == nil || !bytes.Equal(cert.Leaf.Raw, cert.Certificate[0]) || !ValidCollector(name, cert.Leaf.Raw) {
+		t.Fatal("collector identity missing or inconsistent")
+	}
+	bundle, err := CollectorBundle(ca, cert)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(t.TempDir(), "identity")
+	if got, err := ImportClientData(bundle, dir); got != name || err != nil {
+		t.Fatalf("unexpected import %q: %v", got, err)
+	}
+	cfg, err := Client(dir)
+	if err != nil || !bytes.Equal(cfg.Certificates[0].Certificate[0], cert.Leaf.Raw) {
+		t.Fatalf("client failed to reload the paired identity: %v", err)
+	}
+	if data, err := CollectorBundle(nil, cert); err == nil || data != nil {
+		t.Fatal("bundled without a valid site CA")
+	}
+	other, err := NewCollector(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, invalid := range []tls.Certificate{
+		{},
+		{Certificate: cert.Certificate},
+		{Certificate: cert.Certificate, PrivateKey: other.PrivateKey, Leaf: other.Leaf},
+		{Certificate: [][]byte{cert.Leaf.Raw, other.Leaf.Raw}, PrivateKey: cert.PrivateKey},
+	} {
+		if data, err := CollectorBundle(ca, invalid); err == nil || data != nil {
+			t.Fatal("bundled missing, mismatched or extra credentials")
+		}
+	}
+}
+
+func TestPairingRequiresMatchingClientLeaf(t *testing.T) {
+	const name = "client-2"
+	cert, err := NewCollector(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	broken := bytes.Clone(cert.Leaf.Raw)
+	broken[len(broken)-1] ^= 1
+	if ValidCollector("other", cert.Leaf.Raw) || ValidCollector(name, nil) || ValidCollector(name, broken) {
+		t.Fatal("accepted a different alias, missing certificate or bad signature")
+	}
+	reject := func(t *testing.T, leaf x509.Certificate, key *ecdsa.PrivateKey) {
+		t.Helper()
+		leaf.PublicKey = key.Public()
+		der, err := x509.CreateCertificate(rand.Reader, &leaf, &leaf, key.Public(), key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ValidCollector(name, der) {
+			t.Fatal("invalid collector accepted")
+		}
+	}
+	t.Run("other curve", func(t *testing.T) {
+		key, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reject(t, *cert.Leaf, key)
+	})
+	now := time.Now()
+	for reason, mutate := range map[string]func(*x509.Certificate){
+		"expired":            func(c *x509.Certificate) { c.NotAfter = now.Add(-time.Second) },
+		"future":             func(c *x509.Certificate) { c.NotBefore = now.Add(time.Hour) },
+		"excessive lifetime": func(c *x509.Certificate) { c.NotAfter = now.AddDate(2, 0, 0) },
+		"ca":                 func(c *x509.Certificate) { c.IsCA = true },
+		"server":             func(c *x509.Certificate) { c.ExtKeyUsage = []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth} },
+		"extra usage":        func(c *x509.Certificate) { c.KeyUsage |= x509.KeyUsageCertSign },
+	} {
+		t.Run(reason, func(t *testing.T) {
+			leaf := *cert.Leaf
+			mutate(&leaf)
+			reject(t, leaf, cert.PrivateKey.(*ecdsa.PrivateKey))
+		})
 	}
 }
 
