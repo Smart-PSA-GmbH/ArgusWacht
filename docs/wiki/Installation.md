@@ -13,9 +13,35 @@ Für einen [Release-Kandidaten](Rollout.md) das passende Paket in einen neuen, g
 
 Weitere Starts mit demselben Programm verwenden die gespeicherte Rolle. Die Webeinrichtung speichert das gesamte Verzeichnis `arguswacht-data/` neben der Programmdatei. Dieses Verzeichnis beim Update behalten. Für [Docker](../docker.md) gelten die HTTPS-Adresse und der Datenpfad im Volume.
 
+## Aus dem Quellcode installieren
+
+Auf Linux mit systemd oder macOS (jeweils AMD64 oder ARM64) im eigenen Benutzerkonto beginnen. Bei einem vorhandenen Klon reicht der letzte Befehl im Projektordner. Für einen **Client** zuerst das persönliche Zertifikat-ZIP [in der Zentrale herunterladen](#zuerst-den-server-einrichten) und geschützt auf den Zielrechner übertragen.
+
+```sh
+git clone https://github.com/Smart-PSA-GmbH/ArgusWacht.git
+cd ArgusWacht
+./install.sh
+```
+
+Das [Skript](../../install.sh) liest die Mindestversion aus `go.mod`. Fehlt ein passendes Go, lädt es die zur Plattform passende Version von [go.dev](https://go.dev/dl/), prüft vor dem Entpacken die hinterlegte SHA-256-Prüfsumme und installiert Go unter `~/.local/share/arguswacht/` oder `$XDG_DATA_HOME/arguswacht/`. Weitere Aufrufe verwenden diese Kopie wieder. Die systemweite Go-Installation und der Suchpfad bleiben unverändert.
+
+Für den ersten Build braucht ihr Internetzugriff auf die Go-Module. Bei fehlenden Download-Werkzeugen bietet das Skript unter Linux im Terminal die Installation über APT oder DNF an. Nach dem Build ruft es den Dienstassistenten mit `sudo` auf. Für eine Installation im eigenen Benutzerkonto ohne Dienst `./install.sh --no-service` verwenden.
+
+### Linux-Client für SSH, sudo und die Diensteliste
+
+Im Projektordner `./install.sh -sources native` aufrufen. **2 Client** wählen, die Adresse der Zentrale mit Port und den vollständigen Pfad zum ungeöffneten ZIP eingeben. Die Quellenauswahl ist damit erledigt. **1 Eigenes Dienstkonto** wählen und den vorgeschlagenen Ordner bestätigen. Nach erfolgreicher Registrierung den Dienst starten und prüfen.
+
+```sh
+sudo systemctl daemon-reload
+sudo systemctl enable --now smart-psa-client.service
+sudo systemctl status smart-psa-client.service --no-pager
+```
+
+In der Zentrale **Systemanmeldungen** aktivieren und unter **Server → Einrichten** den Kontakt kontrollieren. Weitere Hinweise zu [Quellen und Leserechten](#dann-die-clients-verbinden) beachten.
+
 ## Installation als Systemdienst
 
-Für eine neue Installation auf jedem Rechner das passende Programm starten. Für den Systemdienst auf Linux und macOS `sudo ./monitor install` verwenden. Unter Windows eine administrative PowerShell öffnen und `.\monitor.exe install` aufrufen. Ohne Dienst reicht `./monitor install` oder `.\monitor.exe install` aus einem normalen Benutzerkonto. Wer aus dem Quellcode baut, erstellt das Programm vorab mit `go build -trimpath -o monitor .` bzw. `go build -trimpath -o monitor.exe .`.
+Mit einem **fertigen Programm** für eine neue Installation auf Linux und macOS `sudo ./monitor install` verwenden. Das Skript `./install.sh` übernimmt diesen Schritt bereits. Unter Windows eine administrative PowerShell öffnen und `.\monitor.exe install` aufrufen. Ohne Dienst reicht `./monitor install` oder `.\monitor.exe install` aus einem normalen Benutzerkonto. Für den manuellen Build mit vorhandenem Go vorab `go build -trimpath -o monitor .` bzw. `go build -trimpath -o monitor.exe .` ausführen.
 
 | Rolle | Aufgabe | Plattformen |
 | --- | --- | --- |

@@ -6,6 +6,18 @@ ArgusWacht ist eine lokale IT-Überwachung für **Feuerwehren und Leitstellen**.
 
 **[Handbuch](docs/wiki/Home.md) · [GitHub-Wiki](https://github.com/Smart-PSA-GmbH/ArgusWacht/wiki) · [Release-Kandidaten](docs/wiki/Rollout.md) · [Docker Compose](docs/docker.md) · [Installation als Dienst](docs/wiki/Installation.md)**
 
+## Aus dem Quellcode installieren
+
+Unter Linux mit systemd oder auf dem Mac im eigenen Benutzerkonto starten.
+
+```sh
+git clone https://github.com/Smart-PSA-GmbH/ArgusWacht.git
+cd ArgusWacht
+./install.sh
+```
+
+Das [Installationsskript](docs/wiki/Installation.md#aus-dem-quellcode-installieren) prüft Go, installiert bei Bedarf eine eigene Kopie für ArgusWacht und startet den Einrichtungsdialog. Unter Linux wählt ihr **Zentrale** oder **Client**, auf dem Mac **Zentrale**. Für einen Client vorab das Zertifikat-ZIP in der Zentrale erstellen. Den Dienst anschließend mit dem angezeigten Befehl starten.
+
 ## Lokal ausprobieren
 
 Im Projektverzeichnis mit Go ab 1.26.0 starten und [http://127.0.0.1:8787](http://127.0.0.1:8787/) öffnen.
