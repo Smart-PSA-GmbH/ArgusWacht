@@ -1,8 +1,8 @@
 # ArgusWacht
 
-**100% Open Source und absolut kostenfrei** · [MIT-Lizenz](LICENSE)
+**100 % Open Source. 0 € Lizenzkosten.** · [MIT-Lizenz](LICENSE)
 
-ArgusWacht überwacht Linux- und Windows-Server für Feuerwehren. Die Zentrale läuft im eigenen Netz. Sie erkennt auffällige Anmeldungen, verknüpft Ereignisse über mehrere Dienste hinweg und meldet Server- und Dienstausfälle.
+ArgusWacht überwacht die IT eurer Feuerwehr direkt vor Ort. Die Zentrale erkennt auffällige Anmeldungen, verknüpft Ereignisse über mehrere Dienste hinweg und meldet Ausfälle. Ihr könnt weitere Linux- und Windows-Server einbinden, ohne zusätzliche Lizenzen zu kaufen.
 
 **[Handbuch](docs/wiki/Home.md) · [GitHub-Wiki](https://github.com/Smart-PSA-GmbH/ArgusWacht/wiki) · [Release-Kandidaten](docs/wiki/Rollout.md) · [Docker Compose](docs/docker.md) · [Installation als Dienst](docs/wiki/Installation.md)**
 
