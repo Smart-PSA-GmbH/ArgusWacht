@@ -14,7 +14,7 @@ Die Einstufung **Kritisch** und ein tatsächlich versuchter Alarmversand sind be
 
 ## Gerät anmelden
 
-1. Im Browser als Administrator **GroupAlarm → Lokale Alarmierung per App → QR-Code und Geräte** öffnen. Eine feste private IPv4-Adresse auswählen, die aus dem WLAN der Wache erreichbar ist. Die lokale Alarmierung einschalten. In Docker ist dies die konfigurierte IP des Hosts.
+1. Im Browser als Administrator **GroupAlarm → Lokale Alarmierung per App → QR-Code und Geräte** öffnen. Eine feste private IPv4-Adresse auswählen, die aus dem WLAN der Feuerwehr oder Leitstelle erreichbar ist. Die lokale Alarmierung einschalten. In Docker ist dies die konfigurierte IP des Hosts.
 2. Einen technischen Gerätealias ohne Personenbezug vergeben, etwa `wache-tablet-1`. Für jedes Gerät einen eigenen QR-Code erzeugen. Dieser gilt zwei Minuten, ist einmal verwendbar und ersetzt einen zuvor ausgestellten Code.
 3. Das Gerät mit dem internen WLAN verbinden. In ArgusWacht **QR-Code scannen** wählen, die Adresse prüfen und die Kopplung bestätigen. Auf dem iPhone bei einem Build mit Local Push den exakten WLAN-Namen eintragen. Kamera, lokalen Netzwerkzugriff und Mitteilungen erlauben.
 4. In der App den Verbindungszustand und in der Zentrale den letzten Kontakt prüfen. Bei Gerätewechsel oder Verlust in der Zentrale **Zugang entziehen**. **Kopplung löschen** entfernt den lokalen Zugang vom Telefon.
@@ -57,7 +57,7 @@ ruby ios/configure_alarm.rb --local-push --critical-alerts
 open ios/Runner.xcworkspace
 ```
 
-Vor der Verwendung auf einer Wache den vollständigen Ablauf mit einer isolierten Testzentrale und einem Test-Endpunkt prüfen. Dazu zählen ein erfolgreicher Versand ohne App-Meldung, ein abgelehnter Alarm, ein Timeout, ein gesperrtes Gerät, Stromsparmodus, ein unterbrochener Internetzugang bei intaktem WLAN, erneute Verbindung und Gerätewiderruf. Keine produktiven Alarm-Flows für diese Übung verwenden.
+Vor dem Einsatz bei einer Feuerwehr oder in einer Leitstelle den vollständigen Ablauf mit einer isolierten Testzentrale und einem Test-Endpunkt prüfen. Dazu zählen ein erfolgreicher Versand ohne App-Meldung, ein abgelehnter Alarm, ein Timeout, ein gesperrtes Gerät, Stromsparmodus, ein unterbrochener Internetzugang bei intaktem WLAN, erneute Verbindung und Gerätewiderruf. Keine produktiven Alarm-Flows für diese Übung verwenden.
 
 ## Mobile Release-Kandidaten
 

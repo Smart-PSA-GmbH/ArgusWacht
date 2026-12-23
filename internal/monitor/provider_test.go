@@ -60,3 +60,25 @@ func TestProviderCustomRoutesAndCriticalFallback(t *testing.T) {
 	checkWarning(t, messages[0], "provider_escalation")
 	checkWarning(t, messages[1], "provider_recovered")
 }
+
+func TestProviderOverrideTakesPrecedenceOverGlobalRules(t *testing.T) {
+	var messages, alarms []flow.Alert
+	cfg := testRules{&fakeSettings{send: captureAlerts(&alarms), messenger: captureAlerts(&messages)}, policy.Rules{
+		"provider_unavailable": {Route: "local"},
+		"provider_escalation":  {Route: "local", Threshold: 30},
+	}}
+	m := archivedMonitor(t, t.TempDir(), testHosts, cfg)
+	custom := policy.Rules{
+		"provider_unavailable": {Route: "messenger"},
+		"provider_escalation":  {Route: "alarm", Threshold: 5},
+		"provider_recovered":   {Route: "local"},
+	}
+	for i, status := range []string{"outage", "escalated", "operational"} {
+		at := time.Now().UTC().Add(time.Duration(i) * time.Minute * 5)
+		m.ProviderStatus(t.Context(), provider.Change{ID: "alamos", Name: "Alamos", At: at, Status: status, Rules: custom})
+		m.ProviderStatus(t.Context(), provider.Change{ID: "ise", Name: "iSE", At: at, Status: status})
+	}
+	if len(messages) != 1 || len(alarms) != 1 || messages[0].Host != "Anbieter · Alamos" || alarms[0].Host != messages[0].Host || messages[0].Reason != "provider_unavailable" || alarms[0].Reason != "provider_escalation" {
+		t.Fatalf("unexpected delivery: %+v %+v", messages, alarms)
+	}
+}

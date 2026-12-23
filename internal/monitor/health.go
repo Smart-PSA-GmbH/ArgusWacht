@@ -49,7 +49,7 @@ func (m *Monitor) SourceStatus(ctx context.Context, host, source, status string,
 	default:
 		return
 	}
-	m.recordHealth(ctx, h, source, status, code, reason, at)
+	m.recordHealth(ctx, h, source, status, code, reason, at, nil)
 }
 
 // ProviderStatus handles only published changes from the fixed catalog. A
@@ -73,12 +73,11 @@ func (m *Monitor) ProviderStatus(ctx context.Context, change provider.Change) {
 		return
 	}
 	h := policy.Host{Name: "Anbieter · " + change.Name, Platform: "provider"}
-	m.recordHealth(ctx, h, "provider", status, code, reason, change.At)
+	m.recordHealth(ctx, h, "provider", status, code, reason, change.At, change.Rules)
 }
 
-func (m *Monitor) recordHealth(ctx context.Context, h policy.Host, source, status, code, reason string, at time.Time) {
-	var rules policy.Rules
-	if config, ok := m.cfg.(interface{ Rules() policy.Rules }); ok {
+func (m *Monitor) recordHealth(ctx context.Context, h policy.Host, source, status, code, reason string, at time.Time, rules policy.Rules) {
+	if config, ok := m.cfg.(interface{ Rules() policy.Rules }); ok && rules == nil {
 		rules = config.Rules()
 	}
 	n := m.healthNotice(h, source, status, code, reason, at, rules)

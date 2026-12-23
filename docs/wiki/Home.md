@@ -3,7 +3,7 @@
 
 # ArgusWacht – Handbuch
 
-ArgusWacht wertet Anmeldungen, Anwendungsereignisse und Ausfälle im eigenen Netz aus. Die Zentrale verwaltet Server, Regeln, Lernprofile und Benachrichtigungen. Sie kann auch freigegebene externe Server über SSH überwachen.
+Mit ArgusWacht überwachen Feuerwehren und Leitstellen ihre IT vor Ort. Die Software wertet Anmeldungen, Anwendungsereignisse und Ausfälle im eigenen Netz aus. Die Zentrale verwaltet Server, Regeln, Lernprofile und Benachrichtigungen. Sie kann auch freigegebene externe Server über SSH überwachen.
 
 **Zum Ausprobieren** genügt die [lokale Demo](Demo.md). Sie zeigt Beispieldaten ohne Verbindung zu Zielservern oder GroupAlarm.
 

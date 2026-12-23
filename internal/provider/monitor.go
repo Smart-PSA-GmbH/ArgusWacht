@@ -27,16 +27,18 @@ var ErrConflict = errors.New("Anbieter-Einstellungen wurden geändert. Bitte neu
 var errSettings = errors.New("Anbieter-Einstellungen und private Dateirechte prüfen")
 
 type Provider struct {
-	ID        string    `json:"id"`
-	Name      string    `json:"name"`
-	URL       string    `json:"url"`
-	Scope     string    `json:"scope"`
-	Enabled   bool      `json:"enabled"`
-	Status    string    `json:"status"`
-	CheckedAt time.Time `json:"checked_at,omitzero"`
-	UpdatedAt time.Time `json:"updated_at,omitzero"`
-	Affected  []string  `json:"affected,omitempty"`
-	Failed    bool      `json:"failed,omitempty"`
+	SupportsOutageOnly bool      `json:"supports_outage_only"`
+	Rules              *Rules    `json:"rules,omitempty"`
+	ID                 string    `json:"id"`
+	Name               string    `json:"name"`
+	URL                string    `json:"url"`
+	Scope              string    `json:"scope"`
+	Enabled            bool      `json:"enabled"`
+	Status             string    `json:"status"`
+	CheckedAt          time.Time `json:"checked_at,omitzero"`
+	UpdatedAt          time.Time `json:"updated_at,omitzero"`
+	Affected           []string  `json:"affected,omitempty"`
+	Failed             bool      `json:"failed,omitempty"`
 }
 
 type View struct {
@@ -48,6 +50,7 @@ type View struct {
 
 // Only fixed labels and normalized statuses leave this package in a notification.
 type Change struct {
+	Rules            policy.Rules
 	ID, Name, Status string
 	At               time.Time
 }
@@ -99,8 +102,9 @@ func (i incident) observe(status string, now time.Time, delay time.Duration) (in
 	return i, ""
 }
 
-// Only opted-in IDs and incident markers go to disk, never feed contents.
+// Keep rule overrides independent from monitoring and never store feed contents.
 type settings struct {
+	Rules    map[string]Rules    `json:"rules,omitempty"`
 	Revision int                 `json:"revision"`
 	Enabled  map[string]incident `json:"enabled"`
 }
@@ -128,8 +132,12 @@ func Open(dir string, demo bool) (*Monitor, error) {
 		items: make(map[string]*watch), client: newClient(),
 	}
 	for _, src := range catalog {
+		pageURL := src.base + "/"
+		if src.path == convoyPlan {
+			pageURL = src.base + "/status"
+		}
 		m.items[src.id] = &watch{
-			view:    Provider{ID: src.id, Name: src.name, URL: src.base + "/", Scope: src.scope, Status: "disabled"},
+			view:    Provider{ID: src.id, Name: src.name, URL: pageURL, Scope: src.scope, Status: "disabled", SupportsOutageOnly: src.path != instatus},
 			changed: make(chan struct{}),
 		}
 	}
@@ -158,6 +166,11 @@ func Open(dir string, demo bool) (*Monitor, error) {
 	if err != nil || policy.DecodeJSON(raw, &cfg) != nil || cfg.Revision < 1 || cfg.Revision == math.MaxInt || cfg.Enabled == nil {
 		return nil, errSettings
 	}
+	for id, rules := range cfg.Rules {
+		if item := m.items[id]; item == nil || rules.validate(item.view) != nil {
+			return nil, errSettings
+		}
+	}
 	for id, marker := range cfg.Enabled {
 		item := m.items[id]
 		if item == nil || !marker.valid() {
@@ -180,6 +193,9 @@ func (m *Monitor) view() View {
 	for _, src := range catalog {
 		p := m.items[src.id].view
 		p.Affected = slices.Clone(p.Affected)
+		if rules, ok := m.cfg.Rules[src.id]; ok {
+			p.Rules = &rules
+		}
 		v.Providers = append(v.Providers, p)
 	}
 	return v
@@ -223,7 +239,9 @@ func (m *Monitor) Set(revision int, id string, enabled bool) (View, error) {
 	case revision >= math.MaxInt-1:
 		return View{}, errSettings
 	}
-	next := settings{revision + 1, maps.Clone(m.cfg.Enabled)}
+	next := m.cfg
+	next.Revision++
+	next.Enabled = maps.Clone(next.Enabled)
 	status := "disabled"
 	if enabled {
 		next.Enabled[id] = incident{State: "clear"}
@@ -240,7 +258,7 @@ func (m *Monitor) Set(revision int, id string, enabled bool) (View, error) {
 	close(item.changed)
 	item.changed = make(chan struct{})
 	p := item.view
-	item.view = Provider{ID: p.ID, Name: p.Name, URL: p.URL, Scope: p.Scope, Enabled: enabled, Status: status}
+	item.view = Provider{ID: p.ID, Name: p.Name, URL: p.URL, Scope: p.Scope, Enabled: enabled, Status: status, SupportsOutageOnly: p.SupportsOutageOnly}
 	return m.view(), nil
 }
 
@@ -318,9 +336,19 @@ func (m *Monitor) record(ctx context.Context, item *watch, generation chan struc
 		result = report{status: "unknown"}
 	}
 	before := m.cfg.Enabled[p.ID]
-	after, notification := before.observe(result.status, p.CheckedAt, delay)
+	observed := result.status
+	rules, custom := m.cfg.Rules[p.ID]
+	if custom {
+		delay = time.Duration(rules.Minutes) * time.Minute
+		if rules.OutageOnly && observed == "degraded" {
+			// A partial recovery cannot confirm a full outage or claim normal operation.
+			observed = "unknown"
+		}
+	}
+	after, notification := before.observe(observed, p.CheckedAt, delay)
 	if before != after {
-		next := settings{m.cfg.Revision, maps.Clone(m.cfg.Enabled)}
+		next := m.cfg
+		next.Enabled = maps.Clone(next.Enabled)
 		next.Enabled[p.ID] = after
 		if m.commit(next) != nil {
 			// A local write failure also interrupts a pending confirmation.
@@ -334,5 +362,9 @@ func (m *Monitor) record(ctx context.Context, item *watch, generation chan struc
 		return Change{}, false
 	}
 	p.UpdatedAt, p.Failed, p.Status, p.Affected = p.CheckedAt, false, result.status, result.affected
-	return Change{p.ID, p.Name, notification, p.CheckedAt}, notification != ""
+	change := Change{ID: p.ID, Name: p.Name, Status: notification, At: p.CheckedAt}
+	if custom && notification != "" {
+		change.Rules = rules.policy()
+	}
+	return change, notification != ""
 }

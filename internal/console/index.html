@@ -111,14 +111,44 @@
               <span>Abfrage</span>
               <input type="checkbox" class="switch" role="switch" />
             </label>
+            <details class="providerRules">
+              <summary>
+                <strong class="providerMode"></strong>
+                <span class="providerPlan"></span>
+              </summary>
+              <form autocomplete="off">
+                <fieldset>
+                  <div class="providerFields">
+                    <label>Auslöser
+                      <select name="trigger">
+                        <option value="all">Einschränkung oder Ausfall</option>
+                        <option value="outage">Nur Ausfall</option>
+                      </select>
+                    </label>
+                    <label>Erste Meldung<select name="warning"></select></label>
+                    <label>Frist in Minuten<input type="number" name="minutes" min="5" max="1440" step="1" required /></label>
+                    <label>Nach Bestätigung<select name="alarm"></select></label>
+                    <label>Entwarnung<select name="recovery"></select></label>
+                  </div>
+                  <p class="providerTriggerHelp minor" hidden>Diese Statusseite unterscheidet Einschränkungen und Ausfälle nicht.</p>
+                  <p class="minor">Die erste Meldung erfolgt beim nächsten festgestellten Vorfall. Erst ein neuer Abruf nach Ablauf der Frist kann die zweite Meldung auslösen. Die Zentrale prüft alle fünf Minuten.</p>
+                  <div class="actions">
+                    <button class="primary" type="submit">Eigene Regeln speichern</button>
+                    <button type="button" class="textAction" name="discard">Entwurf verwerfen</button>
+                    <button type="button" class="textAction" name="inherit">Globale Regeln verwenden</button>
+                  </div>
+                  <p class="providerEditStatus" role="status"></p>
+                </fieldset>
+              </form>
+            </details>
           </li>
         </template>
         <div class="hint">
           <span>Standardmäßig geht bei einer Einschränkung oder einem Ausfall zuerst eine Messenger-Warnung an die IT.
             Bestätigt eine neue Abfrage nach mindestens fünf Minuten die Störung, folgt ein kritischer Alarm.
             Nach einer Wartung oder einem unbekannten Status beginnt die Frist bei der nächsten bestätigten Störung neu.
-            Die Rückkehr zum Normalbetrieb bleibt standardmäßig lokal. Unter
-            <a class="textAction" href="#rules">Alarmregeln</a> kannst du Frist und Versandwege ändern.
+            Die Rückkehr zum Normalbetrieb bleibt standardmäßig lokal. Die
+            <a class="textAction" href="#rules">globalen Alarmregeln</a> gelten für alle Anbieter ohne eigene Regeln.
             Für den Versand müssen die jeweiligen GroupAlarm-Flows aktiviert sein.</span>
         </div>
       </section>

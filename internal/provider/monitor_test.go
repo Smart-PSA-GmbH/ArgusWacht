@@ -40,7 +40,7 @@ func TestSettings(t *testing.T) {
 	dir := t.TempDir()
 	m := openMonitor(t, dir)
 	view := m.View()
-	if view.Demo || view.IntervalSeconds != 300 || view.Revision != 1 || len(view.Providers) != 6 {
+	if view.Demo || view.IntervalSeconds != 300 || view.Revision != 1 || len(view.Providers) != len(catalog) {
 		t.Fatal(view)
 	}
 	for _, p := range view.Providers {

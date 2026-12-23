@@ -151,7 +151,7 @@ function route() {
   });
   if (page === 'learning') loadLearning();
   if (page === 'providers') loadProviders();
-  else providerRequest?.abort();
+  else if (!$('providerList').hasAttribute('aria-busy')) providerRequest?.abort();
   if (page === 'incidents' && state) loadIncidents();
   else stopIncidents();
   $('clock').hidden = page === 'learning' || page === 'incidents' || page === 'providers';
@@ -1147,7 +1147,97 @@ const providerClasses = {
   degraded: 'hintTag', outage: 'risk', maintenance: 'flow',
 };
 
-function providerRow(row, item, revision, demo) {
+function providerRules(row, item, revision, demo, saved) {
+  const globalRule = code => state.config.rules.find(r => r.code === 'provider_' + code);
+  const effective = item.rules || {
+    warning: globalRule('unavailable').route,
+    alarm: globalRule('escalation').route,
+    minutes: globalRule('escalation').threshold,
+    recovery: globalRule('recovered').route,
+    outage_only: false,
+  };
+  const { warning, alarm, minutes, recovery, outage_only } = effective;
+  const mode = item.rules ? 'Eigene Regeln' : 'Globale Regeln';
+  const delivery = value => value === 'local' ? 'nur lokal' : 'per ' + routeLabels[value];
+  const plan = [
+    outage_only ? 'Nur Ausfall' : 'Einschränkung oder Ausfall',
+    'Sofort ' + delivery(warning),
+    'Ab ' + minutes + ' Min. ' + delivery(alarm),
+    'Entwarnung ' + delivery(recovery),
+  ].join(' · ');
+  row.querySelector('.providerMode').textContent = mode;
+  row.querySelector('.providerPlan').textContent = plan;
+  row.querySelector('summary').setAttribute('aria-label', item.name + ' · ' + mode + ' · ' + plan);
+  const form = row.querySelector('form');
+  const fields = form.elements;
+  const submit = form.querySelector('[type="submit"]');
+  const status = form.querySelector('.providerEditStatus');
+  for (const select of [fields.warning, fields.alarm, fields.recovery]) {
+    if (!select.length) {
+      for (const [value, title] of Object.entries(routeLabels)) select.append(new Option(title, value));
+    }
+  }
+  form.querySelector('fieldset').disabled = demo;
+  form.setAttribute('aria-label', 'Alarmregeln für ' + item.name);
+  const supportsOutage = !!item.supports_outage_only;
+  fields.trigger.disabled = !supportsOutage;
+  row.querySelector('.providerTriggerHelp').hidden = supportsOutage;
+  fields.inherit.hidden = !item.rules;
+  const signature = JSON.stringify([!!item.rules, warning, alarm, minutes, recovery, outage_only]);
+  // Keep the draft and its starting values while the status panel refreshes.
+  function restore() {
+    fields.trigger.value = outage_only ? 'outage' : 'all';
+    fields.warning.value = warning;
+    fields.alarm.value = alarm;
+    fields.minutes.value = minutes;
+    fields.recovery.value = recovery;
+    delete form.dataset.original;
+    update();
+  }
+  function update() {
+    const dirty = !!form.dataset.original;
+    const conflict = dirty && form.dataset.original !== signature;
+    fields.discard.hidden = !dirty;
+    submit.disabled = !!item.rules && !dirty;
+    status.textContent = conflict
+      ? 'Die Regeln wurden inzwischen geändert. Vergleiche deinen Entwurf mit dem aktuellen Stand in der Überschrift.'
+      : dirty ? 'Noch nicht gespeichert' : '';
+  }
+  if (saved || !form.dataset.original) restore();
+  else update();
+  form.oninput = form.onchange = () => {
+    form.dataset.original ||= signature;
+    update();
+  };
+  fields.discard.onclick = restore;
+  function apply(change) {
+    if (demo || $('providerList').hasAttribute('aria-busy')) return;
+    if (form.dataset.original && form.dataset.original !== signature &&
+        !confirm('Die Regeln für ' + item.name + ' wurden zwischenzeitlich geändert. Den aktuellen Stand überschreiben?')) return;
+    if (item.enabled && (state.config.enabled || state.config.messenger_enabled) &&
+        !confirm('Echter Versand ist aktiv. Die neuen Regeln gelten sofort für ' + item.name + '. Änderung speichern?')) return;
+    loadProviders({ revision, id: item.id, ...change });
+  }
+  fields.inherit.onclick = () => {
+    if (form.dataset.original && !confirm('Entwurf verwerfen und die globalen Regeln verwenden?')) return;
+    apply({ inherit: true });
+  };
+  form.onsubmit = event => {
+    event.preventDefault();
+    if (submit.disabled) return;
+    apply({
+      rules: {
+        warning: fields.warning.value,
+        alarm: fields.alarm.value,
+        minutes: fields.minutes.valueAsNumber,
+        recovery: fields.recovery.value,
+        outage_only: supportsOutage && fields.trigger.value === 'outage',
+      },
+    });
+  };
+}
+
+function providerRow(row, item, revision, demo, saved) {
   row.querySelector('.providerName').textContent = item.name;
   row.querySelector('.providerScope').textContent = item.scope;
   const link = row.querySelector('a');
@@ -1177,7 +1267,8 @@ function providerRow(row, item, revision, demo) {
       times.push('Zuletzt erfolgreich · ' + new Date(item.updated_at).toLocaleString('de-DE'));
   }
   row.querySelector('.providerTime').textContent = times.join('\n');
-  const control = row.querySelector('input');
+  providerRules(row, item, revision, demo, saved);
+  const control = row.querySelector('.switch');
   control.setAttribute('aria-label', item.name + ' · Status abfragen');
   control.checked = item.enabled;
   control.disabled = demo;
@@ -1185,26 +1276,28 @@ function providerRow(row, item, revision, demo) {
     const enabled = control.checked;
     control.checked = item.enabled;
     if (demo) return;
+    if (enabled && row.querySelector('form').dataset.original &&
+        !confirm('Für ' + item.name + ' gibt es ungespeicherte Regeln. Abfrage mit den zuletzt gespeicherten Regeln einschalten?')) return;
     if (enabled && (state.config.enabled || state.config.messenger_enabled) &&
       !confirm('Auch eine bereits laufende Störung bei ' + item.name + ' kann über GroupAlarm gemeldet werden. Statusabfrage einschalten?')) return;
     loadProviders({ revision, id: item.id, enabled });
   };
 }
 
-function showProviders(data) {
+function showProviders(data, savedID) {
   const demo = data.demo || state.config.demo;
   const list = $('providerList');
   const active = data.providers.filter(p => p.enabled).length;
   $('providerCount').textContent = active + ' von ' + data.providers.length + ' aktiv';
   $('providerNotice').textContent = demo
-    ? 'Demo mit Beispieldaten. Die Schalter sind gesperrt. Es erfolgen keine externen Abfragen.'
+    ? 'Demo mit Beispieldaten. Schalter und Regeln sind schreibgeschützt. Es erfolgen keine externen Abfragen.'
     : 'Alle Abfragen sind anfangs ausgeschaltet. Pro aktivierter Quelle ruft die Zentrale alle ' +
       data.interval_seconds / 60 + ' Minuten den öffentlichen Status per HTTPS ab, auch im Vorschaumodus. ' +
       'Der Anbieter sieht dabei die öffentliche IP-Adresse des Anschlusses. Lokale Protokolle und Zugangsdaten bleiben vor Ort.';
   // Keep the focused switch or link in place while the status changes.
   data.providers.forEach((item, index) => {
     if (!list.children[index]) list.append($('providerTemplate').content.cloneNode(true));
-    providerRow(list.children[index], item, data.revision, demo);
+    providerRow(list.children[index], item, data.revision, demo, item.id === savedID);
   });
   while (list.children.length > data.providers.length) list.lastElementChild.remove();
   $('providerError').hidden = true;
@@ -1224,25 +1317,29 @@ async function loadProviders(change) {
     options.headers['Content-Type'] = 'application/json';
     options.body = JSON.stringify(change);
     $('providerList').setAttribute('aria-busy', 'true');
+    $('providerList').querySelectorAll('fieldset, .switch').forEach(el => { el.disabled = true; });
     $('providerCount').textContent = 'Wird gespeichert …';
   }
   try {
     const data = await request('/api/providers', options);
     if (controller.signal.aborted) return;
-    showProviders(data);
-    if (change) toast(change.enabled ? 'Statusabfrage eingeschaltet' : 'Statusabfrage ausgeschaltet');
+    showProviders(data, change?.rules || change?.inherit ? change.id : null);
+    if (change?.rules) toast('Eigene Alarmregeln gespeichert');
+    else if (change?.inherit) toast('Globale Alarmregeln übernommen');
+    else if (change) toast(change.enabled ? 'Statusabfrage eingeschaltet' : 'Statusabfrage ausgeschaltet');
   } catch (error) {
     if (controller.signal.aborted) return;
-    $('providerList').replaceChildren();
     $('providerCount').textContent = 'Stand unbekannt';
     $('providerError').textContent = change
       ? 'Änderung nicht bestätigt. ' + error.message + ' Bitte den aktuellen Stand erneut abrufen.'
-      : 'Die Zentrale konnte den Anbieterstatus nicht liefern. Die Anzeige wird automatisch erneut geladen.';
+      : 'Der angezeigte Stand kann veraltet sein. Die Zentrale wird automatisch erneut abgefragt.';
     $('providerError').hidden = false;
+    if (change) toast($('providerError').textContent);
   } finally {
     if (providerRequest === controller) {
       providerRequest = null;
       $('providerList').removeAttribute('aria-busy');
+      if (change) $('providerList').querySelectorAll('fieldset, .switch').forEach(el => { el.disabled = false; });
       $('providerRefresh').disabled = false;
     }
   }
@@ -1517,6 +1614,11 @@ function renderRules() {
       const group = node('article', 'card');
       const heading = node('div', 'heading');
       heading.append(node('h2', '', rule.group));
+      if (rule.code.startsWith('provider_')) {
+        const link = node('a', 'textAction', 'Regeln je Anbieter festlegen');
+        link.href = '#providers';
+        heading.append(link);
+      }
       group.append(heading);
       fields.append(group);
       groups.set(rule.group, group);
@@ -1583,7 +1685,7 @@ function render() {
     learning: 'Prüfe, welche Zugriffe auf deinen Servern üblich sind.',
     events: 'Bis zu 300 Meldungen aus der letzten Stunde. Einträge öffnen für Details.',
     incidents: 'Durchsuche lokale Aufzeichnungen und öffne einen Eintrag für den zeitlichen Verlauf.',
-    rules: 'Schwellen und Versandwege für alle überwachten Server festlegen.',
+    rules: 'Schwellen und Versandwege für Server und Anbieter festlegen.',
     groupalarm: 'Alarm-Flow, Messenger-Warnungen und lokale Alarmierung einrichten.',
   }[page];
   $('sendState').textContent = channels || 'Vorschau';

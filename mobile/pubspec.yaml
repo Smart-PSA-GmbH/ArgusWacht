@@ -4,7 +4,7 @@
 name: arguswacht
 description: "Lokaler Empfang kritischer Alarme von ArgusWacht."
 publish_to: 'none'
-version: 0.1.0+2
+version: 0.1.0+3
 
 environment:
   sdk: ^3.10.0

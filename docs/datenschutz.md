@@ -3,7 +3,7 @@
 
 # Datenschutz im Betrieb von ArgusWacht
 
-Dieses Blatt dient der Feuerwehr-IT und den Datenschutzbeauftragten zur Prüfung vor der ersten Aktivierung und bei Änderungen. Auch bei lokaler Verarbeitung können IP-Adressen, Konten, Zeitstempel und Kombinationen daraus personenbezogen sein. Ein kurzlebiger Vergleichswert ist weiterhin schutzbedürftig. Die Eignung des konkreten Betriebs hängt unter anderem von Träger, Einsatzzweck, Rechtsgrundlage, Empfängern und Fristen ab.
+Dieses Blatt dient den IT-Verantwortlichen und Datenschutzbeauftragten von Feuerwehren und Leitstellen zur Prüfung vor der ersten Aktivierung und bei Änderungen. Auch bei lokaler Verarbeitung können IP-Adressen, Konten, Zeitstempel und Kombinationen daraus personenbezogen sein. Ein kurzlebiger Vergleichswert ist weiterhin schutzbedürftig. Die Eignung des konkreten Betriebs hängt unter anderem von Träger, Einsatzzweck, Rechtsgrundlage, Empfängern und Fristen ab.
 
 ## Vor der Freigabe
 
@@ -42,9 +42,9 @@ Für die Ausfallerkennung hält die lokale Datenbank je aktivem Ziel die Kennung
 
 ### Öffentliche Statusseiten
 
-Die [Anbieterabfragen](wiki/Anbieterstatus.md) sind einzeln ausgeschaltet. Pro aktivierter Quelle fragt die Zentrale einen fest hinterlegten öffentlichen HTTPS-Endpunkt alle fünf Minuten ab. DNS-Anfragen und Verbindungsdaten wie die öffentliche Quell-IP und der Zeitpunkt können für die beteiligten Betreiber sichtbar sein. Die Anfrage enthält keine internen Dienstnamen, Konten, Einsatzdaten, Anmeldeinformationen oder Protokollzeilen. Beim manuellen Öffnen des Links verbindet sich der Browser direkt mit der Statusseite.
+Die [Anbieterabfragen](wiki/Anbieterstatus.md) sind einzeln ausgeschaltet. Pro aktivierter Quelle fragt die Zentrale alle fünf Minuten die fest hinterlegten öffentlichen HTTPS-Endpunkte ab. Für DIVERA und collact erfolgt der Abruf bei Instatus. Bei Störungen und Wartung kann eine Abfrage der Komponentennamen hinzukommen. Für AlarmPunkt werden Monitorliste und Messwerte getrennt abgerufen. DNS-Anfragen und Verbindungsdaten wie die öffentliche Quell-IP und der Zeitpunkt können für die beteiligten Betreiber sichtbar sein. Die Anfrage enthält keine internen Dienstnamen, Konten, Einsatzdaten, Anmeldeinformationen oder Protokollzeilen. Beim manuellen Öffnen des Links verbindet sich der Browser direkt mit der Statusseite.
 
-Die Zentrale speichert in `state/providers.json` die aktivierten Kennungen, die Meldestufe und gegebenenfalls den Beginn der Frist. Die Antworttexte werden nicht archiviert. Ausgewählte Komponentennamen bleiben im Arbeitsspeicher. Vorfälle und gegebenenfalls GroupAlarm-Meldungen enthalten den festgelegten Anbieternamen, Zeitpunkt, Regel und technischen Status. Beim Ausschalten der Quelle entfällt ihr aktueller Zustand. Für vorhandene Vorfälle und Versandbelege gelten die jeweiligen Löschfristen.
+Die Zentrale speichert in `state/providers.json` die aktivierten Kennungen, die Meldestufe, gegebenenfalls den Beginn der Frist und die individuellen Alarmregeln. Eine gespeicherte Regel kann auch nach dem Ausschalten der Abfrage bestehen bleiben. Die Antworttexte werden nicht archiviert. Ausgewählte Komponentennamen bleiben im Arbeitsspeicher. Vorfälle und gegebenenfalls GroupAlarm-Meldungen enthalten den festgelegten Anbieternamen, Zeitpunkt, Regel und technischen Status. Beim Ausschalten der Quelle entfällt ihr aktueller Zustand. Für vorhandene Vorfälle und Versandbelege gelten die jeweiligen Löschfristen.
 
 ### Webanfragen und Anmeldungen getrennt betrachten
 

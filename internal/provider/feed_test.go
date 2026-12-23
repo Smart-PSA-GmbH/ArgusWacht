@@ -29,10 +29,14 @@ func TestCatalog(t *testing.T) {
 	expected := map[string]string{
 		"ise":                       "https://ise-online.statuspage.io/api/v2/summary.json",
 		"groupalarm":                "https://status.groupalarm.com/api/v2/summary.json",
-		"divera":                    "https://divera247-status.de/summary.json",
+		"divera":                    "https://api.instatus.com/status/divera247-status.de/v3/summary.json",
 		"alamos":                    "https://alamos.betteruptime.com/index.json",
 		"feuersoftware":             "https://status.feuersoftware.com/index.json",
 		"feuersoftware-leitstellen": "https://leitstellen-status.feuersoftware.com/index.json",
+		"fireplan":                  "https://status.fireplan.de/api/getMonitorList/pL9jLszJxK",
+		"alarmpunkt":                "https://status.alarmpunkt.de/api/status-page/alarmpunkt",
+		"collact":                   "https://api.instatus.com/status/status.collact.ch/v3/summary.json",
+		"convoyplan":                "https://web.convoyplan.de/api/status/public",
 	}
 	client := newClient()
 	if client.Timeout != 10*time.Second {
@@ -46,7 +50,17 @@ func TestCatalog(t *testing.T) {
 			delete(expected, src.id)
 			switch src.path {
 			case instatus:
-				return response("application/json", `{"page":{"url":"https://divera247-status.de","status":"UP"}}`), nil
+				return response("application/json", fmt.Sprintf(`{"page":{"url":%q,"status":"UP"}}`, src.base)), nil
+			case fireplanFeed:
+				return response("application/json", fireplanOK), nil
+			case alarmPunktFeed:
+				if r.URL.Path == alarmPunktFeed {
+					expected[src.id] = "https://status.alarmpunkt.de/api/status-page/heartbeat/alarmpunkt"
+					return response("application/json", alarmPunktPage), nil
+				}
+				return response("application/json", beatsFor(time.Now(), 1, 1)), nil
+			case convoyPlan:
+				return response("application/json", fmt.Sprintf(`{"checked_at":%q,"overall":"operational","components":[{"name":"Portal","state":"operational"}]}`, time.Now().UTC().Format(time.RFC3339Nano))), nil
 			case betterStack:
 				domain := fmt.Sprintf("%q", r.Host)
 				if src.id == "alamos" {
@@ -82,6 +96,104 @@ func TestPublicOnly(t *testing.T) {
 	for _, addr := range []string{"example.org:443", "127.0.0.1:443", "status.groupalarm.com:8443", "status.groupalarm.com"} {
 		if _, err := dialPublic(t.Context(), "tcp", addr); err != errFeed {
 			t.Errorf("accepted %s", addr)
+		}
+	}
+}
+
+func TestInstatusV3(t *testing.T) {
+	const components = `{"components":[
+		{"name":"Group","isParent":true,"status":"MAJOROUTAGE","children":[
+			{"name":"Routing","status":"PARTIALOUTAGE","description":"Ignore this"},
+			{"name":"Routing","status":"MAJOROUTAGE"},
+			{"name":"Web","status":"OPERATIONAL"},
+			{"name":"<b>App</b>","status":"MAJOROUTAGE"},
+			{"name":"WDX3","status":"DEGRADEDPERFORMANCE"}]},
+		{"name":"SMS","status":"MAJOROUTAGE"},
+		{"name":"Cloud","status":"UNDERMAINTENANCE"}]}`
+	for _, src := range catalog {
+		if src.path != instatus {
+			continue
+		}
+		for _, tc := range []struct {
+			status, want string
+			names        []string
+		}{
+			{"HASISSUES", "degraded", []string{"Routing", "WDX3", "SMS"}},
+			{"UNDERMAINTENANCE", "maintenance", []string{"Cloud"}},
+		} {
+			client := newClient()
+			calls := 0
+			client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				calls++
+				base := "https://api.instatus.com/status/" + strings.TrimPrefix(src.base, "https://") + "/v3/"
+				if calls == 1 && r.URL.String() == base+"summary.json" {
+					return response("application/json", fmt.Sprintf(`{"page":{"url":%q,"status":%q}}`, src.base, tc.status)), nil
+				}
+				if calls == 2 && r.URL.String() == base+"components.json" {
+					return response("application/json", components), nil
+				}
+				t.Fatalf("unexpected URL %s", r.URL)
+				return nil, errFeed
+			})
+			got, err := fetch(t.Context(), client, src)
+			if err != nil || calls != 2 || got.status != tc.want || !slices.Equal(got.affected, tc.names) {
+				t.Errorf("%s %s: %+v %v", src.id, tc.status, got, err)
+			}
+		}
+	}
+}
+
+func TestInstatusV3Validation(t *testing.T) {
+	src := catalog[2]
+	const summary = `{"page":{"url":"https://divera247-status.de","status":"HASISSUES"}}`
+	for _, tc := range []struct {
+		body  string
+		stale bool
+	}{
+		{strings.Replace(summary, "divera247-status.de", "status.collact.ch", 1), false},
+		{strings.Replace(summary, "HASISSUES", "DOWN", 1), false},
+		{summary, true},
+	} {
+		client := newClient()
+		calls := 0
+		client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			calls++
+			res := response("application/json", tc.body)
+			if tc.stale {
+				res.Header.Set("Age", "1309")
+			}
+			return res, nil
+		})
+		if _, err := fetch(t.Context(), client, src); err != errFeed || calls != 1 {
+			t.Errorf("inconclusive summary triggered retry or detail request: %d calls, %v", calls, err)
+		}
+		if _, err := readFeed(t.Context(), client, src, "/summary.json"); err != errFeed || calls != 1 {
+			t.Fatal("allowed legacy URL")
+		}
+	}
+	for _, fail := range []string{"network", "stale", "malformed", "unknown"} {
+		client := newClient()
+		calls := 0
+		client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			calls++
+			if calls == 1 {
+				return response("application/json", summary), nil
+			}
+			switch fail {
+			case "network":
+				return nil, errFeed
+			case "stale":
+				res := response("application/json", `{"components":[{"name":"App","status":"MAJOROUTAGE"}]}`)
+				res.Header.Set("Date", time.Now().Add(-interval).UTC().Format(http.TimeFormat))
+				return res, nil
+			case "malformed":
+				return response("application/json", `{"components":[{"name":"App","status":"OPERATIONAL","status":"MAJOROUTAGE"}]}`), nil
+			default:
+				return response("application/json", `{"components":[{"name":"App","status":"OTHER"}]}`), nil
+			}
+		})
+		if got, err := fetch(t.Context(), client, src); err != nil || calls != 2 || got.status != "degraded" || len(got.affected) != 0 {
+			t.Errorf("%s detail changed primary status: %+v %v", fail, got, err)
 		}
 	}
 }
