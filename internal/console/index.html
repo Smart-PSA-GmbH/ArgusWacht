@@ -192,8 +192,10 @@
             <div id="aiCollection" hidden>
               <label for="aiProgress" id="aiCount"></label>
               <progress id="aiProgress" max="32" value="0"></progress>
+              <label for="aiPatternProgress" id="aiPatternCount"></label>
+              <progress id="aiPatternProgress" max="12" value="0"></progress>
               <div class="minor">Das erste Training braucht mindestens 32 geeignete Sitzungen mit mindestens
-                vier unterschiedlichen Abläufen. Pro Sitzung zählen mindestens zwei erfolgreiche Aktionen
+                zwölf unterschiedlichen Abläufen. Pro Sitzung zählen mindestens zwei erfolgreiche Aktionen
                 mit geringem Risiko. Einzelne SSH-Anmeldungen reichen dafür nicht aus. Für Abläufe über
                 mehrere Dienste hinweg verknüpfst du die zugehörigen Konten.</div>
             </div>
@@ -382,14 +384,40 @@
           <div id="incidentRetention" class="minor" hidden></div>
           <div id="incidentFeedbackSummary" class="minor" hidden></div>
           <details id="incidentModels" hidden>
-            <summary>Modellvergleich im Hybridbetrieb</summary>
-            <p class="minor">Der Vergleich umfasst manuell bewertete Ereignisse aus dem Betrieb mit Transformer
-              und Statistik. Die einzeln trainierte lokale KI zeigt ihre Ergebnisse direkt im jeweiligen Ereignis.</p>
+            <summary>Modellvergleich und Qualität der lokalen KI</summary>
             <div class="actions">
               <span class="minor" id="incidentModelStatus" role="status"></span>
               <button type="button" class="textAction" id="incidentModelRefresh">Vergleich aktualisieren</button>
             </div>
+            <div id="incidentSiteResults" hidden>
+              <h3>Lokale KI</h3>
+              <p class="minor" id="incidentSiteWindow"></p>
+              <div id="incidentSiteTable" hidden>
+                <table aria-label="Ergebnisse der lokalen KI nach Modellkennung und Betriebsmodus">
+                  <thead>
+                    <tr>
+                      <th scope="col">Modell und Eingang</th>
+                      <th scope="col">Mit Urteil</th>
+                      <th scope="col">Ohne Urteil</th>
+                      <th scope="col">Auffällig</th>
+                      <th scope="col">Manuell geprüft</th>
+                      <th scope="col">Bestätigte Treffer</th>
+                      <th scope="col">Fehlhinweise</th>
+                    </tr>
+                  </thead>
+                  <tbody id="incidentSiteGroups"></tbody>
+                </table>
+                <p>„Mit Urteil“ und „Manuell geprüft“ beziehen sich auf alle Modellanfragen. „Auffällig“ zählt
+                  markierte Aktionen unter den Modellurteilen, unabhängig vom Versand.</p>
+                <p class="minor">Für Treffer zählen bestätigte Vorfälle mit Modellurteil, für Fehlhinweise
+                  berechtigte Zugriffe und Fehlalarme mit Modellurteil. Wartungen und ungeklärte Fälle
+                  bleiben bei diesen beiden Vergleichen außen vor. „–“ bedeutet, dass Vergleichsfälle fehlen.
+                  Die manuelle Auswahl erlaubt keine Aussage zur allgemeinen Erkennungsrate.</p>
+              </div>
+            </div>
             <div id="incidentModelResults" hidden>
+              <h3>Hybridbetrieb</h3>
+              <p class="minor" id="incidentHybridWindow"></p>
               <p>„1 von 3“ bedeutet, dass das Modell bei drei auswertbaren Fällen die letzte Aktion einmal als auffällig einstufte.
                 „–“ steht für fehlende Vergleichsdaten.</p>
               <table aria-label="Auffällige letzte Aktionen nach manueller Bewertung">

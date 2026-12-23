@@ -11,6 +11,7 @@ import (
 	"slices"
 	"time"
 
+	"feuerwache.local/monitor/internal/event"
 	"feuerwache.local/monitor/internal/policy"
 	"feuerwache.local/monitor/internal/transformer"
 )
@@ -66,7 +67,8 @@ func trainingToken(e Event, row trainingRow) string {
 			}
 		}
 	}
-	token := e.Service + "." + e.Action + ".ok"
+	record := event.Record{Service: e.Service, Action: e.Action, Scope: e.Scope, Success: true}
+	token := record.SequenceToken(true)
 	if !transformer.ValidToken(token) {
 		return ""
 	}

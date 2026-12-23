@@ -24,6 +24,7 @@ type Factor struct {
 // Probability describes the observed next action, conditional on the
 // preceding labels. Unknown predictions must not be interpreted as zero.
 type ModelValue struct {
+	ModelID     string                    `json:"model_id,omitempty"`
 	Shadow      bool                      `json:"shadow,omitempty"`
 	Threshold   float64                   `json:"threshold,omitempty"`
 	Expected    []transformer.Alternative `json:"expected,omitempty"`

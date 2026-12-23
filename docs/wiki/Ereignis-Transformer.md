@@ -21,13 +21,34 @@ Die Zentrale betrachtet höchstens die jüngsten 8.192 Archivpositionen innerhal
 
 Eine Sitzung enthält 2 bis 17 Aktionen. Mehr als zehn Minuten Pause trennen die Abläufe. Einzelne SSH-Anmeldungen reichen für diese Form der Analyse nicht aus. Für den Zusammenhang zwischen einer Windows-Anmeldung, Keycloak und einer Fachanwendung müssen die [Konten verknüpft](Verhaltensanalyse.md#konten-über-mehrere-dienste-verknüpfen) sein und die Dienste ihre Aktionen tatsächlich liefern. Gleichlautende Kontonamen auf verschiedenen Systemen reichen dafür nicht aus.
 
-Der [Trainingsleser](../../internal/incidents/training.go) gibt ausschließlich Ereignistypen wie `keycloak.login.ok` weiter. Das [Training](../../internal/transformer/site.go) verwendet die letzten 2.048 geeigneten Sitzungen mit höchstens 32 Kopien je Ablauf. Es braucht mindestens 32 Sitzungen, vier verschiedene Abläufe und mindestens 16 Trainingssitzungen. Der Wortschatz im Training umfasst 2 bis 128 Typen.
+Der [Trainingsleser](../../internal/incidents/training.go) gibt ausschließlich Ereignistypen wie `keycloak.login.ok` weiter. Bei Kubernetes unterscheiden neue Standortmodelle Pods einschließlich Protokollzugriffen, Secrets, Rechteverwaltung, Exec, weitere Sitzungszugriffe und sonstige Ressourcen. So unterscheiden sich etwa `kubernetes.get_pods.ok` und `kubernetes.get_secrets.ok`. Namen von Objekten und Namespaces fließen nicht in diese Klassen ein. Die Auswahl der erfassten Ereignisse am Eingang bleibt unverändert.
 
-Vollständig identische Abläufe bleiben zusammen. Das zuletzt neu hinzugekommene Fünftel der unterschiedlichen Abläufe dient zur Validierung. Die Gewichte starten mit einer zufälligen Initialisierung. Nach jeder Epoche misst die Zentrale den Vorhersagefehler auf diesen zurückgelegten Abläufen. Sie behält die besten Gewichte und endet nach fünf Epochen ohne Verbesserung oder beim Rechenlimit. Mindestens acht Übergänge und 80 % der Übergänge müssen auswertbar sein. Der Trainingsfehler muss sinken und die Vorhersage bei der Validierung besser sein als eine Gleichverteilung.
+### Wie ein neues Standortmodell entsteht
 
-Die Schwelle richtet sich nach dem unteren Zwei-Prozent-Bereich der bewertbaren normalen Übergänge und beträgt höchstens 10 %. Die Validierung dient auch der Auswahl der Gewichte und der Schwelle. Ihre Quote ist keine unabhängige Messung der Erkennung. Prüft zusätzlich neue echte Abläufe im Beobachtungsmodus.
+Das [Training](../../internal/transformer/site.go) verwendet die letzten 2.048 geeigneten Sitzungen mit höchstens 32 Kopien je Ablauf. Für einen Versuch braucht die Zentrale mindestens 32 Sitzungen mit zwölf unterschiedlichen Abläufen. Im Training selbst müssen mindestens 16 Sitzungen mit 2 bis 128 Ereignistypen verbleiben. Die beiden Balken unter **Lernen** zeigen die Zahl der berücksichtigten Sitzungen und die Vielfalt der Abläufe beim letzten Prüflauf.
 
-Die Zentrale speichert Gewichte, Prüfdaten als Kennzahlen und Betriebsmodus in `state/site-model.json`. Ein unverändert freigegebenes Modell bleibt beim Neustart aktiv. Die laufenden Zähler beginnen beim Laden neu. Die Datei enthält keine Sitzungsliste. Sie bleibt zusammen mit den Sicherungen im geschützten Standortverzeichnis. Bei einem beschädigten Stand bleiben die Regeln aktiv. Eine gültige Sicherung bei gestoppter Zentrale wiederherstellen und die Freigabe prüfen.
+Die Zentrale gruppiert identische Abläufe nach ihrem ersten Auftreten im betrachteten Zeitraum. Für jede der drei letzten Gruppen reserviert sie ein abgerundetes Zehntel der unterschiedlichen Abläufe, mindestens aber zwei. Alle Kopien eines Ablaufs bleiben in derselben Gruppe.
+
+| Gruppe in zeitlicher Reihenfolge | Wofür sie verwendet wird |
+| --- | --- |
+| Training | Bestimmt Wortschatz, Häufigkeiten direkter Übergänge und trainierbare Gewichte. |
+| Epochenwahl | Nach jedem Durchlauf zählt der mittlere Vorhersagefehler. Die beste Version bleibt erhalten. Nach fünf Durchläufen ohne Verbesserung oder beim Rechenlimit endet das Training. |
+| Kalibrierung | Bestimmt die Meldeschwelle bei feststehenden Gewichten. Jeder Übergang mit derselben Vorgeschichte zählt dafür einmal. |
+| Abschlussprüfung | Prüft das fertige Modell mit unveränderter Schwelle an weiteren normalen Sitzungen. |
+
+Die Basisschätzung für eine Aktion nach ihrem direkten Vorgänger verteilt eine zusätzliche Beobachtung gleichmäßig auf alle möglichen Folgeaktionen. Der Transformer lernt, wie der weitere Kontext diese Schätzung verändert. Einer der vier Attention-Köpfe betrachtet alle Positionen ohne festen Distanzabzug. Die anderen drei gewichten näher liegende Ereignisse unterschiedlich stark. Das Modell nutzt bis zu 16 Vorgänger. Bei einem unbekannten Ereignistyp beginnt der nutzbare Kontext danach neu. Die Angabe „weniger als eine Minute“ bei aufeinanderfolgenden Ereignissen auf demselben Server dient nur der Einordnung in der Konsole.
+
+### Wann die Prüfung bestanden ist
+
+Für Epochenwahl, Kalibrierung und Abschlussprüfung gelten jeweils mindestens acht auswertbare Übergänge aus mindestens zwei unterschiedlichen Abläufen. Mindestens 80 % der Übergänge müssen auswertbar sein. Mindestens vier Kombinationen aus Vorgeschichte und Folgeaktion müssen sich unterscheiden. Verschiedene Sitzungen können gleich beginnen. In der Abschlussprüfung muss mindestens eine dieser Kombinationen neu gegenüber allen drei vorherigen Gruppen sein. Die Konsole zeigt die tatsächliche Zahl an.
+
+Für die Schwelle sortiert die Zentrale die Wahrscheinlichkeiten der unterschiedlichen Kalibrierungsfälle aufsteigend. Bei weniger als 50 Fällen verwendet sie den kleinsten Wert, ab 50 den zweiten, ab 100 den dritten und so weiter. Bei `V` Ereignistypen begrenzt sie den Wert auf den Bereich von `1/(4 × V)` bis `1/V` und anschließend auf höchstens 10 %. Eine Aktion unterhalb dieser Schwelle gilt als auffällig. Diese Grenzen sind Erfahrungswerte. Sie garantieren keine bestimmte Fehlalarmquote.
+
+Der Trainingsfehler muss sinken. In der [Abschlussprüfung](../../internal/transformer/validation.go) muss der mittlere Vorhersagefehler kleiner sein als bei einer Gleichverteilung und bei einer Vorhersage allein aus den allgemeinen Ereignishäufigkeiten. Die Konsole zeigt zusätzlich den Fehler einer Vorhersage mit genau einem Vorgänger. Kleine Werte sind besser. Markiert das Modell mehr als 10 % der auswertbaren normalen Prüfschritte, verwirft die Zentrale den Kandidaten.
+
+Die Zentrale speichert Gewichte, Übergangshäufigkeiten in numerischer Form, Prüfkennzahlen, Modellkennung und Betriebsmodus in `state/site-model.json`. Die Datei enthält keine Sitzungsliste. Sie bleibt zusammen mit den Sicherungen im geschützten Standortverzeichnis. Beim Neustart bleibt eine Freigabe erhalten und die laufenden Zähler beginnen neu. Bei einem beschädigten Stand bleiben die Regeln aktiv. Eine gültige Sicherung bei gestoppter Zentrale wiederherstellen und die Freigabe prüfen.
+
+Ältere Modelle behalten ihre bisherige Schwelle und ihre Ereignistypen. Um das neue Verfahren zu nutzen, bei einem aktiven Modell zuerst **Nur beobachten** und dann **Neu trainieren** auswählen. Ein erfolgreiches Training beginnt wieder in **Nur Beobachtung**. Vor der Freigabe unter [Sicherheitsvorfälle](Sicherheitsvorfaelle.md#lokale-ki) auch unauffällige Ereignisse und Fälle ohne Modellurteil prüfen. Jede Modellkennung und jeder Betriebsmodus haben eigene Zähler im Archiv.
 
 ## GPU der Zentrale
 
@@ -44,10 +65,13 @@ Mit `go run . gpu-check` oder `./monitor gpu-check` lässt sich dieselbe Prüfun
 
 ```sh
 go run . ai-check
+go run . ai-check -stability
 go run . ai-check -details -out local/ki-beispiel.json
 ```
 
-Dieser Befehl trainiert mit 114 erfolgreichen synthetischen Sitzungen aus `train.txt` und `extra.txt`. Die Eingaben werden reproduzierbar gemischt. 91 Sitzungen dienen dem Training und 23 der Validierung. Nach dem Speichern und erneuten Laden im Speicher folgt ein [separater Testsatz](../../examples/transformer/site-test.txt), der ausschließlich die jeweils letzte Aktion bewertet. Mit `-out` werden nur die synthetischen Gewichte als neue Modelldatei exportiert. Das Betriebsmodell und seine Freigabe bleiben unberührt.
+Der Standardlauf mischt 114 erfolgreiche synthetische Sitzungen aus `train.txt` und `extra.txt` mit einem festen Startwert. 81 Sitzungen dienen dem Training und jeweils elf der Epochenwahl, Kalibrierung und Abschlussprüfung. Aus 57 bewerteten Kalibrierungsschritten ergeben sich 52 unterschiedliche Übergänge mit Vorgeschichte und eine Schwelle von 4,167 %. In der Abschlussprüfung bleibt die Markierung bei allen 47 bewerteten Schritten aus. Von 36 unterschiedlichen Übergängen mit Vorgeschichte sind 20 neu.
+
+Nach dem Speichern und erneuten Laden im Speicher folgt ein [separater Testsatz](../../examples/transformer/site-test.txt). Seine Kennzeichnung gilt ausschließlich für die jeweils letzte Aktion. Mit `-out` werden die synthetischen Modellgewichte ohne Meldeschwelle als neue Datei exportiert. Das Betriebsmodell und seine Freigabe bleiben unberührt.
 
 | Synthetische Fälle | Auffällig | Unauffällig | Ohne Bewertung |
 | --- | ---: | ---: | ---: |
@@ -55,7 +79,16 @@ Dieser Befehl trainiert mit 114 erfolgreichen synthetischen Sitzungen aus `train
 | 24 ungewöhnliche Schlussaktionen | 21 | 3 | 0 |
 | 6 unbekannte Schlussaktionen | 0 | 0 | 6 |
 
-Die drei übersehenen Fälle betrafen Datenexporte. Diese Ergebnisse lassen keine Aussage zur Erkennungsrate in realen Netzen zu.
+Die drei übersehenen Fälle betrafen Datenexporte. In 17 der 24 Abläufe mit normaler Schlussaktion wurde zuvor mindestens ein Schritt markiert. Zu diesen Zwischenschritten fehlt ein fachliches Urteil. Die Tabelle sagt daher nichts über die Zahl der Fehlhinweise pro vollständiger Sitzung aus.
+
+Mit `-stability` wiederholt das Programm das Training für 20 zusätzliche Aufteilungen derselben Beispiele. Das Häufigkeitsmodell erhält jeweils dieselben Trainingssitzungen und verwendet seine feste 10-%-Schwelle. Die Tabelle bezieht sich auf die Schlussaktionen der 24 ungewöhnlichen und 24 normalen Beispiele.
+
+| Verfahren | Treffer im schwächsten Lauf | Median | Bester Lauf | Max. Fehlmarkierungen | Max. ohne Urteil bei bekannten Aktionen |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Standortmodell | 17 | 20 | 22 | 1 | 0 |
+| Häufigkeitsmodell | 17 | 19 | 21 | 1 | 14 |
+
+Bei allen sechs unbekannten Schlussaktionen enthalten sich beide Verfahren in jedem Lauf. Als Regressionstest für diesen festen Satz verlangt das Programm beim Standortmodell mindestens 16 Treffer in jedem Lauf, mindestens 18 im Median und höchstens zwei Fehlmarkierungen pro Lauf. Alle bekannten Schlussaktionen müssen bewertet werden und alle unbekannten ohne Urteil bleiben. Diese Grenzen gelten nur für den synthetischen Test. Die wiederholten Aufteilungen liefern keine unabhängigen Stichproben aus dem Betrieb.
 
 ## Fest vorgegebene Modelle und Demo
 

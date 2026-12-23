@@ -91,7 +91,7 @@ func (m *Model) accumulate(ctx context.Context, sequences [][]int, grad []float6
 			return 0, err
 		}
 		n := len(row) - 1
-		sum += backward(m.weights, grad, len(m.tokens), row[:n], row[1:])
+		sum += backwardWithPrior(m.weights, grad, len(m.tokens), row[:n], row[1:], m.transitions)
 		count += n
 	}
 	if math.IsNaN(sum) || math.IsInf(sum, 0) {

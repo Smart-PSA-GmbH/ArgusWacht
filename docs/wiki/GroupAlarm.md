@@ -28,4 +28,8 @@ Für ein eigenes Relay zusätzlich beim Start von `serve` beispielsweise `-relay
 
 Den Status je Kanal unter [Sicherheitsvorfälle](Sicherheitsvorfaelle.md) prüfen. **Angenommen** bestätigt eine HTTP-Antwort mit 2xx. Ob die Nachricht den vorgesehenen Chat oder die Bereitschaft erreicht hat, im Flow-Verlauf von GroupAlarm prüfen.
 
+Die Zentrale speichert den Vorgang vor dem Versand. Ein Abbruch oder Schreibfehler kann dazu führen, dass für einen offenen Kanal kein Versandbeleg vorliegt. Beim Start prüft die Zentrale alle offenen Kanäle. Der tägliche Abgleich lässt die jüngste Minute aus, damit laufende Schreibvorgänge Zeit zum Abschluss haben. Fehlt ein regulärer Beleg, erscheint unter **Ereignisse** eine Warnung mit Vorgangs-ID und Kanal. Bei einem Fehler beim Anlegen des Belegs meldet die Zentrale den Abbruch sofort.
+
+Prüft die Vorgangs-ID für den genannten Kanal im GroupAlarm-Flow-Verlauf und vergleicht sie mit den Belegen in `state/alerts/`. Ein fehlender Beleg lässt offen, ob GroupAlarm den Vorgang erhalten hat. Der Status bleibt **Ungeklärt**. Die Zentrale sendet den Vorgang beim Abgleich oder Neustart nicht erneut.
+
 Für einen kritischen Alarm, dessen Annahme ausbleibt, kann die [App im lokalen WLAN](../../mobile/README.md) einspringen. Ein fehlgeschlagener Messenger-Versand oder ein Internetausfall allein löst keine App-Meldung aus. Die [Testfunktion](../../mobile/README.md#mitteilungen-testen) prüft den Empfang auf einem gekoppelten Gerät ohne echten GroupAlarm-Versand.

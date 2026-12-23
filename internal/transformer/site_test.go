@@ -15,13 +15,18 @@ import (
 )
 
 func siteSample() [][]string {
-	// Eight distinct, interleaved workflows. Both held-out combinations
-	// of access path and action have known components.
+	// Complete and shorter workflows are kept in separate groups.
 	var rows [][]string
-	for range 6 {
-		for _, path := range []string{"", "rdp.login.ok ", "ssh.login.ok ", "ssh.login.ok rdp.login.ok "} {
+	for range 4 {
+		for i, path := range []string{"", "rdp.login.ok ", "ssh.login.ok rdp.login.ok ", "ssh.login.ok rdp.login.ok ", "rdp.login.ok ", ""} {
 			for _, task := range []string{"php.roster_read.ok java.roster_export.ok", "php.vehicle_read.ok java.vehicle_export.ok"} {
-				rows = append(rows, strings.Fields(path+"keycloak.login.ok javascript.dashboard_open.ok "+task+" javascript.dashboard_close.ok"))
+				row := path + "keycloak.login.ok javascript.dashboard_open.ok " + task
+				if i < 3 {
+					row += " javascript.dashboard_close.ok"
+				} else if i == 5 {
+					row = strings.TrimPrefix(row, "keycloak.login.ok ") + " javascript.dashboard_close.ok"
+				}
+				rows = append(rows, strings.Fields(row))
 			}
 		}
 	}
@@ -34,11 +39,11 @@ func TestSiteModelLearning(t *testing.T) {
 	if err != nil {
 		t.Fatal(err, report)
 	}
-	if report.Sessions != 48 || report.Training != 36 || report.Validation != 12 ||
-		report.Known != 72 || report.Unseen != 0 || report.Flagged > 1 ||
+	if report.Sessions != 48 || report.Training != 24 || report.Selection != 8 || report.Calibration != 8 || report.Validation != 8 || report.Patterns != 12 ||
+		report.Known != 24 || report.Unseen != 0 || report.Flagged > 1 ||
 		report.Before <= report.After || report.ValidationLoss >= math.Log(float64(report.Vocabulary)) ||
 		report.Threshold <= 0 || report.Threshold > .10 || report.Epochs != m.training.Epochs ||
-		report.Vocabulary != len(m.tokens) || report.Parameters != len(m.weights) {
+		report.Vocabulary != len(m.tokens) || report.Parameters+Heads != len(m.weights) || report.ValidationLoss >= report.BaselineLoss {
 		t.Fatalf("unexpected report: %+v", report)
 	}
 	// Separate final checks. The new path and the out-of-order export
@@ -82,6 +87,10 @@ func TestSiteIndependentServiceSequences(t *testing.T) {
 				rows = append(rows, strings.Fields(prefix+workflow))
 			}
 		}
+		for _, prefix := range []string{"", "ssh.login.ok "} {
+			rows = append(rows, strings.Fields(prefix+"mqtt.connect.ok mqtt.subscribe.ok mqtt.publish.ok mqtt.publish.ok mqtt.publish.ok"),
+				strings.Fields(prefix+"kubernetes.list.ok kubernetes.get.ok kubernetes.patch.ok kubernetes.get.ok kubernetes.patch.ok"))
+		}
 	}
 	m, report, err := TrainSite(t.Context(), rows)
 	if err != nil {
@@ -107,11 +116,11 @@ func TestSiteNonAdjacentContext(t *testing.T) {
 	var rows [][]string
 	for range 10 {
 		for _, prefix := range []string{
-			"", "rdp.login.ok ", "ssh.login.ok ", "interactive.login.ok rdp.login.ok ",
-			"network.login.ok ssh.login.ok ", "interactive.login.ok ssh.login.ok ",
+			"keycloak.login.ok ", "rdp.login.ok keycloak.login.ok ", "ssh.login.ok keycloak.login.ok ",
+			"interactive.login.ok rdp.login.ok keycloak.login.ok ", "network.login.ok ssh.login.ok keycloak.login.ok ", "",
 		} {
 			for _, kind := range []string{"roster", "vehicle"} {
-				row := prefix + "keycloak.login.ok javascript.dashboard_open.ok php." + kind + "_read.ok javascript.export_open.ok php.access_check.ok java." + kind + "_export.ok"
+				row := prefix + "javascript.dashboard_open.ok php." + kind + "_read.ok javascript.export_open.ok php.access_check.ok java." + kind + "_export.ok"
 				rows = append(rows, strings.Fields(row))
 			}
 		}
@@ -134,63 +143,64 @@ func TestSiteNonAdjacentContext(t *testing.T) {
 func TestSiteSplitChronologyAndBoundedCopies(t *testing.T) {
 	rows := siteSample()
 	for range 100 {
-		rows = append(rows, rows[0], rows[7])
+		rows = append(rows, rows[0], rows[11])
 	}
-	train, validation, err := siteSplit(t.Context(), rows)
+	d, err := siteSplit(t.Context(), rows)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(train) != siteCopies+5*6 || len(validation) != siteCopies+6 {
-		t.Fatal("unexpected repetition counts", len(train), len(validation))
+	if len(d.train) != siteCopies+5*4 || len(d.validation) != siteCopies+4 {
+		t.Fatal(d.report())
 	}
-	for _, row := range validation {
-		if !slices.Equal(row, rows[6]) && !slices.Equal(row, rows[7]) {
-			t.Fatal("wrong temporal split")
-		}
-		for _, example := range train {
-			if slices.Equal(row, example) {
-				t.Fatal("validation pattern leaked into training")
+	seen := map[string]int{}
+	for i, group := range [][][]string{d.train, d.selection, d.calibration, d.validation} {
+		for _, s := range group {
+			key := strings.Join(s, " ")
+			if g, ok := seen[key]; ok && g != i {
+				t.Fatal("split leaked a pattern")
 			}
+			seen[key] = i
+		}
+	}
+	for i, row := range rows[:12] {
+		if seen[strings.Join(row, " ")] != max(0, (i-4)/2) {
+			t.Fatalf("incorrect chronological group %d", i)
 		}
 	}
 	for range siteSessions {
 		rows = append(rows, rows[0])
 	}
 	if _, r, err := TrainSite(t.Context(), rows); !errors.Is(err, ErrInsufficientSiteData) || r.Sessions != siteCopies {
-		t.Fatal("old patterns outside the recent window were retained", err, r)
+		t.Fatal(r, err)
 	}
 }
 
 func TestSiteValidationCoverageAndThreshold(t *testing.T) {
-	m := &Model{
-		ids:     map[string]int{"a.read.ok": 0, "b.read.ok": 1, "c.read.ok": 2, "d.read.ok": 3},
-		tokens:  []string{"a.read.ok", "b.read.ok", "c.read.ok", "d.read.ok"},
-		weights: make([]float64, parameterCount(4)),
-	}
+	m := &Model{ids: map[string]int{"a.read.ok": 0, "b.read.ok": 1, "c.read.ok": 2, "d.read.ok": 3},
+		tokens: []string{"a.read.ok", "b.read.ok", "c.read.ok", "d.read.ok"}, weights: make([]float64, parameterCount(4))}
 	copy(unpack(m.weights, 4).outputBias, []float64{-9, -6, -4, 0})
-	var rows [][]string
+	rows := [][]string{}
 	for i := range 100 {
 		rows = append(rows, []string{m.tokens[3], m.tokens[min(i, 3)]})
 	}
 	rows = append(rows, []string{"test.event.ok", "a.read.ok", "b.read.ok"})
-	var report SiteReport
-	if err := m.validateSite(t.Context(), rows, &report); err != nil {
+	prior := sitePrior(rows[:100])
+	r, err := m.measureSite(t.Context(), rows, prior)
+	if err != nil || r.known != 101 || r.unseen != 1 || len(r.unique) != 5 {
+		t.Fatal(r, err)
+	}
+	if siteThreshold(r.unique, 4) != .0625 || siteThreshold([]float64{.8, .8}, 4) != .10 || siteThreshold([]float64{.8, .8}, 20) != .05 {
+		t.Fatal("threshold bounds")
+	}
+	if _, err := m.measureSite(t.Context(), rows[3:12], prior); !errors.Is(err, ErrInsufficientSiteData) {
+		t.Fatal("copies passed as distinct data", err)
+	}
+	if _, err := m.measureSite(t.Context(), rows[:7], prior); !errors.Is(err, ErrInsufficientSiteData) {
 		t.Fatal(err)
 	}
-	want, _ := m.Score([]string{m.tokens[3]}, m.tokens[1])
-	if report.Known != 101 || report.Unseen != 1 || report.Threshold != want || report.Flagged != 1 {
-		t.Fatalf("ties or unknowns counted incorrectly: %+v", report)
-	}
-	var small SiteReport
-	if err := m.validateSite(t.Context(), rows[3:12], &small); err != nil || small.Threshold != .10 || small.Flagged != 0 {
-		t.Fatal("failure to cap threshold", small, err)
-	}
-	if err := m.validateSite(t.Context(), rows[:7], &SiteReport{}); !errors.Is(err, ErrInsufficientSiteData) {
-		t.Fatal("too few known validation transitions", err)
-	}
 	unpack(m.weights, 4).outputBias[0] = math.NaN()
-	if err := m.validateSite(t.Context(), rows, &SiteReport{}); !errors.Is(err, ErrSiteValidation) {
-		t.Fatal("accepted non-finite score", err)
+	if _, err := m.measureSite(t.Context(), rows, prior); !errors.Is(err, ErrSiteValidation) {
+		t.Fatal(err)
 	}
 }
 
@@ -207,11 +217,11 @@ func TestSiteAbstains(t *testing.T) {
 			t.Fatal("accepted unsuitable training data", err)
 		}
 	}
-	for i := 6; i < len(rows); i += 8 {
+	for i := 10; i < len(rows); i += 12 {
 		rows[i] = []string{"unseen.connect.ok", "unseen.read.ok"}
 		rows[i+1] = []string{"unseen.connect.ok", "unseen.write.ok"}
 	}
-	if m, r, err := TrainSite(t.Context(), rows); m != nil || !errors.Is(err, ErrSiteValidation) || r.Unseen != 12 || r.Known != 0 {
+	if m, r, err := TrainSite(t.Context(), rows); m != nil || !errors.Is(err, ErrSiteValidation) || r.Unseen != 8 || r.Known != 0 {
 		t.Fatal("unseen validation data accepted", err, r)
 	}
 	ctx, cancel := context.WithCancel(t.Context())

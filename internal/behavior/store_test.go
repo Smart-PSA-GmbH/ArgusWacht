@@ -193,3 +193,39 @@ func TestNoTrustFromIncompleteOrSuspiciousEvents(t *testing.T) {
 		t.Fatal(v)
 	}
 }
+
+func TestSequenceCannotReplaceIndependentFindings(t *testing.T) {
+	h := policy.Host{Name: "station", Platform: "linux", Detection: "adaptive"}
+	s, err := Open("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		service, action, scope string
+		ctx                    Context
+		code                   string
+		allowModelRoute        bool
+	}{
+		{"mqtt", "subscribe", "station/+", Context{}, "mqtt_wildcard", true},
+		{"kubernetes", "get", "ns/secrets/item/-", Context{}, "sensitive_resource", true},
+		{"kubernetes", "create", "ns/rolebindings/item/-", Context{}, "privilege_change", true},
+		{"keycloak", "user_update", "realm", Context{}, "admin_action", true},
+		{"keycloak", "role_assign", "realm", Context{Directory: "disabled"}, "disabled_account", false},
+		{"keycloak", "role_assign", "realm", Context{Signals: Signals{Escalation: true}}, "escalation_after_failures", false},
+		{"kubernetes", "get", "ns/secrets/item/-", Context{Signals: Signals{LateralSecrets: true}}, "lateral_secrets", false},
+	} {
+		t.Run(tc.code, func(t *testing.T) {
+			e := event.Record{Time: time.Now(), Service: tc.service, Action: tc.action, Scope: tc.scope, User: "user", Success: true}
+			if e.Service == "mqtt" {
+				e.ClientID = "screen"
+			}
+			normal := s.Preview(h, e, policy.UnknownAccount, tc.ctx)
+			tc.ctx.Unusual = true
+			unusual := s.Preview(h, e, policy.UnknownAccount, tc.ctx)
+			if normal.Code != tc.code || unusual.Code != tc.code || normal.Reasons[0] != unusual.Reasons[0] ||
+				unusual.SequenceHint != tc.allowModelRoute || (normal.Risk == "critical") != (unusual.Risk == "critical") {
+				t.Fatalf("without model %+v, with model %+v", normal, unusual)
+			}
+		})
+	}
+}

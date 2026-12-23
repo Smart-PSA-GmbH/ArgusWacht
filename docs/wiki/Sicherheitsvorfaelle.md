@@ -28,9 +28,30 @@ Unter **Sicherheitsvorfälle** stehen Quell-IP, Risikostufe und Punkte direkt be
 
 Öffne einen Vorgang, wähle unter **Manuelle Bewertung** ein Urteil und klicke auf **Bewertung speichern**. Zur Auswahl stehen **Berechtigter Zugriff**, **Bestätigter Sicherheitsvorfall**, **Fehlalarm**, **Geplante Wartung** und **Ungeklärt**. **Unbewertet** bezeichnet einen Eintrag ohne Rückmeldung. Für eine Prüfung aller Einträge nach ihrem Urteil die Auswahl auf **Alle Ereignisse** stellen und nach **Bewertung** filtern.
 
-Die Zentrale speichert das letzte Urteil mit Zeit und Versionsnummer in derselben lokalen Datenbank. Wenn zwei Personen gleichzeitig entscheiden, muss die zweite Person den neueren Stand prüfen und die Änderung bestätigen. Das Urteil ändert weder Zugriffsrechte noch laufende Modellgewichte oder bereits getroffene Alarmentscheidungen. Beim [nächsten lokalen Training](Ereignis-Transformer.md) scheiden bewertete Ereignisse aus, sofern sie nicht als legitim eingestuft wurden. Alle übrigen Eignungskriterien gelten auch für legitime Ereignisse. Es wird zusammen mit dem Ereignis gelöscht. Die Zähler beziehen sich auf alle gespeicherten Einträge, einschließlich Wiederholungen.
+Die Zentrale speichert das letzte Urteil mit Zeit und Versionsnummer in derselben lokalen Datenbank. Wenn zwei Personen gleichzeitig entscheiden, muss die zweite Person den neueren Stand prüfen und die Änderung bestätigen. Das Urteil ändert weder Zugriffsrechte noch laufende Modellgewichte oder bereits getroffene Alarmentscheidungen. Beim [nächsten lokalen Training](Ereignis-Transformer.md) scheiden bewertete Ereignisse aus, sofern sie nicht als legitim eingestuft wurden. Alle übrigen Eignungskriterien gelten auch für legitime Ereignisse. Beim Löschen des Ereignisses entfernt die Zentrale auch das Urteil. Die Zähler beziehen sich auf alle gespeicherten Einträge, einschließlich Wiederholungen.
 
-**Modellvergleich** zeigt, wie häufig jedes Modell die letzte Aktion eines bewerteten Vorgangs ungewöhnlich fand. Berücksichtigt werden die bis zu 1.000 zuletzt bearbeiteten Bewertungen und daraus nur die beim Eingang im Hybridmodus analysierten Ereignisse. Einzelmodelle ohne ausreichenden Kontext werden für die jeweilige Auswertung ausgelassen. Die gespeicherten Urteile können aus verschiedenen Modellversionen stammen. Die Stichprobe ist von der Auswahl durch die Administration abhängig. Sie erlaubt keine Aussage zur allgemeinen Erkennungsrate. Die Detailansicht hilft, Beispiele für eine getrennte lokale Prüfung auszuwählen.
+## Modellvergleich und Qualität der lokalen KI
+
+Wähle unter **Sicherheitsvorfälle** den Punkt **Modellvergleich und Qualität der lokalen KI**. Beide Auswertungen verwenden die am Eingang gespeicherten Modellurteile und jeweils die letzte manuelle Bewertung. Die Filter der Ereignisliste ändern die Auswahl nicht. Ein Modellhinweis kann auch ohne Versand entstehen. Die Auswertung selbst löst kein Training aus.
+
+### Lokale KI
+
+Die Zentrale betrachtet die jüngsten 1.000 noch gespeicherten Ereignisse nach Eingang. Jede Zeile enthält die Anfragen an ein [Standortmodell](Ereignis-Transformer.md) im jeweiligen Betriebsmodus sowie den ersten und letzten Eingang in dieser Auswahl. Ein erfolgreich neu trainiertes Modell erhält eine neue Kennung. Sie bleibt über Neustarts, Pausen und Freigaben erhalten. Du findest sie unter **Lernen** und in den Details der einzelnen Ereignisse. Ältere Archivdaten ohne Modellkennung bleiben außen vor.
+
+| Spalte | Was wird gezählt? |
+| --- | --- |
+| Mit Urteil | Anfragen mit auswertbarer Folgeaktion unter allen Anfragen an das Modell |
+| Ohne Urteil | Anfragen ohne auswertbaren Kontext oder mit unbekannter Aktion. Bestätigte Vorfälle darunter sind separat ausgewiesen. |
+| Auffällig | Vom Modell markierte Aktionen unter allen Anfragen mit Urteil |
+| Manuell geprüft | Einträge mit Rückmeldung unter allen Anfragen, einschließlich Wartungen und ungeklärter Fälle |
+| Bestätigte Treffer | Als auffällig markierte Aktionen unter allen bestätigten Sicherheitsvorfällen mit Modellurteil |
+| Fehlhinweise | Als auffällig markierte Aktionen unter allen als berechtigt oder als Fehlalarm bewerteten Ereignissen mit Modellurteil |
+
+„–“ steht für einen fehlenden Vergleichswert. Unbewertete Ereignisse, Wartungen und ungeklärte Fälle zählen bei Treffern und Fehlhinweisen nicht mit. Prüfe auch unauffällige Aktionen und bestätigte Vorfälle ohne Modellurteil. Die Auswahl der manuell bewerteten Einträge und die unterschiedlichen Löschfristen können das Bild verzerren. Eine allgemeine Erkennungsrate lässt sich daraus nicht ableiten.
+
+### Hybridbetrieb
+
+Hier zählen die bis zu 1.000 zuletzt bearbeiteten Bewertungen und daraus nur die beim Eingang im Hybridmodus analysierten Ereignisse. Die Tabelle zeigt, wie häufig Transformer, Statistik und beide Modelle gemeinsam die letzte Aktion ungewöhnlich fanden. Die jeweilige Spalte umfasst nur auswertbare Fälle. Die gespeicherten Urteile können aus verschiedenen Modellversionen stammen.
 
 ## Aufbewahrung der Sicherheitsvorfälle
 

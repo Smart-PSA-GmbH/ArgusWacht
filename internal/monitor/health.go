@@ -143,10 +143,6 @@ func (m *Monitor) dispatchHealth(ctx context.Context, h policy.Host, n healthNot
 			log.Info("GroupAlarm-Vorschau ohne Versand", "channel", channel, "payload", alert.Payload())
 			return
 		}
-		if m.dir == "" {
-			log.Error("Verzeichnis für Versandbelege fehlt", "channel", channel)
-			return
-		}
 		if err := m.deliver(ctx, alert, send, item.Route == "both", item.Risk == "critical"); err != nil {
 			log.Error("Versand der Statusmeldung fehlgeschlagen", "channel", channel, "error", err)
 		}

@@ -31,6 +31,7 @@ type ComparisonGroup struct {
 }
 
 type Comparison struct {
+	Site     SiteQuality                 `json:"site"`
 	Limit    int                         `json:"limit"`
 	Reviewed int                         `json:"reviewed"`
 	Hybrid   int                         `json:"hybrid"`
@@ -40,7 +41,11 @@ type Comparison struct {
 // CompareFeedback uses only the predictions made at ingestion. The bound
 // keeps a review query short while this database also accepts new events.
 func (s *Store) CompareFeedback(ctx context.Context) (Comparison, error) {
-	c := Comparison{Limit: 1000, Groups: make(map[string]*ComparisonGroup)}
+	site, err := s.siteQuality(ctx)
+	if err != nil {
+		return Comparison{}, err
+	}
+	c := Comparison{Limit: 1000, Groups: make(map[string]*ComparisonGroup), Site: site}
 	rows, err := s.db.QueryContext(ctx, `SELECT f.label,e.data FROM feedback f
  JOIN events e ON e.seq=f.event_seq
  ORDER BY f.updated_at DESC,f.event_seq DESC LIMIT ?`, c.Limit)

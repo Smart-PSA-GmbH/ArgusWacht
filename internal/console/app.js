@@ -3071,6 +3071,8 @@ function renderAI(data) {
   if (mode === 'collecting') {
     $('aiCount').textContent = 'Geeignete Sitzungen beim letzten Prüflauf · ' + data.available.toLocaleString('de-DE');
     $('aiProgress').value = Math.min(32, data.available);
+    $('aiPatternCount').textContent = 'Unterschiedliche Abläufe · ' + (data.patterns || 0).toLocaleString('de-DE');
+    $('aiPatternProgress').value = Math.min(12, data.patterns || 0);
   }
   $('aiResults').hidden = !report;
   if (report) {
@@ -3081,12 +3083,30 @@ function renderAI(data) {
       const loss = (n) => n.toLocaleString('de-DE', { maximumSignificantDigits: 3 });
       const fields = [
         ['Trainiert am', new Date(data.trained_at).toLocaleString('de-DE')],
-        ['Sitzungen', report.training + ' im Training · ' + report.validation + ' zur Prüfung'],
+        ['Modellkennung', data.model_id || '–'],
+        ['Sitzungen', report.calibration
+          ? report.training + ' im Training · ' + report.selection + ' zur Epochenwahl · ' + report.calibration +
+            ' zur Kalibrierung · ' + report.validation + ' zur Abschlussprüfung'
+          : report.training + ' im Training · ' + report.validation + ' für Epochenwahl und Kalibrierung (älteres Modell)'],
+        ...(report.calibration ? [
+          ['Unterschiedliche Abläufe', report.patterns],
+          ['Grundlage der Schwelle', report.calibration_unique + ' verschiedene Übergänge mit Vorgeschichte · ' +
+            report.calibration_known + ' bewertet · ' + (report.calibration_unseen || 0) + ' ohne Bewertung'],
+          ['Kubernetes', data.resource_classes ? 'Getrennte Ressourcenklassen' : 'Nur Aktion und Ergebnis'],
+        ] : []),
         ['Modell', report.vocabulary + ' Ereignistypen · ' + report.parameters.toLocaleString('de-DE') + ' Parameter'],
         ['Trainingsdurchläufe', report.epochs],
         ['Vorhersagefehler im Training', loss(report.before) + ' vor dem Training · ' + loss(report.after) + ' danach'],
         ['Vorhersagefehler in der Prüfung', loss(report.validation_loss)],
+        ...(report.calibration ? [
+          ['Vergleich auf denselben Schritten', loss(report.baseline_loss) + ' ohne Kontext · ' +
+            loss(report.transition_loss || 0) + ' mit einem Vorgänger'],
+        ] : []),
         ['Geprüfte Schritte', report.known + ' bewertet · ' + report.unseen + ' ohne Bewertung'],
+        ...(report.validation_unique ? [
+          ['Neue Prüfschritte', report.validation_novel + ' von ' + report.validation_unique +
+            ' verschiedenen Übergängen mit Vorgeschichte kamen in keiner der drei vorherigen Gruppen vor'],
+        ] : []),
         ['Als auffällig eingestuft', report.flagged + ' von ' + report.known + ' bewerteten Schritten'],
         ['Schwelle für Hinweise', 'Erwartete Wahrscheinlichkeit der Aktion unter ' + probabilityText(report.threshold)],
       ];
@@ -3111,7 +3131,7 @@ function renderAI(data) {
     }
   }
   const error = $('aiError');
-  error.classList.toggle('waiting', mode === 'collecting' && data.available < 32);
+  error.classList.toggle('waiting', mode === 'collecting' && (data.available < 32 || data.patterns < 12));
   if (error.textContent !== (data.error || '')) error.textContent = data.error || '';
   aiSnapshot = data;
 }
@@ -3479,11 +3499,52 @@ async function loadFeedbackSummary(signal) {
 function closeModelComparison() {
   comparisonRequest?.abort();
   $('incidentModels').open = false;
+  $('incidentSiteGroups').replaceChildren();
+  $('incidentSiteResults').hidden = true;
   $('incidentModelGroups').replaceChildren();
   $('incidentModelResults').hidden = true;
   $('incidentModelStatus').textContent = '';
 }
+function appendModelRow(rows, headers, heading, cells) {
+  const row = node('tr');
+  heading.scope = 'row';
+  row.append(heading);
+  cells.forEach((value, i) => {
+    const cell = node('td', '', value);
+    cell.dataset.label = headers[i + 1].textContent;
+    row.append(cell);
+  });
+  rows.append(row);
+}
+function showSiteQuality(site) {
+  $('incidentSiteResults').hidden = !site;
+  const rows = $('incidentSiteGroups');
+  rows.replaceChildren();
+  if (!site) return;
+  const headers = $('incidentSiteTable').querySelectorAll('thead th');
+  const count = (n) => n.toLocaleString('de-DE');
+  const ratio = (part, total) => total ? count(part) + ' von ' + count(total) : '–';
+  const date = (value) => new Date(value).toLocaleString('de-DE');
+  for (const g of site.groups) {
+    const heading = node('th', '', g.model_id);
+    heading.append(node('small', '', g.mode === 'shadow' ? 'Nur Beobachtung' : 'Für Hinweise aktiv'),
+      node('small', '', date(g.first_received) + ' – ' + date(g.last_received)));
+    const unknown = count(g.no_verdict) + (g.incidents_without_verdict
+      ? ' (davon ' + count(g.incidents_without_verdict) +
+        (g.incidents_without_verdict === 1 ? ' bestätigter Vorfall)' : ' bestätigte Vorfälle)') : '');
+    appendModelRow(rows, headers, heading, [
+      ratio(g.known, g.total), unknown, ratio(g.flagged, g.known), ratio(g.reviewed, g.total),
+      ratio(g.confirmed_hits, g.known_incidents), ratio(g.false_hints, g.known_normal),
+    ]);
+  }
+  $('incidentSiteTable').hidden = !rows.childElementCount;
+  $('incidentSiteWindow').textContent = 'Jüngste Einträge nach Eingang im gesamten Archiv · ' + count(site.examined) +
+    ' ausgewertet (maximal ' + count(site.limit) + '). ' + (rows.childElementCount
+      ? 'Gezählt werden Anfragen mit Modellkennung. Die letzte manuelle Bewertung gilt.'
+      : 'Für diese Ereignisse liegen keine Anfragen mit lokaler Modellkennung vor.');
+}
 function showModelComparison(data) {
+  showSiteQuality(data.site);
   const headers = $('incidentModelResults').querySelectorAll('thead th');
   const rows = $('incidentModelGroups');
   rows.replaceChildren();
@@ -3492,26 +3553,17 @@ function showModelComparison(data) {
   for (const [label, name] of Object.entries(feedbackLabels)) {
     const group = data.groups?.[label];
     if (label === 'unreviewed' || !group?.total) continue;
-    const row = node('tr');
-    const heading = node('th', '', name);
-    heading.scope = 'row';
-    row.append(heading);
-    const cells = [count(group.total), verdicts(group.transformer), verdicts(group.frequency),
-      verdicts(group.combined), count(group.disagreements)];
-    cells.forEach((value, i) => {
-      const cell = node('td', '', value);
-      cell.dataset.label = headers[i + 1].textContent;
-      row.append(cell);
-    });
-    rows.append(row);
+    appendModelRow(rows, headers, node('th', '', name), [
+      count(group.total), verdicts(group.transformer), verdicts(group.frequency),
+      verdicts(group.combined), count(group.disagreements),
+    ]);
   }
-  const empty = !rows.childElementCount;
-  $('incidentModelResults').hidden = empty;
-  const status = 'Bis zu ' + count(data.limit) + ' zuletzt geänderte Bewertungen im gesamten Archiv · ' +
-    count(data.reviewed) + ' geprüft · ' + count(data.hybrid) + ' mit beiden Modellen';
-  $('incidentModelStatus').textContent = status + (empty
-    ? '. Für den Vergleich einen Eintrag aus dem Hybridbetrieb öffnen und die manuelle Bewertung speichern.'
-    : ' · Stand ' + formatTime(Date.now()) + ' Uhr');
+  $('incidentModelResults').hidden = !rows.childElementCount;
+  $('incidentHybridWindow').textContent = 'Zuletzt geänderte Bewertungen im gesamten Archiv · ' +
+    count(data.reviewed) + ' geprüft (maximal ' + count(data.limit) + ') · ' +
+    count(data.hybrid) + ' aus dem Hybridbetrieb';
+  $('incidentModelStatus').textContent = 'Stand ' + formatTime(Date.now()) + ' Uhr' +
+    (rows.childElementCount ? '' : ' · Keine bewerteten Hybridfälle in den letzten ' + count(data.limit) + ' Bewertungen.');
 }
 async function loadModelComparison() {
   const panel = $('incidentModels');
@@ -3526,6 +3578,7 @@ async function loadModelComparison() {
     if (!controller.signal.aborted) showModelComparison(data);
   } catch {
     if (controller.signal.aborted) return;
+    $('incidentSiteResults').hidden = true;
     $('incidentModelResults').hidden = true;
     status.textContent = 'Modellvergleich konnte nicht geladen werden. Bitte erneut aktualisieren.';
   }
@@ -3560,7 +3613,8 @@ function incidentAnalysis(analysis) {
       context.append(node('p', 'minor', 'Die Modelle schätzen, wie wahrscheinlich die nächste Aktion im beobachteten Ablauf war. Die Prozentwerte geben keine Angriffswahrscheinlichkeit an.'));
     for (const model of analysis.models || []) {
       const line = node('div', 'incidentFactor');
-      line.append(node('span', '', model.name + (model.shadow ? ' · Nur Beobachtung' : '')));
+      const mode = model.shadow ? ' · Nur Beobachtung' : model.model_id ? ' · Für Hinweise aktiv' : '';
+      line.append(node('span', '', model.name + (model.model_id ? ' · ' + model.model_id : '') + mode));
       if (model.known && Number.isFinite(model.probability)) {
         const probability = probabilityText(model.probability);
         line.append(node('strong', model.unusual ? 'hintTag' : '', probability + (model.unusual ? ' · Auffällig' : ' · Unauffällig')));

@@ -209,3 +209,28 @@ func TestModelComparisonUsesSavedFeedback(t *testing.T) {
 		t.Fatalf("correction not reflected %+v", c)
 	}
 }
+
+func TestSiteModelComparisonOnlyReturnsAggregates(t *testing.T) {
+	archive := incidentArchive(t)
+	e := incidents.Event{ID: "private-event", Risk: "low", Account: "private-user", TrainingKey: "private-key",
+		Analysis: &incidents.Analysis{Sequence: []string{"private-event-label"},
+			Models: []incidents.ModelValue{{ModelID: "0123456789abcdef", Name: "private-model", Shadow: true, Known: true, Unusual: true}}}}
+	if err := archive.Add(e, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := archive.SetFeedback(t.Context(), 6, e.ID, "incident", 0); err != nil {
+		t.Fatal(err)
+	}
+	r := feedbackRequest("")
+	r.URL.Path += "/models"
+	w := request(incidentHandler(t, archive, false), r)
+	var c incidents.Comparison
+	if w.Code != 200 || w.Header().Get("Cache-Control") != "no-store" || strings.Contains(w.Body.String(), "private") ||
+		json.Unmarshal(w.Body.Bytes(), &c) != nil || len(c.Site.Groups) != 1 {
+		t.Fatal("wrong response or private data in model comparison", w.Code)
+	}
+	g := c.Site.Groups[0]
+	if g.ModelID != "0123456789abcdef" || g.Mode != "shadow" || g.KnownIncidents != 1 || g.ConfirmedHits != 1 || g.Total != 1 || c.Hybrid != 0 {
+		t.Fatal("missing local model results", g)
+	}
+}

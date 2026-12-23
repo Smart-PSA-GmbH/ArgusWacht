@@ -30,6 +30,7 @@ func (m *Model) infer(ids []int, target int) []float64 {
 	if m.device != nil {
 		out := m.device.Logits(m.weights, v, ids, func() []float64 { return logits(m.weights, v, ids) })
 		if len(out) == v {
+			addPrior(out, m.transitions, ids[len(ids)-1])
 			softmax(out)
 			// Single precision on the device must not flip borderline
 			// decisions. Recheck that narrow band in the original precision.
@@ -38,14 +39,17 @@ func (m *Model) infer(ids []int, target int) []float64 {
 			}
 		}
 	}
-	return forward(m.weights, v, ids)
+	out := logits(m.weights, v, ids)
+	addPrior(out, m.transitions, ids[len(ids)-1])
+	softmax(out)
+	return out
 }
 
 // CheckDevice exercises real attention, masking and output projection
 // with synthetic parameters. Empty output must not pass via CPU fallback.
 func CheckDevice(a Accelerator) bool {
 	const vocab = 37
-	weights := initialize(vocab, 27)
+	weights := withDistance(initialize(vocab, 27))
 	for _, n := range []int{1, 5, Window} {
 		ids := make([]int, n)
 		for i := range ids {

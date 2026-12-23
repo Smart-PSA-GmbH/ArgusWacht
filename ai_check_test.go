@@ -71,7 +71,7 @@ func TestAICheck(t *testing.T) {
 	if _, err := loadModel(path); err != nil {
 		t.Fatal(err)
 	}
-	for _, part := range []string{"Training 91 Sitzungen", "Validierung 23", "Normal · 0 auffällig · 24 unauffällig", "Ungewöhnlich · 21 auffällig · 3 unauffällig", "Unbekannt · 0 auffällig · 0 unauffällig · 6 ohne Bewertung", "erwartet"} {
+	for _, part := range []string{"Training 81 Sitzungen", "Epochenwahl 11 · Kalibrierung 11 · Abschlussprüfung 11", "Für diese Zwischenschritte fehlt ein Prüfurteil", "Normal · 0 auffällig · 24 unauffällig", "Ungewöhnlich · 21 auffällig · 3 unauffällig", "Unbekannt · 0 auffällig · 0 unauffällig · 6 ohne Bewertung", "erwartet"} {
 		if !strings.Contains(out.String(), part) {
 			t.Fatalf("unexpected result, missing %q", part)
 		}
