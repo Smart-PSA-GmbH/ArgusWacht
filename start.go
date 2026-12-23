@@ -16,7 +16,9 @@ import (
 	"strconv"
 	"strings"
 
+	"feuerwache.local/monitor/internal/identity"
 	"feuerwache.local/monitor/internal/policy"
+	"feuerwache.local/monitor/internal/updates"
 )
 
 func startInstallation(ctx context.Context, args []string, out io.Writer) error {
@@ -57,11 +59,19 @@ func runInstallation(ctx context.Context, root string, windowsService bool, out 
 		state := filepath.Join(root, "state")
 		private := filepath.Join(root, "private")
 		if c.Role == "client" {
-			group := collectorGroup{
-				dir: filepath.Join(private, "identity"), server: c.Server, list: c.Sources,
-				state: filepath.Join(state, "group"),
+			group := installedGroup(root, c)
+			log := slog.New(slog.NewJSONHandler(out, nil))
+			if isAdministrator() || !updates.ValidTarget(runtime.GOOS, runtime.GOARCH) {
+				log.Warn("Client-Updates erfordern ein unterstütztes System und ein Dienstkonto ohne Administratorrechte")
+				return group.run(ctx, log, ready)
 			}
-			return group.run(ctx, slog.New(slog.NewJSONHandler(out, nil)), ready)
+			tlsConfig, err := identity.Client(group.dir)
+			if err != nil {
+				return err
+			}
+			build, _ := strconv.ParseInt(clientBuild, 10, 64)
+			return updates.Run(ctx, root, c.Server, tlsConfig, strings.TrimSpace(versionFile), build, log, ready,
+				func(ctx context.Context, signal func()) error { return group.run(ctx, log, signal) })
 		}
 		password, err := privateFile(filepath.Join(private, "admin-password.txt"), 1024)
 		if err != nil || len(strings.TrimSpace(string(password))) < 16 {
@@ -76,6 +86,32 @@ func runInstallation(ctx context.Context, root string, windowsService bool, out 
 		return runInstalledWindows(c.Role, start)
 	}
 	return start(ctx, out, func() {})
+}
+
+// Set for native builds prepared by the release publisher.
+var clientBuild = "0"
+
+func installedGroup(root string, c installation) collectorGroup {
+	return collectorGroup{
+		dir: filepath.Join(root, "private", "identity"), server: c.Server, list: c.Sources,
+		state: filepath.Join(root, "state", "group"),
+	}
+}
+
+// The service owns the lifecycle. The signed worker can only run the local
+// collector with its existing enrollment and cannot start another updater.
+func updatedClient(ctx context.Context, args []string, out io.Writer) error {
+	if len(args) != 1 || !filepath.IsAbs(args[0]) || isAdministrator() {
+		return errors.New("Nur für einen verwalteten Client ohne Administratorrechte")
+	}
+	c, err := loadInstallation(args[0], runtime.GOOS)
+	if err != nil || c.Role != "client" {
+		return errors.New("Clientkonfiguration konnte nicht geladen werden")
+	}
+	group := installedGroup(args[0], c)
+	return group.run(ctx, slog.New(slog.NewJSONHandler(out, nil)), func() {
+		fmt.Fprintln(out, "ARGUSWACHT_READY")
+	})
 }
 
 func loadInstallation(root, platform string) (installation, error) {

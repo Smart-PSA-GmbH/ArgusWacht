@@ -14,11 +14,15 @@ Die Datei `VERSION` nennt den Release-Kandidaten. Vor der Installation den Hash 
 
 ## Als Systemdienst installieren
 
-Für einen neuen Dienst von Anfang an die Terminalinstallation wählen. Unter Linux und macOS aus einem administrativ geschützten Ordner `sudo ./monitor install` aufrufen. Unter Windows in einer administrativen PowerShell `.\monitor.exe install` ausführen. Für einen neuen Client **2 Client** wählen und die Adresse der Zentrale eingeben. In der Zentrale unter **Server → Neue Clientanfragen zulassen** die Freigabe für fünf Minuten öffnen. Im Terminal den ZIP-Pfad leer lassen, Quellen, Dienstkonto und Ordner wählen. Alle acht Ziffern vergleichen und nur bei Übereinstimmung in der Zentrale annehmen und im Terminal mit `j` bestätigen. Den Dienst starten und anschließend die Überwachung einschalten.
+Für einen neuen Dienst von Anfang an die Terminalinstallation wählen. Unter Linux und macOS aus einem administrativ geschützten Ordner `sudo ./monitor install` aufrufen. Unter Windows in einer administrativen PowerShell `.\monitor.exe install` ausführen. Für einen neuen Client **2 Client** wählen und die Adresse der Zentrale eingeben. In der Zentrale unter **Server → Neue Clientanfragen zulassen** die Freigabe für fünf Minuten öffnen. Im Terminal den ZIP-Pfad leer lassen, Quellen, Dienstkonto und Ordner wählen. Alle acht Ziffern vergleichen und nur bei Übereinstimmung in der Zentrale annehmen und im Terminal mit `j` bestätigen. Anschließend die Überwachung in der Zentrale einschalten, sobald der Client läuft.
 
-Für einen bereits angelegten Client kann der Administrator in der Zentrale unter **Server → Einrichten → Kopplung starten** eine Kopplungsadresse erstellen. Im Terminal **Client** wählen, die Adresse einfügen, Quellen, Dienstkonto und Ordner auswählen. Nur bei gleicher achtstelliger Nummer auf beiden Geräten in der Zentrale bestätigen. Anschließend die ausgegebenen Startbefehle beachten.
+Für einen bereits angelegten Client kann der Administrator in der Zentrale unter **Server → Einrichten → Kopplung starten** eine Kopplungsadresse erstellen. Im Terminal **Client** wählen, die Adresse einfügen, Quellen, Dienstkonto und Ordner auswählen. Nur bei gleicher achtstelliger Nummer auf beiden Geräten in der Zentrale bestätigen. Die Überwachung anschließend in der Zentrale freigeben.
+
+Unter Linux lädt der Installer die systemd-Konfiguration neu, startet den Dienst, aktiviert ihn für den Systemstart und prüft seinen Status. Bei ausgewählter Docker-Quelle und laufender Docker Engine richtet er bei Bedarf den Exportdienst ein und installiert fehlende Hilfspakete über APT oder DNF. Meldungen zum Export getrennt vom Clientstatus prüfen. Unter Windows und macOS den angezeigten Startbefehl verwenden.
 
 ## Aktualisieren und zurückkehren
+
+Native Linux- und Windows-Clients mit Updatefunktion lassen sich unter **Server → Client-Updates** einzeln aktualisieren. Dazu benötigt die Zentrale die signierten Pakete aus dem [Rollout-Handbuch](https://github.com/Smart-PSA-GmbH/ArgusWacht/wiki/Rollout). Die Installation eines älteren Clients erfordert einmalig eine lokale Aktualisierung des Dienstprogramms.
 
 Den Dienst geplant stoppen. Programm, Einstellungen, private Schlüssel und Zustandsverzeichnis einschließlich Datenbank zusammen geschützt sichern. Das neue Programm erst in einer getrennten Testumgebung prüfen. Bei Problemen die vollständige zusammengehörige Sicherung und den vorherigen Programmstand wiederherstellen. Keine zweite Zentrale mit denselben produktiven Alarmwegen starten.
 

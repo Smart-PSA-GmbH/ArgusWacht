@@ -44,6 +44,7 @@ import (
 	"feuerwache.local/monitor/internal/sequence"
 	"feuerwache.local/monitor/internal/source"
 	"feuerwache.local/monitor/internal/transformer"
+	"feuerwache.local/monitor/internal/updates"
 )
 
 //go:embed examples/policy.json
@@ -93,6 +94,8 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		return nil
 	}
 	switch args[0] {
+	case "_updated-client":
+		return updatedClient(ctx, args[1:], out)
 	case "version", "--version":
 		printVersion(out)
 		return nil
@@ -445,6 +448,13 @@ func runCommand(ctx context.Context, args []string, out io.Writer, installed *in
 			learning.Mobile = mobile
 		}
 		servers[0].Handler, contact = link.HandlerWithHost(ctx, cfg, m.Process, log, status, outages.Contact, m.SourceStatus)
+		if collectorAddress != "" && password != "" {
+			learning.Updates = updates.Open(state, cfg)
+			mux := http.NewServeMux()
+			mux.Handle("/v1/updates/", learning.Updates)
+			mux.Handle("/", servers[0].Handler)
+			servers[0].Handler = mux
+		}
 	}
 	web.Handler = console.HandlerWithLearning(serverCA, cfg, &logs, status, password, log, learning, collectorAddress, lanHost)
 	done := make(chan error, len(servers))

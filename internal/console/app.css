@@ -984,8 +984,16 @@ pre {
   line-height: 1.55;
   color: var(--muted);
 }
-#serverForm #serverError {
+#serverForm #serverError,
+#renameForm #renameError {
   color: var(--red);
+}
+#renameServer {
+  width: min(92%, 460px);
+  overflow-wrap: anywhere;
+}
+#renameForm .actions {
+  justify-content: flex-end;
 }
 #serverForm p.notice {
   padding: 10px 13px;
@@ -1062,6 +1070,12 @@ pre {
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+.serverName {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 12px;
 }
 .accessRow small,
 .accessRow strong {
@@ -1203,6 +1217,88 @@ pre {
 }
 #clientRequest .pairingCode {
   margin-top: 18px;
+}
+#clientUpdates {
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+#clientUpdates summary,
+.updateInfo {
+  padding: 14px 22px;
+  gap: 6px 12px;
+  flex-wrap: wrap;
+  border: 0;
+  justify-content: flex-start;
+}
+#clientUpdates summary {
+  cursor: pointer;
+  list-style: none;
+}
+#clientUpdates summary::-webkit-details-marker {
+  display: none;
+}
+#clientUpdates summary .textAction {
+  margin-left: auto;
+  flex-direction: row-reverse;
+  gap: 5px;
+}
+#clientUpdates[open] summary svg {
+  transform: rotate(180deg);
+}
+.updateInfo {
+  display: flex;
+  align-items: center;
+  background: #f6f9fc;
+}
+#updateHint {
+  flex: 1 1 24rem;
+}
+#updateError {
+  color: var(--red);
+  margin: 12px 22px;
+}
+#updateClients {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+#updateClients li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(150px, auto);
+  gap: 8px 20px;
+  padding: 16px 22px;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+}
+#updateClients li > div {
+  display: grid;
+  gap: 4px;
+  align-content: start;
+  min-width: 0;
+}
+#updateClients li > div:last-of-type {
+  justify-items: end;
+  gap: 8px;
+}
+#updateClients p {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+@media (max-width: 730px) {
+  #clientUpdates summary,
+  .updateInfo,
+  #updateClients li {
+    padding: 14px;
+  }
+  #updateClients li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #updateClients li > div:last-of-type {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    justify-content: space-between;
+  }
 }
 #clientPairing .pairingWarning {
   color: #794d09;

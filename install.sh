@@ -57,12 +57,18 @@ uninstall_client() {
 }
 
 service=yes
+update=
 case ${1:-} in
     -h|--help)
         cat <<'HELP'
 ./install.sh [--no-service] [Optionen für monitor install]
+./install.sh --repair
+./install.sh --update-client
+./install.sh --update-central PROGRAMMORDNER
 ./install.sh --uninstall
   Ohne Optionen richtet der Assistent eine Zentrale oder einen Client ein.
+  Linux-Dienste werden aktiviert, gestartet und geprüft. Bei Bedarf werden
+  Hilfspakete für den Protokollzugriff über APT oder DNF installiert.
   -request -server ADRESSE
                    Neue Clientanfrage an die Zentrale senden. Nummer dort
                    vergleichen und annehmen, danach hier bestätigen.
@@ -71,9 +77,33 @@ case ${1:-} in
                    und die angezeigte Nummer dort vergleichen und bestätigen.
   -sources native  Für Linux-Clients nur Systemanmeldungen und Diensteliste wählen.
   --no-service     Im Benutzerkonto ohne Dienst und ohne sudo installieren.
+  --repair         Registrierten Linux-Client unter /opt/smart-psa-client
+                   samt gewähltem Docker-Export ohne neue Kopplung aktivieren.
+  --update-client  Bestehenden systemd-Client einmalig für zentrale Updates
+                   nachrüsten. Der Dienst wird kurz neu gestartet.
+  --update-central PROGRAMMORDNER
+                   Zentrale im Benutzerkonto aktualisieren und signierte
+                   Client-Pakete aus diesem Quellstand bereitstellen.
   --uninstall      Linux-Clientdienst nach Rückfrage entfernen und Installation sichern.
   Bei Vorgabe von -role für einen Dienst auch -account new oder -account existing angeben.
 HELP
+        exit 0 ;;
+    --update-central)
+        (( $# == 2 )) || fail 'Programmordner der bestehenden Zentrale angeben.'
+        (( EUID != 0 )) || fail 'Zentrale im eigenen Benutzerkonto aktualisieren.'
+        update=central
+        service=no
+        central=$(CDPATH='' cd -- "$2" && pwd -P)
+        [[ -f "$central/monitor" && ! -L "$central/monitor" && -O "$central/monitor" ]] ||
+            fail 'Im Programmordner muss dein installiertes Programm monitor liegen.' ;;
+    --update-client)
+        (( $# == 1 )) && [[ $(uname -s) == Linux ]] || fail '--update-client allein auf Linux verwenden.'
+        update=client ;;
+    --repair)
+        (( $# == 1 )) || fail '--repair allein aufrufen.'
+        [[ $(uname -s) == Linux ]] || fail 'Die Reparatur unterstützt Linux mit systemd.'
+        source_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
+        as_admin /bin/sh "$source_dir/examples/register-service.sh" --repair
         exit 0 ;;
     --uninstall)
         (( $# == 1 )) || fail '--uninstall allein aufrufen.'
@@ -202,7 +232,14 @@ printf 'Prüfe Go-Module und baue ArgusWacht für %s/%s. Der erste Build kann ei
     "$compiler" build -mod=readonly -trimpath -buildvcs=false -o "$work/monitor" .
 )
 "$work/monitor" version
-if [[ $service == yes ]]; then
+if [[ $update == central ]]; then
+    cd "$source_dir"
+    compiler_dir=$(dirname "$(command -v "$compiler")")
+    PATH="$compiler_dir:$PATH" "$compiler" run -mod=readonly ./tools/clientupdates -central "$central" -program "$work/monitor"
+    printf 'Zentrale neu starten mit "%s/monitor". Client-Updates anschließend unter Server freigeben.\n' "$central"
+elif [[ $update == client ]]; then
+    as_admin /bin/sh "$source_dir/examples/register-service.sh" --update-client "$work/monitor"
+elif [[ $service == yes ]]; then
     as_admin "$work/monitor" install "$@"
 else
     "$work/monitor" install "$@" -account none

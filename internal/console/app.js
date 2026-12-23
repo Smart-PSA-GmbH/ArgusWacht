@@ -114,6 +114,10 @@ let state,
   toastTimer,
   flowEditor = null;
 const formatTime = (t) => new Date(t).toLocaleTimeString('de-DE', { hour12: false });
+// All requests and state keys use the immutable ID. Resolve names only for display.
+const serverNames = new Map();
+const serverLabel = (id) => serverNames.get(id) || id;
+const serverWithID = (id) => serverNames.has(id) ? serverNames.get(id) + ' (' + id + ')' : id;
 const active = (key) => !state.config.disabled.includes(key);
 const checked = (host, s) => active(host) && active(host + '/' + s);
 const needsPassword = (h) => !state.config.demo && h.ssh_auth === 'password' && !h.password_set;
@@ -137,6 +141,8 @@ function route() {
   $('overview').hidden = page !== 'overview';
   $('groupalarm').hidden = page !== 'groupalarm';
   $('network').hidden = page !== 'network';
+  if (!$('updateClients').hasAttribute('aria-busy')) updateRequest?.abort();
+  nextUpdateCheck = 0;
   $('providers').hidden = page !== 'providers';
   $('rules').hidden = page !== 'rules';
   $('learning').hidden = page !== 'learning';
@@ -150,7 +156,7 @@ function route() {
     else a.removeAttribute('aria-current');
   });
   if (page === 'learning') {
-    loadLearning();
+    if (state) loadLearning();
     loadAI();
     loadGPU();
   } else {
@@ -202,6 +208,7 @@ async function refresh() {
         : 'Kopplung ohne Bestätigung beendet.');
     }
     if (!previous && page === 'incidents') loadIncidents();
+    if (!previous && page === 'learning') loadLearning();
     if (!previous && page === 'providers') loadProviders();
   } catch (err) {
     $('error').hidden = false;
@@ -330,7 +337,7 @@ function confirmSource(h, id) {
   const web = webSources.includes(id);
   if (cfg.demo || (!live && !web)) return true;
   return confirm([
-    service(id) + ' auf ' + h.name + ' überwachen?',
+    service(id) + ' auf ' + serverWithID(h.name) + ' überwachen?',
     web && webTransfer(h) + ' ' + webPrivacy,
     live && 'Für diesen Server gelten die Alarmregeln. Auffällige Ereignisse können sofort über GroupAlarm gemeldet werden.',
   ].filter(Boolean).join('\n\n'));
@@ -374,7 +381,7 @@ function unitWatches(h) {
   for (const [alias, unit] of entries) {
     const row = node('li');
     const remove = actionButton('Entfernen', () => {
-      if (confirm('Ausfallüberwachung für ' + alias + ' auf ' + h.name + ' entfernen?'))
+      if (confirm('Ausfallüberwachung für ' + alias + ' auf ' + serverWithID(h.name) + ' entfernen?'))
         updateSource(h, { operation: 'unwatch_service', watch_alias: alias }, remove, 'Ausfallüberwachung entfernt');
     });
     row.dataset.unit = unit;
@@ -398,7 +405,7 @@ function unitWatches(h) {
   const add = actionButton('Dienst überwachen', () => {
     if (!select.value || !alias.reportValidity()) return;
     if ((state.config.enabled || state.config.messenger_enabled) &&
-      !confirm('Ausfälle von ' + alias.value + ' auf ' + h.name + ' können über GroupAlarm gemeldet werden. Überwachung einschalten?')) return;
+      !confirm('Ausfälle von ' + alias.value + ' auf ' + serverWithID(h.name) + ' können über GroupAlarm gemeldet werden. Überwachung einschalten?')) return;
     updateSource(h, { operation: 'watch_service', watch_unit: select.value, watch_alias: alias.value }, add, 'Ausfallüberwachung eingeschaltet');
   }, 'primary');
   controls.append(unitLabel, aliasLabel, add);
@@ -463,15 +470,15 @@ function servicePanel(h) {
   query.type = 'search';
   query.value = serviceQueries.get(h.name) || '';
   query.placeholder = 'Dienst oder Quelle suchen …';
-  query.setAttribute('aria-label', h.name + ' · Dienste und Quellen durchsuchen');
+  query.setAttribute('aria-label', serverLabel(h.name) + ' · Dienste und Quellen durchsuchen');
   const sources = node('ul', 'sourceList');
-  sources.setAttribute('aria-label', h.name + ' · Überwachungsquellen');
+  sources.setAttribute('aria-label', serverLabel(h.name) + ' · Überwachungsquellen');
   const other = node('ul', 'otherServices');
   other.tabIndex = 0;
-  other.setAttribute('aria-label', h.name + ' · Dienste ohne Überwachungsquelle');
+  other.setAttribute('aria-label', serverLabel(h.name) + ' · Dienste ohne Überwachungsquelle');
   const note = node('div', 'minor', 'Weitere Dienste ohne zugeordnete Überwachungsquelle');
   const outages = node('ul', 'outageSummary');
-  outages.setAttribute('aria-label', h.name + ' · Aktuelle Ausfälle');
+  outages.setAttribute('aria-label', serverLabel(h.name) + ' · Aktuelle Ausfälle');
   panel.append(heading, count, node('div', 'serviceStatus'), outages);
   if (!state.config.demo) panel.append(unitWatches(h));
   panel.append(query, sources, note, other);
@@ -544,7 +551,7 @@ function sourceRow(h, id, names) {
     if (h.method === 'ssh')
       help.append(node('p', '', 'Fehlt die Exportdatei, versucht die Zentrale die lokale Docker-CLI mit den vorhandenen Rechten. Die Docker-Gruppe gewährt weitreichende Systemrechte.'));
     else
-      help.append(node('p', '', 'Bei einer Client-Installation als Systemdienst kann der Assistent den Export vorbereiten. Prüfe, ob smart-psa-docker-events.service läuft. Eine lesbare Datei allein bestätigt keinen laufenden Export.'));
+      help.append(node('p', '', 'Bei lokaler Docker Engine und gewählter Docker-Quelle richtet der Linux-Dienstassistent den Export ein und startet ihn. Fehlende Hilfspakete wie acl und logrotate installiert er über APT oder DNF. Bei einem vorhandenen Export prüfe, ob smart-psa-docker-events.service läuft.'));
     body.append(help);
   }
   if (id === 'mqtt' && h.method === 'ssh')
@@ -558,12 +565,12 @@ function sourceRow(h, id, names) {
   row.append(body);
   if (optional && !sourceEnabled(h, id) && !state.config.demo) {
     const probe = actionButton('Leserechte prüfen', () => sourceAction(h, id, 'probe_source', probe));
-    probe.setAttribute('aria-label', h.name + ' · ' + service(id) + ' · Leserechte prüfen');
+    probe.setAttribute('aria-label', serverLabel(h.name) + ' · ' + service(id) + ' · Leserechte prüfen');
     row.append(probe);
   }
   const sw = toggle(
     h.name + '/' + id,
-    h.name + ' · ' + service(id) + ' überwachen',
+    serverLabel(h.name) + ' · ' + service(id) + ' überwachen',
     !active(h.name) || !!sshSetup(h),
     !systemServices.includes(id) ? () => confirmSource(h, id) : undefined,
   );
@@ -737,7 +744,7 @@ function servers() {
     const enabled = h.services.filter((s) => checked(h.name, s)).length;
     btn.append(
       os,
-      node('strong', '', h.name),
+      node('strong', '', serverLabel(h.name)),
       node(
         'span',
         'meta',
@@ -753,14 +760,14 @@ function servers() {
       btn.append(detail);
     }
     btn.setAttribute('aria-expanded', expanded);
-    btn.setAttribute('aria-label', h.name + ' Dienste');
+    btn.setAttribute('aria-label', serverLabel(h.name) + ' Dienste');
     btn.onclick = () => {
       expanded ? opened.delete(h.name) : opened.add(h.name);
       servers();
       container.querySelectorAll('.machine')[index]?.focus({ preventScroll: true });
     };
     const setup = sshSetup(h);
-    const sw = toggle(h.name, h.name + ' überwachen', !!setup);
+    const sw = toggle(h.name, serverLabel(h.name) + ' überwachen', !!setup);
     if (setup) sw.title = setup;
     if (h.managed && h.method === 'collector' && !state.config.demo && !h.enrolled) {
       sw.disabled = true;
@@ -794,6 +801,9 @@ const riskLabels = { low: 'Gering', medium: 'Mittel', high: 'Hoch', critical: 'K
 const directoryLabels = { active: 'Aktiv', disabled: 'Deaktiviert', unknown: 'Unbekannt' };
 function fact(key, value) {
   switch (key) {
+    case 'host':
+    case 'blocked_by':
+      return serverWithID(value);
     case 'time':
     case 'time_utc':
       return new Date(value).toLocaleString('de-DE');
@@ -813,6 +823,7 @@ function fact(key, value) {
     case 'learned':
       return value ? 'Ja' : 'Nein';
     case 'operation':
+      if (value === 'rename') return 'Anzeigename geändert';
       if (value === 'approve') return 'Profile bestätigt';
       if (value === 'discard') return 'Profile gelöscht';
       return value;
@@ -896,7 +907,7 @@ function notices(entries, level) {
   const matches = entries.filter((e) => kind(e)[0] === level);
   $(critical ? 'violations' : 'warningCount').textContent = matches.length;
   const recent = matches.slice(0, critical ? 8 : 3);
-  const signature = JSON.stringify(recent);
+  const signature = JSON.stringify([state.config.revision, recent]);
   if (noticeSignatures.get(level) === signature) return;
   noticeSignatures.set(level, signature);
   list.replaceChildren();
@@ -919,7 +930,7 @@ function notices(entries, level) {
       node(
         'small',
         '',
-        [e.host || 'Zentrale', service(e.service || e.source), e.account, e.ip].filter(Boolean).join(' · '),
+        [serverLabel(e.host) || 'Zentrale', service(e.service || e.source), e.account, e.ip].filter(Boolean).join(' · '),
       ),
     );
     row.append(sig, description, node('time', '', formatTime(e.time_utc || e.time)));
@@ -931,7 +942,7 @@ function logs() {
   const entries = (paused || state.logs).slice().reverse();
   const q = $('query').value.toLowerCase(),
     cat = $('category').value;
-  const signature = JSON.stringify([entries, q, cat, page]);
+  const signature = JSON.stringify([state.config.revision, entries, q, cat, page]);
   if (signature === lastLogs) return;
   lastLogs = signature;
   if (page === 'overview') {
@@ -941,7 +952,7 @@ function logs() {
   const results = entries.filter(
     (e) =>
       (cat === 'all' || kind(e)[0] === cat) &&
-      (!q || [...Object.values(e), service(e.service), kind(e)[1]].join(' ').toLowerCase().includes(q)),
+      (!q || [...Object.values(e), serverLabel(e.host), service(e.service), kind(e)[1]].join(' ').toLowerCase().includes(q)),
   );
   const list = page === 'overview' ? results.slice(0, 7) : results;
   const rows = $('rows');
@@ -954,7 +965,7 @@ function logs() {
     row.append(
       stamp,
       node('span', 'tag ' + (cls === 'hint' ? 'hintTag' : cls), tag),
-      node('span', '', e.host || 'Zentrale'),
+      node('span', '', serverLabel(e.host) || 'Zentrale'),
       node('span', '', service(e.service || e.source)),
       node('span', '', e.msg + (e.status ? ' · ' + statuses[e.status] : '')),
       icon('next', 15),
@@ -1688,6 +1699,8 @@ $('ruleForm').onsubmit = async (event) => {
 
 function render() {
   const c = state.config;
+  serverNames.clear();
+  for (const h of state.hosts) if (h.display_name) serverNames.set(h.name, h.display_name);
   updateClientRequests();
   $('mode').hidden = page === 'providers' && !c.demo;
   const channels = [c.enabled ? 'Alarm' : '', c.messenger_enabled ? 'Messenger' : '']
@@ -1718,7 +1731,10 @@ function render() {
   if (page === 'learning' || page === 'providers') return;
   if (page === 'incidents') return suggestIncidentHosts();
   if (page === 'rules') return renderRules();
-  if (page === 'network') accessList();
+  if (page === 'network') {
+    accessList();
+    loadClientUpdates();
+  }
   else if (page === 'groupalarm') {
     form();
     loadMobile();
@@ -2140,14 +2156,14 @@ function readAccounts(container) {
   });
 }
 
-async function changeServer(operation, server, revision = state.config.revision, password) {
+async function changeServer(operation, server, revision = state.config.revision, { password, display_name } = {}) {
   if (busy) throw Error('Eine Änderung wird noch gespeichert.');
   busy = true;
   try {
     const resp = await fetch('/api/servers', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Monitor': '1' },
-      body: JSON.stringify({ revision, operation, server, password }),
+      body: JSON.stringify({ revision, operation, server, password, display_name }),
     });
     if (!resp.ok) throw Error((await resp.json()).error || 'Server konnte nicht gespeichert werden.');
     if (operation === 'enroll') {
@@ -2157,11 +2173,15 @@ async function changeServer(operation, server, revision = state.config.revision,
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 30000);
     }
-    accessOpen = operation === 'remove' ? null : server.name;
+    if (operation !== 'rename') accessOpen = operation === 'remove' ? null : server.name;
     accessSignature = lastHosts = '';
     state = await request('/api/state');
     if (location.hash !== '#network') location.hash = 'network';
     else render();
+    if (operation === 'rename') {
+      toast(display_name ? 'Anzeigename gespeichert' : 'Die Server-ID wird wieder angezeigt.');
+      return;
+    }
     toast(
       operation === 'remove'
         ? 'Server entfernt'
@@ -2174,6 +2194,48 @@ async function changeServer(operation, server, revision = state.config.revision,
   } finally {
     busy = false;
   }
+}
+function renameServer({ name, display_name = '' }) {
+  if (busy) return;
+  const revision = state.config.revision;
+  const dialog = $('renameServer'), field = $('displayName'), error = $('renameError');
+  $('renameID').textContent = name;
+  field.placeholder = name;
+  field.value = display_name;
+  field.oninput = () => {
+    error.hidden = true;
+    field.removeAttribute('aria-invalid');
+  };
+  field.oninput();
+  $('cancelRename').onclick = () => dialog.close();
+  dialog.oncancel = (e) => {
+    if ($('saveRename').disabled) e.preventDefault();
+  };
+  $('renameForm').onsubmit = async (e) => {
+    e.preventDefault();
+    if ($('saveRename').disabled) return;
+    const next = field.value.trim();
+    if (next === display_name) return dialog.close();
+    try {
+      if (next && (!/^[\p{L}\p{Nd} ._()\-]{1,64}$/u.test(next) || !/[\p{L}\p{Nd}]/u.test(next)))
+        throw Error('Verwende bis zu 64 Zeichen mit mindestens einem Buchstaben oder einer Ziffer. Leerzeichen, Punkte, Bindestriche, Unterstriche und Klammern sind erlaubt.');
+      if (state.config.revision !== revision)
+        throw Error('Die Einstellungen haben sich geändert. Bitte öffne „Umbenennen“ erneut.');
+      $('saveRename').disabled = $('cancelRename').disabled = field.readOnly = true;
+      await changeServer('rename', { name }, revision, { display_name: next });
+      dialog.close();
+      $('accessList').querySelector('[data-rename="' + CSS.escape(name) + '"]')?.focus({ preventScroll: true });
+    } catch (err) {
+      error.textContent = err.message;
+      error.hidden = false;
+      field.setAttribute('aria-invalid', 'true');
+      field.focus();
+    } finally {
+      $('saveRename').disabled = $('cancelRename').disabled = field.readOnly = false;
+    }
+  };
+  dialog.showModal();
+  field.select();
 }
 async function identifyServer(h, button) {
   if (busy || !needsHostKey(h)) return;
@@ -2224,7 +2286,7 @@ async function testSSH(name) {
     if (state.config.revision !== revision) return;
     const current = state.hosts.find((host) => host.name === name);
     if (current) current.connection = result;
-    toast(name + ' · ' + result.message);
+    toast(serverLabel(name) + ' · ' + result.message);
   } catch (err) {
     toast(err.message);
   } finally {
@@ -2323,7 +2385,7 @@ function updateClientRequests() {
     : pending ? 'Eine Anfrage von ' + p.hostname + ' wartet auf deine Entscheidung.'
     : listening ? 'Bis ' + formatTime(p.expires) + ' Uhr geöffnet. Am Zielrechner „Client“ wählen, ' +
       state.collector_address + ' eingeben und das Feld für den ZIP-Pfad mit Enter überspringen.'
-    : p?.name ? 'Schließe zuerst die Kopplung für ' + p.name + ' ab.'
+    : p?.name ? 'Schließe zuerst die Kopplung für ' + serverWithID(p.name) + ' ab.'
     : 'Für fünf Minuten kann ein neuer Client die Aufnahme anfragen. Du prüfst die Nummer vor der Freigabe.';
   if ($('requestHelp').textContent !== help) $('requestHelp').textContent = help;
 
@@ -2354,7 +2416,7 @@ function updateClientRequests() {
   }
   $('dismissClientNotice').hidden = pending;
   const title = approved ? 'Jetzt die Aufnahme im Terminal des Clients mit „j“ bestätigen'
-    : pending ? 'Neue Clientanfrage von ' + p.hostname : 'Clientanfrage für ' + host.name + ' angenommen';
+    : pending ? 'Neue Clientanfrage von ' + p.hostname : 'Clientanfrage für ' + serverLabel(host.name) + ' angenommen';
   const message = approved ? p.name + ' · Bestätigung bis ' + formatTime(p.expires) + ' Uhr. Erst dann wird der Server angelegt.'
     : pending && p.conflict ? 'Der vorgeschlagene Alias ist bereits vergeben.'
     : pending ? 'Vergleiche die Nummer bis ' + formatTime(p.expires) + ' Uhr.'
@@ -2412,7 +2474,7 @@ async function changePairing(operation, name, id, button) {
       return;
     }
     if (page === 'network' && accessOpen === name) $('clientPairing')?.focus({ preventScroll: true });
-    if (operation === 'confirm') toast(name + ' gekoppelt. Dienst starten und Überwachung einschalten.');
+    if (operation === 'confirm') toast(serverLabel(name) + ' gekoppelt. Dienststatus prüfen und Überwachung einschalten.');
     if (operation === 'cancel') toast('Kopplung abgebrochen.');
   } catch (err) {
     if (p.requests && $('clientRequest').open) requestError(err.message);
@@ -2495,14 +2557,14 @@ function updatePairing() {
     panel.append(
       node('strong', '', h.enrolled ? 'Clientzertifikat registriert' : 'Client ohne ZIP-Datei koppeln'),
       node('p', '', h.enrolled
-        ? (active(h.name) ? '' : 'Starte den Clientdienst und schalte die Überwachung ein. ') +
+        ? (active(h.name) ? '' : 'Prüfe den Clientdienst und schalte die Überwachung ein. ') +
           'Bei einer neuen Kopplung bleibt das bisherige Zertifikat bis zur Bestätigung gültig.'
         : 'Öffne die Kopplung für fünf Minuten. Vergleiche die Nummer auf dem Zielrechner mit der Nummer hier in der Zentrale.'),
       button('open', h.enrolled ? 'Client neu koppeln' : 'Kopplung starten', h.enrolled ? 'textAction' : 'primary'),
     );
   } else if (p.name !== h.name) {
     panel.append(
-      node('p', '', 'Eine Kopplung für ' + p.name + ' läuft bereits. Schließe sie zuerst ab oder brich sie ab.'),
+      node('p', '', 'Eine Kopplung für ' + serverWithID(p.name) + ' läuft bereits. Schließe sie zuerst ab oder brich sie ab.'),
       actionButton('Zur laufenden Kopplung', () => {
         accessOpen = p.name;
         accessList();
@@ -2511,7 +2573,7 @@ function updatePairing() {
     );
   } else {
     const actions = node('div', 'actions');
-    panel.append(node('div', 'minor', h.name + ' · Kopplung bis ' + formatTime(p.expires) + ' Uhr'));
+    panel.append(node('div', 'minor', serverWithID(h.name) + ' · Kopplung bis ' + formatTime(p.expires) + ' Uhr'));
     if (p.revision !== state.config.revision) {
       panel.append(node('p', '', 'Die Einstellungen haben sich geändert. Bitte die Kopplung abbrechen und neu starten.'));
     } else if (!p.code) {
@@ -2534,6 +2596,155 @@ function updatePairing() {
   if (hadFocus) panel.focus({ preventScroll: true });
 }
 
+const updateStates = {
+  unknown: ['Version fehlt', ''],
+  current: ['Aktuell', 'online'],
+  available: ['Update verfügbar', 'flow'],
+  pending: ['Freigegeben', 'partial', 'Die Freigabe lässt sich bis zum Beginn der Installation zurückziehen.'],
+  installing: ['Installation läuft', 'flow'],
+  failed: ['Fehlgeschlagen', 'error', 'Dienstprotokoll am Client prüfen. Für einen neuen Versuch ist ein neuerer Build erforderlich.'],
+  rollback: ['Zurückgesetzt', 'partial', 'Der Client hat die vorherige Version wiederhergestellt. Für den nächsten Versuch einen neueren Build bereitstellen.'],
+  unavailable: ['Kein passendes Paket', ''],
+};
+let updateRequest, updateRevision, nextUpdateCheck = 0;
+
+function updateVersion(version, build) {
+  if (!version) return '–';
+  return version + (build > 0 ? ' · Build ' + build : ' · Basisversion');
+}
+
+function showClientUpdates(data) {
+  const reported = new Map((data.clients || []).map((client) => [client.name, client]));
+  const hosts = state.hosts.filter((h) => h.managed && h.method === 'collector');
+  const list = $('updateClients');
+  const focus = list.querySelector('button:focus')?.dataset.action;
+  const rows = [];
+  let available = 0, pending = 0, problems = 0;
+  for (const host of hosts) {
+    const name = host.name, client = reported.get(name) || {};
+    const status = Object.hasOwn(updateStates, client.status) ? client.status : 'unknown';
+    const [label, color, hint] = updateStates[status];
+    const row = node('li');
+    const machine = node('div');
+    const platform = host.platform === 'linux' ? 'Linux' : 'Windows';
+    machine.append(node('strong', '', serverLabel(name)));
+    if (host.display_name) machine.append(node('span', 'minor', 'Server-ID · ' + name));
+    machine.append(node('span', 'minor', platform + ' · ' + (client.arch?.toUpperCase() || 'Architektur unbekannt')));
+    const versions = node('div');
+    const build = client.available_build;
+    const target = updateVersion(client.available, build);
+    const seen = Date.parse(client.last_seen);
+    versions.append(
+      node('span', '', 'Installiert · ' + updateVersion(client.version, client.build)),
+      node('span', '', 'Verfügbar · ' + target),
+      node('span', 'minor', 'Letzter Kontakt · ' + (seen > 0 ? new Date(seen).toLocaleString('de-DE') : '–')),
+    );
+    const actions = node('div');
+    actions.append(node('span', 'status ' + color, label));
+    const cancel = status === 'pending';
+    const approve = data.ready && status === 'available' && client.available && build > (client.build || 0);
+    if (host.enrolled && Number.isSafeInteger(build) && build > 0 && (cancel || approve)) {
+      const operation = cancel ? 'cancel' : 'approve';
+      const title = cancel ? 'Freigabe zurückziehen' : 'Update freigeben';
+      const button = actionButton(title, () => {
+        if (!button.isConnected || button.disabled || document.body.classList.contains('lost')) return;
+        const question = cancel
+          ? 'Freigabe für ' + target + ' auf „' + serverWithID(name) + '“ zurückziehen?'
+          : target + ' für „' + serverWithID(name) + '“ freigeben?\n\nDer Clientdienst startet beim Update neu. Die Überwachung dieses Rechners ist kurz unterbrochen.';
+        if (confirm(question)) loadClientUpdates({ operation, name, build });
+      }, cancel ? 'textAction' : 'primary');
+      button.dataset.action = operation + '/' + name + '/' + build;
+      button.setAttribute('aria-label', title + ' für ' + serverLabel(name));
+      actions.append(button);
+      if (approve) available++;
+    }
+    if (cancel || status === 'installing') pending++;
+    if (status === 'failed' || status === 'rollback') problems++;
+    row.append(machine, versions, actions);
+    if (!host.enrolled) row.append(node('p', 'minor', 'Den Client zuerst unter „Einrichten“ koppeln.'));
+    else if (status === 'unknown') {
+      const instruction = host.platform === 'linux'
+        ? 'Bei älteren Linux-Clients mit systemd im Projektordner einmalig git pull und danach ./install.sh --update-client ausführen.'
+        : 'Bei älteren Windows-Clients das Programm einmalig direkt auf dem Rechner aktualisieren.';
+      row.append(node('p', 'minor', 'Noch keine Versionsmeldung. ' + instruction));
+    } else if (hint) row.append(node('p', 'minor', hint));
+    rows.push(row);
+  }
+  $('updateCount').textContent = [
+    hosts.length + (hosts.length === 1 ? ' Client' : ' Clients'),
+    available + ' verfügbar', pending && pending + ' in Bearbeitung', problems && problems + ' zu prüfen',
+  ].filter(Boolean).join(' · ');
+  $('updateHint').textContent = (data.ready ? 'Du gibst jedes Update pro Client frei. ' : 'Noch kein signiertes Paket verfügbar. ') +
+    'Signierte Pakete unter state/updates ablegen und die Zentrale anschließend neu starten.';
+  list.replaceChildren(...rows);
+  if (focus) list.querySelector('[data-action="' + CSS.escape(focus) + '"]')?.focus({ preventScroll: true });
+  $('updateError').hidden = true;
+}
+
+async function loadClientUpdates(change) {
+  if (page !== 'network' || !state || document.hidden) return;
+  const panel = $('clientUpdates'), list = $('updateClients');
+  if (state.config.demo || !state.hosts.some((h) => h.managed && h.method === 'collector')) {
+    panel.hidden = true;
+    return;
+  }
+  if (list.hasAttribute('aria-busy')) return;
+  if (!change && updateRevision === state.config.revision &&
+      ((updateRequest && !updateRequest.signal.aborted) || Date.now() < nextUpdateCheck)) return;
+  updateRequest?.abort();
+  const controller = new AbortController();
+  updateRequest = controller;
+  updateRevision = state.config.revision;
+  const options = { headers: { 'X-Monitor': '1' }, cache: 'no-store', mode: 'same-origin', redirect: 'error', signal: controller.signal };
+  $('refreshUpdates').disabled = true;
+  if (change) {
+    options.method = 'POST';
+    options.headers['Content-Type'] = 'application/json';
+    options.body = JSON.stringify(change);
+    list.setAttribute('aria-busy', 'true');
+    list.querySelectorAll('button').forEach((button) => { button.disabled = true; });
+  }
+  try {
+    const response = await fetch('/api/updates', options);
+    if (controller.signal.aborted) return;
+    if (!change && response.status === 404) {
+      panel.hidden = true;
+      nextUpdateCheck = Infinity;
+      return;
+    }
+    const data = await response.json();
+    if (controller.signal.aborted) return;
+    if (!response.ok) throw Error(data.error || 'Aktuellen Stand prüfen.');
+    showClientUpdates(data);
+    panel.hidden = false;
+    nextUpdateCheck = Date.now() + (panel.open ? 10000 : 30000);
+    if (change) toast(change.operation === 'approve' ? 'Update freigegeben.' : 'Freigabe zurückgezogen.');
+  } catch (error) {
+    if (controller.signal.aborted) return;
+    panel.hidden = false;
+    $('updateCount').textContent = 'Stand unbekannt';
+    $('updateError').textContent = change
+      ? 'Änderung nicht bestätigt. ' + error.message
+      : 'Der Update-Stand konnte nicht abgerufen werden. Die Anzeige kann veraltet sein.';
+    $('updateError').hidden = false;
+    list.querySelectorAll('button').forEach((button) => { button.disabled = true; });
+    nextUpdateCheck = Date.now() + 10000;
+  } finally {
+    if (updateRequest === controller) {
+      updateRequest = null;
+      list.removeAttribute('aria-busy');
+      $('refreshUpdates').disabled = false;
+    }
+  }
+}
+$('refreshUpdates').onclick = () => {
+  nextUpdateCheck = 0;
+  loadClientUpdates();
+};
+$('clientUpdates').ontoggle = () => {
+  if ($('clientUpdates').open) $('refreshUpdates').click();
+};
+
 function accessList() {
   const demo = state.config.demo;
   const list = $('accessList');
@@ -2546,7 +2757,7 @@ function accessList() {
   list.replaceChildren();
   $('networkHelp').textContent = demo
     ? 'Demo mit Beispieldaten. Es werden keine Server kontaktiert oder Schlüssel ausgegeben. Änderungen gelten bis zum Neustart.'
-    : 'Unter „Einrichten“ kannst du einzelne Quellen schalten. Neue und bearbeitete Server starten ausgeschaltet.';
+    : 'Unter „Einrichten“ kannst du einzelne Quellen schalten. Neue und bearbeitete Server starten ausgeschaltet. Beim Umbenennen läuft die Überwachung weiter.';
   if (!state.hosts.length) list.append(empty('Noch keine Server eingerichtet.'));
   for (const h of state.hosts) {
     const row = node('div', 'accessRow');
@@ -2564,10 +2775,18 @@ function accessList() {
         h.account +
         (h.ssh_auth === 'password' ? ' · Passwort' : '')
       : 'Sammler · ' + h.collectors.map(service).join(', ');
-    title.append(
-      node('strong', '', h.name),
-      node('small', '', (h.platform === 'windows' ? 'Windows Server' : 'Linux') + ' · ' + method),
-    );
+    const heading = node('div', 'serverName');
+    heading.append(node('strong', '', serverLabel(h.name)));
+    if (h.managed) {
+      const rename = actionButton('Umbenennen', () => renameServer(h));
+      rename.dataset.rename = h.name;
+      rename.setAttribute('aria-label', serverLabel(h.name) + ' umbenennen');
+      rename.setAttribute('aria-haspopup', 'dialog');
+      heading.append(rename);
+    }
+    title.append(heading);
+    if (h.display_name) title.append(node('small', '', 'Server-ID · ' + h.name));
+    title.append(node('small', '', (h.platform === 'windows' ? 'Windows Server' : 'Linux') + ' · ' + method));
     if (isSSH) title.append(node('span', 'sshState'));
     if (h.detection === 'adaptive') {
       const link = node('a', 'textAction', 'Verhaltensanalyse');
@@ -2587,11 +2806,11 @@ function accessList() {
         accessList();
       });
       details.setAttribute('aria-expanded', exp);
-      details.setAttribute('aria-label', h.name + (h.managed ? ' einrichten' : ' Systemdienste'));
+      details.setAttribute('aria-label', serverLabel(h.name) + (h.managed ? ' einrichten' : ' Systemdienste'));
       actions.append(details);
     }
     const setup = sshSetup(h);
-    const sw = toggle(h.name, h.name + ' aktivieren', !!setup);
+    const sw = toggle(h.name, serverLabel(h.name) + ' aktivieren', !!setup);
     if (setup) sw.title = setup;
     if (h.managed && !demo && !isSSH && !h.enrolled && !active(h.name)) sw.disabled = true;
     actions.append(sw);
@@ -2665,7 +2884,7 @@ function accessList() {
         const panel = node('section');
         panel.id = 'clientPairing';
         panel.tabIndex = -1;
-        panel.setAttribute('aria-label', 'Client-Kopplung für ' + h.name);
+        panel.setAttribute('aria-label', 'Client-Kopplung für ' + serverWithID(h.name));
         panel.setAttribute('aria-live', 'polite');
         info.prepend(panel, zip);
         zip.id = 'clientZip';
@@ -2705,7 +2924,10 @@ function accessList() {
         node('code', '', (h.platform === 'windows' ? '' : 'sudo ') + binary + ' install'),
         node('p', '', '„auto“ lässt Nginx und Apache aus. Für die ausgewählten Quellen diese Kürzel im Installationsdialog angeben.'),
         node('code', '', h.collectors.join(',')),
-        node('p', '', 'Den Dienst wie im Assistenten angegeben starten. Dann hier die Überwachung einschalten und die Quellen prüfen. Für Docker muss der Ereignisexport laufen.'),
+        node('p', '', (h.platform === 'linux'
+          ? 'Bei Installation als Systemdienst startet der Assistent den Client automatisch. '
+          : 'Den Dienst wie im Assistenten angegeben starten. ') +
+          'Dann hier die Überwachung einschalten und die Quellen prüfen. Für Docker muss der Ereignisexport laufen.'),
       );
     }
     info.append(
@@ -2739,7 +2961,7 @@ function accessList() {
         () => {
           if (
             confirm(
-              h.name +
+              serverWithID(h.name) +
                 ' aus der Überwachung entfernen? ' +
                 (h.detection === 'adaptive' ? 'Die Lernprofile dieses Servers werden gelöscht. ' : '') +
                 (h.ssh_auth === 'password'
@@ -2809,7 +3031,7 @@ $('serverForm').onsubmit = async (e) => {
     )
       return;
     const password = passwordLogin() && !state.config.demo ? $('sshPassword').value || undefined : undefined;
-    await changeServer(editing ? 'update' : 'create', server, serverRevision, password);
+    await changeServer(editing ? 'update' : 'create', server, serverRevision, { password });
     closeEditor();
   } catch (err) {
     $('serverError').hidden = false;
@@ -3025,11 +3247,11 @@ function learningHosts(data) {
   list.replaceChildren();
   if (!data.hosts?.length) list.append(empty('Für keinen Server ist die Verhaltensanalyse aktiviert.'));
   for (const host of data.hosts || []) {
-    $('profileHost').append(new Option(host.name, host.name, false, host.name === previous));
+    $('profileHost').append(new Option(serverWithID(host.name), host.name, false, host.name === previous));
     const row = node('div', 'learningHost');
     const heading = node('div', 'sendSwitch');
     heading.append(
-      node('strong', '', host.name),
+      node('strong', '', serverLabel(host.name)),
       node(
         'span',
         'tag ' + (host.days === 30 ? 'ok' : 'flow'),
@@ -3043,7 +3265,7 @@ function learningHosts(data) {
     const bar = node('progress');
     bar.max = 30;
     bar.value = host.days;
-    bar.setAttribute('aria-label', 'Lernphase auf ' + host.name);
+    bar.setAttribute('aria-label', 'Lernphase auf ' + serverLabel(host.name));
     const details = [
       host.critical ? 'Kritisches System' : '',
       'Empfindlichkeit ' + (sensitivityLabels[host.sensitivity] || 'normal'),
@@ -3090,7 +3312,7 @@ function profileRow(p) {
     box,
     cell(
       p.user || 'Ohne Konto',
-      p.host,
+      serverLabel(p.host),
       p.device && 'Gerät · ' + p.device,
       p.client_id && 'Client · ' + p.client_id,
     ),
@@ -3112,7 +3334,7 @@ function listProfiles(offset = 0) {
       !!p.approved === approved &&
       (!host || p.host === host) &&
       (!query ||
-        [p.user, p.host, p.device, p.client_id, service(p.service), p.action, p.scope, p.network, p.period]
+        [p.user, p.host, serverLabel(p.host), p.device, p.client_id, service(p.service), p.action, p.scope, p.network, p.period]
           .join(' ')
           .toLowerCase()
           .includes(query)),
@@ -3225,9 +3447,9 @@ const incidentResults = {
 };
 function suggestIncidentHosts() {
   const list = $('incidentHosts');
-  const hosts = state.hosts.map((h) => h.name);
-  if (list.options.length !== hosts.length || hosts.some((name, i) => list.options[i].value !== name))
-    list.replaceChildren(...hosts.map((name) => new Option(name, name)));
+  if (list.options.length !== state.hosts.length || state.hosts.some(({ name }, i) =>
+    list.options[i].value !== name || list.options[i].textContent !== serverLabel(name)))
+    list.replaceChildren(...state.hosts.map(({ name }) => new Option(serverLabel(name), name)));
 }
 function stopIncidents() {
   incidentRequest?.abort();
@@ -3494,12 +3716,13 @@ function incidentRow(item) {
 }
 function updateIncidentRow(row, item) {
   const title = incidentTitle(item);
+  const hostLabel = serverLabel(item.host);
   const old = incidentItems.get(row);
   // A slow GET can complete after a newer feedback revision has been saved.
   if (old?.item.feedback?.revision > (item.feedback?.revision || 0))
     item = { ...item, feedback: old.item.feedback };
-  if (old && old.title === title && JSON.stringify(old.item) === JSON.stringify(item)) return;
-  incidentItems.set(row, { item, title });
+  if (old && old.title === title && old.hostLabel === hostLabel && JSON.stringify(old.item) === JSON.stringify(item)) return;
+  incidentItems.set(row, { item, title, hostLabel });
   feedbackEditors.get(row)?.();
   if (old && JSON.stringify(old.item.analysis) !== JSON.stringify(item.analysis))
     row.querySelector('.incidentAnalysis').replaceWith(incidentAnalysis(item.analysis));
@@ -3508,7 +3731,7 @@ function updateIncidentRow(row, item) {
   stamp.append(node('small', '', new Date(item.at).toLocaleDateString('de-DE')));
   const identity = node('span');
   const web = webSources.includes(item.service);
-  identity.append(node('strong', '', item.host || '–'), node('small', '', web ? item.scope || 'Webserver' : item.account || 'Ohne Konto'));
+  identity.append(node('strong', '', hostLabel || '–'), node('small', '', web ? item.scope || 'Webserver' : item.account || 'Ohne Konto'));
   if (item.ip) identity.append(node('small', '', item.ip));
   const risk = node('span');
   risk.append(incidentRisk(item));
@@ -3521,6 +3744,7 @@ function updateIncidentRow(row, item) {
   facts.replaceChildren();
   for (const [label, value] of [
     ['Ereigniszeit', new Date(item.at).toLocaleString('de-DE')], ['Quelladresse', item.ip],
+    ['Server-ID', hostLabel !== item.host && item.host],
     [web ? 'Website' : 'Bereich', item.scope], ['Ergebnis', web && item.result === 'web_observation' ? incidentResults.web_observation : fact('status', item.result)], ['Regelcode', item.rule],
     ['Begründung', item.reason], ['Versandweg nach Regel', fact('route', item.route)],
     ['Alarm', deliveryText(item.alarm)], ['Messenger', deliveryText(item.messenger)],
@@ -3571,7 +3795,7 @@ async function loadIncidentHistory(row) {
         time.append(node('small', '', new Date(item.at).toLocaleDateString('de-DE')));
       time.dateTime = item.at;
       time.title = new Date(item.at).toLocaleString('de-DE');
-      line.append(time, incidentRisk(item), node('span', '', [entry.linked && item.host, entry.linked && item.account,
+      line.append(time, incidentRisk(item), node('span', '', [entry.linked && serverLabel(item.host), entry.linked && item.account,
         service(item.service), webSources.includes(item.service) ? item.scope : fact('status', item.action), item.ip].filter(Boolean).join(' · ')),
         node('span', '', (current ? 'Auswahl · ' : '') + incidentTitle(item)));
       list.append(line);
@@ -3723,7 +3947,11 @@ $('incidentFilters').onsubmit = (event) => {
     $('incidentAccount').reportValidity();
     return;
   }
-  if (host) filters.host = host;
+  if (host) {
+    const key = host.toLowerCase();
+    const match = state?.hosts.find((h) => h.name === key || h.display_name?.toLowerCase() === key);
+    filters.host = match?.name || host;
+  }
   if (account) filters.account = account;
   if (since) filters.since = new Date(since).toISOString();
   if (until) filters.until = new Date(Date.parse(until) + 59999).toISOString();

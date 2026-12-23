@@ -186,7 +186,7 @@ func (h *Hub) serveRequest(_ *http.Server, c *tls.Conn, _ http.Handler) {
 		return
 	}
 	// Only the authenticated console learns whether this alias exists.
-	_, s.Conflict = h.cfg.Host(name)
+	s.Conflict = h.cfg.ServerIDInUse(name)
 	s.Name, s.Hostname, s.Platform, s.Sources = name, intro.Hostname, intro.Platform, strings.Join(intro.Sources, ",")
 	h.bind(c, s, leaf.Raw, code)
 	h.mu.Unlock()

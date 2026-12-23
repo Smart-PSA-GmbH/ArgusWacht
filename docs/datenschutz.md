@@ -32,6 +32,10 @@ Bei der [direkten Aufnahme](wiki/Installation.md#client-per-nummer-koppeln) erh�
 
 Nach dem Nummernvergleich und beiden Bestätigungen speichert die Zentrale die Registrierung mit dem öffentlichen Zertifikat. Bei `native` überträgt der Client einmalig die Namen der laufenden Dienste, auch bei ausgeschalteter Überwachung. Die Vorschau liegt nur im Arbeitsspeicher und entfällt bei Aktivierung, Änderung der Quellen, Entfernung des Servers oder Neustart der Zentrale.
 
+### Client-Updates
+
+Ein nativer Client mit [Updatefunktion](wiki/Rollout.md#client-updates-über-die-zentrale) meldet der gekoppelten Zentrale Plattform, Prozessorarchitektur, Version, Build und den Stand der Installation. Auch bei pausierter Protokollüberwachung fragt ein laufender Client nach Freigaben. Die Zentrale ordnet die Meldung über das Clientzertifikat zu und hält den letzten Kontakt und offene Freigaben im Arbeitsspeicher. Das Verwaltungsprotokoll enthält bei Freigabe und Rücknahme die technische Server-ID und die Build-Nummer. Der Anzeigename bleibt in der lokalen Verwaltung.
+
 ### Lokaler App-Empfang
 
 Für jedes Mobilgerät einen technischen Alias vergeben. Die Zentrale hält in `state/mobile.json` das eigene TLS-Schlüsselmaterial, die LAN-Adresse, Gerätekennungen, Aliase, Prüfsummen zufälliger Zugangsschlüssel und ausstehende Alarme vor. Den einmaligen QR-Code nur dem vorgesehenen Geräteinhaber zeigen. Er enthält einen für zwei Minuten gültigen Zugang zur Kopplung. Der letzte Gerätekontakt steht nur im Arbeitsspeicher der Zentrale. Bei Verlust den Gerätezugang in der Zentrale entziehen.

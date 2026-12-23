@@ -4,7 +4,7 @@
 
 ArgusWacht ist eine lokale IT-Überwachung für **Feuerwehren und Leitstellen**. Die Zentrale erkennt auffällige Anmeldungen, verknüpft Ereignisse über mehrere Dienste hinweg und meldet Ausfälle. Ihr könnt den Server im Gerätehaus ebenso überwachen wie die Dienste einer Leitstelle. Für öffentliche Statusmeldungen zu Leitstellenanbindungen und Alarmierungsdiensten legt ihr die Regeln je Anbieter fest.
 
-**[Handbuch](docs/wiki/Home.md) · [GitHub-Wiki](https://github.com/Smart-PSA-GmbH/ArgusWacht/wiki) · [Release-Kandidaten](docs/wiki/Rollout.md) · [Docker Compose](docs/docker.md) · [Installation als Dienst](docs/wiki/Installation.md)**
+**[Handbuch](docs/wiki/Home.md) · [GitHub-Wiki](https://github.com/Smart-PSA-GmbH/ArgusWacht/wiki) · [Release-Kandidaten](docs/wiki/Rollout.md) · [Docker Compose](docs/docker.md) · [Installation als Dienst](docs/wiki/Installation.md) · [Client-Updates](docs/wiki/Rollout.md#client-updates-über-die-zentrale)**
 
 ## Aus dem Quellcode installieren
 
@@ -16,7 +16,7 @@ cd ArgusWacht
 ./install.sh
 ```
 
-Das [Installationsskript](docs/wiki/Installation.md#aus-dem-quellcode-installieren) prüft Go, installiert bei Bedarf eine eigene Kopie für ArgusWacht und startet den Einrichtungsdialog. Unter Linux wählt ihr **Zentrale** oder **Client**, auf dem Mac **Zentrale**. Für einen neuen Client in der Zentrale **Server → Neue Clientanfragen zulassen** einschalten. Im Installer die Adresse der Zentrale eingeben, den ZIP-Pfad mit Enter überspringen und [die Nummer vergleichen](docs/wiki/Installation.md#client-per-nummer-koppeln). Den Dienst anschließend mit dem angezeigten Befehl starten.
+Das [Installationsskript](docs/wiki/Installation.md#aus-dem-quellcode-installieren) prüft Go, installiert bei Bedarf eine eigene Kopie für ArgusWacht und startet den Einrichtungsdialog. Unter Linux wählt ihr **Zentrale** oder **Client**, auf dem Mac **Zentrale**. Für einen neuen Client in der Zentrale **Server → Neue Clientanfragen zulassen** einschalten. Im Installer die Adresse der Zentrale eingeben, den ZIP-Pfad mit Enter überspringen und [die Nummer vergleichen](docs/wiki/Installation.md#client-per-nummer-koppeln). Unter Linux startet der Installer den gewählten Systemdienst automatisch. Die Überwachung schaltet ihr in der Zentrale ein.
 
 ## Lokal ausprobieren
 

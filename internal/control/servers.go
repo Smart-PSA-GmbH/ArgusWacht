@@ -36,6 +36,7 @@ type Registration struct {
 }
 
 type managed struct {
+	DisplayName  string         `json:"display_name,omitempty"`
 	SourceStarts map[string]int `json:"source_starts,omitempty"`
 	Generation   int            `json:"generation,omitempty"`
 	Registration
@@ -48,6 +49,7 @@ type managed struct {
 
 type ServerView struct {
 	Registration
+	DisplayName     string                `json:"display_name,omitempty"`
 	WatchedServices map[string]string     `json:"watched_services,omitempty"`
 	DetectedSources map[string]string     `json:"detected_sources,omitempty"`
 	SourceStatus    map[string]Connection `json:"source_status,omitempty"`
@@ -78,6 +80,7 @@ var (
 	dnsLabel       = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$`)
 	linuxAccount   = regexp.MustCompile(`^[a-z_][a-z0-9_.-]{0,63}$`)
 	windowsAccount = regexp.MustCompile(`^([a-zA-Z0-9_.-]{1,63}\\[a-zA-Z0-9_.-]{1,64}|[a-zA-Z0-9_.-]{1,64}@[a-zA-Z0-9.-]{1,253})$`)
+	displayName    = regexp.MustCompile(`^[\pL\p{Nd} ._()-]{1,64}$`)
 )
 
 func validAddress(s string) bool {
@@ -151,9 +154,22 @@ func (c *Control) validateServers(servers map[string]managed) (policy.Hosts, err
 	if hosts == nil {
 		hosts = make(policy.Hosts)
 	}
+	// Reserve every ID, including those of hosts with an explicit display
+	// name, so resetting a label or adding a new client is unambiguous.
+	labels := make(map[string]bool)
 	for name, s := range servers {
 		if name != s.Name || hosts[name].Name != "" {
 			return nil, errors.New("ungültiger oder bereits vergebener Servername")
+		}
+		if label := s.DisplayName; label != "" {
+			if label != strings.Trim(label, " ") || !displayName.MatchString(label) || strings.Trim(label, " ._()-") == "" {
+				return nil, errors.New("Anzeigename mit mindestens einem Buchstaben oder einer Ziffer und höchstens 64 Zeichen. Erlaubt sind außerdem Leerzeichen, Punkte, Bindestriche, Unterstriche und Klammern.")
+			}
+			key := strings.ToLower(label)
+			if labels[key] || key != name && (c.base[key].Name != "" || servers[key].Name != "") {
+				return nil, errors.New("Dieser Anzeigename oder diese Server-ID ist bereits vergeben")
+			}
+			labels[key] = true
 		}
 		if err := s.validate(c.demo); err != nil {
 			return nil, err
@@ -210,6 +226,23 @@ func (c *Control) Host(name string) (policy.Host, bool) {
 	h, ok := c.Hosts()[name]
 	return h, ok
 }
+
+// ServerIDInUse includes labels reserved for other hosts. Only the authenticated
+// console should learn whether a proposed collector ID is available.
+func (c *Control) ServerIDInUse(name string) bool {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	if _, ok := c.hosts[name]; ok {
+		return true
+	}
+	for _, s := range c.current.Servers {
+		if s.DisplayName != "" && strings.ToLower(s.DisplayName) == name {
+			return true
+		}
+	}
+	return false
+}
+
 func (c *Control) Servers() []ServerView {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
@@ -217,7 +250,7 @@ func (c *Control) Servers() []ServerView {
 	for _, name := range slices.Sorted(maps.Keys(c.hosts)) {
 		h := c.hosts[name]
 		s, ok := c.current.Servers[name]
-		v := ServerView{Registration: s.Registration, Managed: ok, Enrolled: len(s.Certificate) > 0, Services: h.Services()}
+		v := ServerView{Registration: s.Registration, DisplayName: s.DisplayName, Managed: ok, Enrolled: len(s.Certificate) > 0, Services: h.Services()}
 		if !ok {
 			v.Registration = Registration{Host: policy.Host{Name: name, Platform: h.Platform, Detection: h.Detection, Critical: h.Critical, Sensitivity: h.Sensitivity, Applications: slices.Clone(h.Applications)}, Method: "collector"}
 		}
@@ -294,6 +327,26 @@ type ServerChange struct {
 // or changed connection always requires a second, explicit activation.
 func (c *Control) Configure(change ServerChange, serverCA []byte) ([]byte, error) {
 	return c.configure(change, serverCA, nil)
+}
+
+// RenameServer changes only the console label. The stable ID is shared by
+// credentials, policy, event history and running collectors.
+func (c *Control) RenameServer(revision int, name, label string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	next := c.current
+	if revision != next.Revision {
+		return ErrConflict
+	}
+	s, ok := next.Servers[name]
+	if !ok {
+		return errors.New("Nur in der Zentrale verwaltete Server können umbenannt werden")
+	}
+	s.DisplayName = strings.Trim(label, " ")
+	next.Servers = maps.Clone(next.Servers)
+	next.Servers[name] = s
+	next.Revision++
+	return c.apply(next, true)
 }
 
 // PairCollector pins the client certificate approved in the pairing session.
@@ -404,7 +457,7 @@ func (c *Control) configure(change ServerChange, serverCA, pairedDER []byte) ([]
 		if r.SSHAuth == "password" && old.Method == "ssh" && old.Address == r.Address && old.Port == r.Port && old.PublicSSH == r.PublicSSH && r.Fingerprint == "" {
 			r.Fingerprint = old.Fingerprint
 		}
-		s := managed{Registration: r, Generation: old.Generation}
+		s := managed{Registration: r, DisplayName: old.DisplayName, Generation: old.Generation}
 		newTarget := !exists || old.Method != r.Method || old.Address != r.Address || old.Port != r.Port || old.PublicSSH != r.PublicSSH || old.Fingerprint != r.Fingerprint
 		if newTarget || old.Adaptive() != r.Adaptive() {
 			s.Generation = next.Revision + 1

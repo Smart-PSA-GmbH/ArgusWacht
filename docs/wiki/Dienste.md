@@ -43,7 +43,9 @@ Die SSH-Zusatzquellen haben eigene Lesepositionen. Nach einem Verbindungsabbruch
 
 Für den Dauerbetrieb empfiehlt sich der Export auf dem Docker-Host. Die [systemd-Vorlage](../../internal/console/smart-psa-docker-events.service) ist auch unter **Docker → Docker ohne zusätzliche Kontorechte einrichten** verfügbar. Sie verwendet einen separaten privilegierten Prozess mit Zugriff auf den lokalen Docker-Socket. Die Datei enthält Ereignistyp, Aktion, Container-ID, Name und Zeitstempel. Befehlsargumente und zusätzliche Labels bleiben aus der Datei heraus.
 
-Die folgenden Schritte sind für die Serveradministration auf einem Linux-Host mit systemd, Docker und einem vorhandenen Lesekonto `svc_monitor` gedacht. Den Kontonamen anpassen. Die Vorlage vor der Installation prüfen. Verzeichnis und Datei müssen unter Kontrolle der Administration stehen. Das Beispiel geht von einer neuen Einrichtung aus.
+Der [Linux-Installer](Installation.md#dienstkonto-und-start) richtet den Export bei gewählter Docker-Quelle und laufender Docker Engine automatisch ein. Für einen bereits registrierten Client im Standardverzeichnis lässt sich die [Einrichtung nachholen](Installation.md#linux-clientdienst-reparieren).
+
+Die folgenden Schritte beschreiben die manuelle Einrichtung auf einem Linux-Host mit systemd, Docker und einem vorhandenen Lesekonto `svc_monitor`. Den Kontonamen anpassen. Die Vorlage vor der Installation prüfen. Verzeichnis und Datei müssen unter Kontrolle der Administration stehen. Das Beispiel geht von einer neuen Einrichtung aus.
 
 ```sh
 sudo groupadd --system smart-psa-logs
