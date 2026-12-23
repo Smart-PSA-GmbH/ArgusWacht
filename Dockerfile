@@ -18,20 +18,23 @@ RUN --network=none --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 GOOS="${TARGETOS}" GOARCH="${TARGETARCH}" \
     go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w -X main.revision=${REVISION}" -o /out/arguswacht .
 
-FROM alpine:3.23
+FROM debian:bookworm-slim
 LABEL org.opencontainers.image.title="ArgusWacht" \
       org.opencontainers.image.vendor="Smart PSA GmbH" \
       org.opencontainers.image.licenses="MIT"
 
-# A fresh named volume inherits the ownership of this directory.
-RUN apk add --no-cache ca-certificates tzdata \
-    && addgroup -S -g 10001 arguswacht \
-    && adduser -S -D -H -u 10001 -G arguswacht -h /var/lib/arguswacht arguswacht \
+# The Linux GPU worker needs glibc's dynamic loader. The ICD loader alone
+# does not grant access to any host device.
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates tzdata ocl-icd-libopencl1 \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --gid 10001 arguswacht \
+    && useradd --no-log-init --no-create-home --uid 10001 --gid 10001 --home-dir /var/lib/arguswacht --shell /usr/sbin/nologin arguswacht \
     && mkdir -p /var/lib/arguswacht \
     && chown 10001:10001 /var/lib/arguswacht \
     && chmod 0700 /var/lib/arguswacht
 COPY --from=build --chmod=0555 /out/arguswacht /usr/local/bin/arguswacht
-COPY --chmod=0444 LICENSE docs/licenses/go-qrcode.txt /usr/share/licenses/arguswacht/
+COPY --chmod=0444 LICENSE docs/licenses/go-qrcode.txt docs/licenses/purego.txt /usr/share/licenses/arguswacht/
 
 WORKDIR /var/lib/arguswacht
 USER 10001:10001

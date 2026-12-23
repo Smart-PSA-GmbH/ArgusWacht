@@ -33,6 +33,12 @@ zusammengestellt. Keine der 20 vollständigen Vorgeschichten tritt als
 zusammenhängende Folge in Training oder erster Auswertung auf. Die Ergebnisse
 und der Trainingsbefehl stehen in der [Projektanleitung](../../docs/wiki/Ereignis-Transformer.md).
 
+## Prüfung des lokalen Trainings
+
+`go run . ai-check -details` trainiert die lokale Variante mit den ausschließlich erfolgreichen Sitzungen aus `train.txt` und `extra.txt`. Der getrennte Satz `site-test.txt` enthält 24 Paare mit identischer Vorgeschichte und unterschiedlichen Schlussaktionen sowie sechs Beispiele mit bisher unbekannten Ereignistypen. Die Kennzeichnung `unknown` prüft, ob sich das Modell enthält. Dieser Satz ist für `ai-check` vorgesehen.
+
+Die fachlichen Annahmen gelten ausschließlich für diese synthetischen Abläufe. Die Beispiele setzen verknüpfte Konten, eine vollständige Erfassung und die im Training gezeigte Abfolge von Portal-, Wartungs-, MQTT- und Kubernetes-Aktionen voraus. Die Prüffälle steuern weder die Wahl der Gewichte noch die Meldeschwelle.
+
 ## Eigene Daten
 
 `model.json` enthält die mit 20 Epochen und Seed 42 aus `train.txt` trainierten Gewichte.

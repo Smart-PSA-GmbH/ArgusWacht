@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"feuerwache.local/monitor/internal/incidents"
+	"feuerwache.local/monitor/internal/transformer"
 )
 
 // Combine preserves single-model operation and uses the longer window for a
@@ -55,8 +56,20 @@ func Compare(models [2]Scorer, history []string, next string) ([2]incidents.Mode
 type predictions []incidents.ModelValue
 
 func predictOne(m Scorer, history []string, next string) incidents.ModelValue {
-	p, ok := m.Score(history[max(0, len(history)-m.ContextSize()):], next)
+	history = history[max(0, len(history)-m.ContextSize()):]
+	if managed, ok := m.(interface {
+		Predict([]string, string) incidents.ModelValue
+	}); ok {
+		return managed.Predict(history, next)
+	}
 	v := incidents.ModelValue{Name: m.Name()}
+	var p float64
+	var ok bool
+	if neural, isModel := m.(*transformer.Model); isModel {
+		p, ok, v.Expected = neural.Predict(history, next)
+	} else {
+		p, ok = m.Score(history, next)
+	}
 	if ok && p >= 0 && p <= 1 {
 		v.Known, v.Probability, v.Unusual = true, p, p < UnusualThreshold
 	}
@@ -67,7 +80,19 @@ func predict(model Scorer, history []string, next string) predictions {
 	if pair, ok := model.(*hybrid); ok {
 		return predictions{predictOne(pair.transformer, history, next), predictOne(pair.frequency, history, next)}
 	}
-	return predictions{predictOne(model, history, next)}
+	v := predictOne(model, history, next)
+	if v.Name == "" {
+		return nil
+	}
+	return predictions{v}
+}
+
+func (v predictions) signal() (float64, bool) {
+	if len(v) == 1 {
+		return v[0].Probability, v[0].Known && v[0].Unusual && !v[0].Shadow
+	}
+	p, known := v.statistic()
+	return p, known && p < UnusualThreshold
 }
 
 func (v predictions) statistic() (float64, bool) {
@@ -92,6 +117,8 @@ func (v predictions) explain() string {
 	}
 	p, known := v.statistic()
 	switch {
+	case len(v) == 1 && v[0].Shadow:
+		return "Testbetrieb der lokalen KI. Das Modellurteil beeinflusst weder die Risikostufe noch den Versand."
 	case !known:
 		return "Für diese Aktion fehlt ein auswertbarer Vergleich."
 	case v.split():
@@ -149,7 +176,7 @@ func (d decision) analysis(risk string) *incidents.Analysis {
 		add("Erfolg nach Brute-Force-Verdacht", 5)
 	}
 	for _, m := range d.predictions {
-		if m.Unusual {
+		if m.Unusual && !m.Shadow {
 			add(m.Name+" meldet eine seltene Aktion", 5)
 		}
 	}

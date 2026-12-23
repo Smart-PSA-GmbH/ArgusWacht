@@ -4,7 +4,7 @@ Das Image für AMD64 und ARM64 läuft auf einem Linux-Host, einer VM oder einem 
 
 ## Erster Start
 
-Vorausgesetzt sind Docker Engine mit BuildKit und das Compose-Plugin, eine feste private IPv4-Adresse des Hosts, eine korrekte Systemzeit und freie TCP-Ports 8788, 9443 und 9643. Für den ersten Build werden die Basis-Images, Alpine-Pakete und Go-Module benötigt.
+Vorausgesetzt sind Docker Engine mit BuildKit und das Compose-Plugin, eine feste private IPv4-Adresse des Hosts, eine korrekte Systemzeit und freie TCP-Ports 8788, 9443 und 9643. Für den ersten Build werden die Basis-Images, Debian-Pakete und Go-Module benötigt.
 
 Für ein [fertiges Release-Paket](wiki/Rollout.md) die mitgelieferte `START.md` verwenden. Die folgenden Befehle bauen das Image direkt im Projektverzeichnis. `192.168.10.20` durch die Adresse des Docker-Hosts im Verwaltungsnetz ersetzen. Für spätere Compose-Aufrufe kann der Wert als `ARGUSWACHT_LAN_IP=192.168.10.20` in einer lokalen `.env` stehen. Keine Kennwörter oder Trigger-URLs dort ablegen.
 
@@ -99,3 +99,9 @@ docker buildx build --platform linux/amd64,linux/arm64 \
 ```
 
 Für lokale Tests mit einem kompatiblen Multi-Plattform-Image-Speicher kann statt der OCI-Ausgabe `--load` verwendet werden. Es erfolgt kein automatischer Registry-Upload.
+
+## GPU-Zugriff
+
+Die Zentrale läuft standardmäßig auf der CPU. Das Image enthält den OpenCL-Lader. Die Compose-Datei gibt keine GPU frei. Für GPU-Betrieb müssen Container-Laufzeit, Herstellertreiber und Gerätefreigabe zusammenpassen. Der Dienst läuft als UID und GID 10001 und benötigt Zugriff auf das freigegebene Gerät. Die Zentrale braucht weder einen privilegierten Container noch den Docker-Socket.
+
+Nach der Einrichtung mit `docker compose exec -T server /usr/local/bin/arguswacht gpu-check` im Container prüfen. Der Test ändert keine Einstellung. In der Webverwaltung unter **Lernen → GPU verwenden** einschalten. Bei fehlendem Treiber oder ungeeignetem Gerät übernimmt die CPU. [Details zur Prüfung](wiki/Ereignis-Transformer.md#gpu-der-zentrale)

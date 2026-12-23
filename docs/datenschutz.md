@@ -64,3 +64,11 @@ Das Archiv erhält von den Weblesern nur ausgelöste Regel- und Statusmeldungen 
 ## Abnahme vor dem Betrieb
 
 Mit getrennten Testdaten je aktivierter Quelle ein unauffälliges und ein auffälliges Ereignis durchspielen. Dienstprotokoll, Webansicht, Archiv, Profile, Vorschau und Empfängerkreis prüfen. Eine erneute Freigabe nach Pause sowie die Löschung anhand einer isolierten Testinstallation kontrollieren. Nach jeder neuen Quelle, Verknüpfung oder geänderten Übermittlung die betroffenen Punkte erneut bewerten. Prüfergebnis, Zuständige und nächsten Termin dokumentieren.
+
+## Lokales Training
+
+Vor dem Einsatz festlegen, für welche Systeme die [lokale KI](wiki/Ereignis-Transformer.md) ausgewertet werden darf. Ohne fest vorgegebenes Modell startet die Zentrale in der Lernphase. Unter **Lernen → KI pausieren** lassen sich Training und Auswertung ausschalten. Die übrige Ereignisaufzeichnung läuft nach den konfigurierten Regeln weiter.
+
+Der lokale Trainingsleser gruppiert geeignete archivierte Ereignisse mit einem pseudonymen Vergleichswert. Die Trainingsfunktion selbst erhält nur Typen im Format `dienst.aktion.ok`. Für eigene Anwendungen feste Aktionsnamen ohne Personenbezug verwenden. Das Modell kann sensible betriebliche Muster enthalten. Zugriffe und Löschfristen für `state/site-model.json`, das Archiv und Sicherungen getrennt festlegen. Das Löschen einzelner Ereignisse entfernt ihren Einfluss auf bereits trainierte Gewichte nicht. Bei Bedarf die KI pausieren, das Modell löschen und nur mit dem bereinigten Bestand neu trainieren.
+
+Bei aktivierter GPU erhält ein lokaler Unterprozess numerische Gewichte und Indizes der Ereignistypen. Es gibt keinen externen KI-Aufruf. Die Auswahl der GPU ändert weder die Aufbewahrung noch die konfigurierten Meldewege.

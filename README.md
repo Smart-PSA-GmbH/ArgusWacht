@@ -16,6 +16,12 @@ go run . demo -web 8787
 
 Die [Demo](docs/wiki/Demo.md) zeigt unter **Ereignisse** unter anderem eine Reihe von Fehlanmeldungen und eine anschließende erfolgreiche Anmeldung. Sie verwendet synthetische Daten, braucht kein Passwort und versendet keine Nachrichten. Mit `Strg+C` beenden.
 
+## Eigene lokale KI
+
+ArgusWacht trainiert einen [eigenen Ereignis-Transformer](docs/wiki/Ereignis-Transformer.md) direkt auf der Zentrale. Unter **Lernen** seht ihr, ob genug geeignete Sitzungen vorliegen und wie das Modell neue Ereignisse einordnet. Erst **Für Hinweise freigeben** verbindet die lokale Modellbewertung mit euren Alarmregeln.
+
+Mit `go run . ai-check` könnt ihr das Training und die Vorhersagen offline an synthetischen Fällen prüfen. Die Zentrale benötigt weder einen externen KI-Dienst noch fremde Modellgewichte.
+
 ## Mindestanforderungen
 
 | Rolle | Voraussetzung |
@@ -24,7 +30,7 @@ Die [Demo](docs/wiki/Demo.md) zeigt unter **Ereignisse** unter anderem eine Reih
 | Docker-Variante | Linux-Container auf AMD64 oder ARM64, Docker mit BuildKit und Compose, feste private IPv4-Adresse und persistentes Volume |
 | Überwachte Server | Linux mit systemd-Journal oder Windows Server ab 2016 mit aktivierter Anmeldeüberwachung. Pro Server [SSH](docs/wiki/SSH.md) oder einen [lokalen Sammler](docs/wiki/Sammler.md) wählen. |
 
-Die Größenangaben sind Startwerte. Die [vollständigen Anforderungen](docs/wiki/Anforderungen.md) enthalten Ports, Leserechte und den Speicherbedarf je Quelle. Die Analyse läuft auf der CPU. Go wird nur zum Bauen aus dem Quellcode benötigt.
+Die Größenangaben sind Startwerte. Die [vollständigen Anforderungen](docs/wiki/Anforderungen.md) enthalten Ports, Leserechte und den Speicherbedarf je Quelle. Die CPU genügt. Unter **Lernen → GPU verwenden** kann die Zentrale eine vorhandene [OpenCL-GPU prüfen](docs/wiki/Ereignis-Transformer.md#gpu-der-zentrale) und für Vorhersagen nutzen. Go wird nur zum Bauen aus dem Quellcode benötigt.
 
 ## Erste Einrichtung
 

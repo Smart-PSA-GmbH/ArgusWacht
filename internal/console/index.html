@@ -153,6 +153,74 @@
         </div>
       </section>
       <section id="learning" hidden>
+        <article class="card" id="siteAI" aria-labelledby="aiHeading">
+          <div class="heading">
+            <h2 id="aiHeading" data-icon="learn">Lokale KI für Ereignisfolgen</h2>
+            <span class="tag info" id="aiMode" role="status">Wird geladen</span>
+          </div>
+          <div class="inner">
+            <div id="aiSummary"></div>
+            <div id="aiFixed" class="minor" hidden></div>
+            <div id="aiCollection" hidden>
+              <label for="aiProgress" id="aiCount"></label>
+              <progress id="aiProgress" max="32" value="0"></progress>
+              <div class="minor">Das erste Training braucht mindestens 32 geeignete Sitzungen mit mindestens
+                vier unterschiedlichen Abläufen. Pro Sitzung zählen mindestens zwei erfolgreiche Aktionen
+                mit geringem Risiko. Einzelne SSH-Anmeldungen reichen dafür nicht aus. Für Abläufe über
+                mehrere Dienste hinweg verknüpfst du die zugehörigen Konten.</div>
+            </div>
+            <div id="aiResults" hidden>
+              <div class="actions">
+                <span class="minor">Seit dem Laden dieses Modells</span>
+                <button type="button" class="textAction" id="aiEvents">Alle Ereignisse öffnen</button>
+              </div>
+              <dl class="aiMetrics">
+                <div><dt>Beobachtet</dt><dd id="aiSeen"></dd></div>
+                <div><dt>Bewertet</dt><dd id="aiScored"></dd></div>
+                <div><dt>Auffällig</dt><dd id="aiFlagged"></dd></div>
+              </dl>
+              <details id="aiValidation">
+                <summary>Training und Prüfung</summary>
+                <dl id="aiReport"></dl>
+                <div class="minor">Für die Prüfung hält die Zentrale eigene Sitzungen zurück.
+                  Ein kleinerer Vorhersagefehler bedeutet, dass das Modell die nächsten Aktionen besser vorhersagt.
+                  Daraus lässt sich keine Erkennungsrate für Angriffe ableiten.</div>
+              </details>
+            </div>
+            <div id="aiError" role="alert"></div>
+            <div id="aiActions" class="actions" hidden>
+              <button type="button" class="primary" data-ai="activate" hidden>Für Hinweise freigeben</button>
+              <button type="button" class="primary" data-ai="shadow" hidden>Nur beobachten</button>
+              <button type="button" class="primary" data-ai="enable" hidden>KI fortsetzen</button>
+              <button type="button" class="textAction" data-ai="train" hidden>Jetzt trainieren</button>
+              <button type="button" class="textAction" data-ai="disable" hidden>KI pausieren</button>
+              <button type="button" class="danger" data-ai="delete" hidden>Modell löschen</button>
+            </div>
+            <div id="serverGPU" hidden>
+              <div class="sendSwitch">
+                <div class="actions">
+                  <label for="gpuEnabled">GPU verwenden</label>
+                  <span class="tag info" id="gpuMode" role="status"></span>
+                </div>
+                <input type="checkbox" class="switch" id="gpuEnabled" role="switch" disabled
+                  aria-describedby="gpuHelp gpuMode gpuReason" />
+              </div>
+              <div class="minor" id="gpuHelp">Nach erfolgreicher Prüfung berechnet die Grafikkarte des Servers die Vorhersagen des Transformers.
+                Der Browser dient nur zur Bedienung. Das Training läuft auf der CPU. Bei kleinen Modellen kann
+                die GPU langsamer sein.</div>
+              <div class="minor">Der Server braucht einen Treiber mit OpenCL 1.2 oder neuer. Der Dienst muss
+                auch in einer VM oder einem Container auf die GPU zugreifen können. Falls die GPU ausfällt
+                oder die Prüfung fehlschlägt, übernimmt die CPU.</div>
+              <div id="gpuReason"></div>
+              <div class="actions" id="gpuDetails" hidden>
+                <strong id="gpuDevice" hidden></strong>
+                <span class="minor" id="gpuCalls" hidden></span>
+                <button type="button" class="textAction" id="gpuRetry" hidden>GPU erneut prüfen</button>
+              </div>
+              <div id="gpuError" role="alert"></div>
+            </div>
+          </div>
+        </article>
         <p id="learningResult" role="status"></p>
         <div class="columns">
           <article class="card">
@@ -286,7 +354,9 @@
           <div id="incidentRetention" class="minor" hidden></div>
           <div id="incidentFeedbackSummary" class="minor" hidden></div>
           <details id="incidentModels" hidden>
-            <summary>Modellvergleich</summary>
+            <summary>Modellvergleich im Hybridbetrieb</summary>
+            <p class="minor">Der Vergleich umfasst manuell bewertete Ereignisse aus dem Betrieb mit Transformer
+              und Statistik. Die einzeln trainierte lokale KI zeigt ihre Ergebnisse direkt im jeweiligen Ereignis.</p>
             <div class="actions">
               <span class="minor" id="incidentModelStatus" role="status"></span>
               <button type="button" class="textAction" id="incidentModelRefresh">Vergleich aktualisieren</button>

@@ -149,7 +149,14 @@ function route() {
     if (active) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   });
-  if (page === 'learning') loadLearning();
+  if (page === 'learning') {
+    loadLearning();
+    loadAI();
+    loadGPU();
+  } else {
+    clearTimeout(aiTimer);
+    clearTimeout(gpuTimer);
+  }
   if (page === 'providers') loadProviders();
   else if (!$('providerList').hasAttribute('aria-busy')) providerRequest?.abort();
   if (page === 'incidents' && state) loadIncidents();
@@ -1682,7 +1689,7 @@ function render() {
       (sources === 1 ? ' eingerichtete Quelle' : ' eingerichtete Quellen'),
     network: 'Zugänge einrichten, Prüfverfahren wählen und die Überwachung starten.',
     providers: 'Öffentliche Meldungen der Anbieter. Prüfe deinen eigenen Zugang bei Bedarf vor Ort.',
-    learning: 'Prüfe, welche Zugriffe auf deinen Servern üblich sind.',
+    learning: 'Prüfe die lokale KI und die Zugriffsmuster deiner Server.',
     events: 'Bis zu 300 Meldungen aus der letzten Stunde. Einträge öffnen für Details.',
     incidents: 'Durchsuche lokale Aufzeichnungen und öffne einen Eintrag für den zeitlichen Verlauf.',
     rules: 'Schwellen und Versandwege für Server und Anbieter festlegen.',
@@ -2474,6 +2481,200 @@ $('serverForm').onsubmit = async (e) => {
   }
 };
 
+const probabilityText = (p) => p.toLocaleString('de-DE', { style: 'percent', maximumSignificantDigits: 3 });
+const aiModes = {
+  fixed: ['Fest vorgegeben', 'info', 'Die Zentrale verwendet die beim Start gewählte Konfiguration. Das lokale Training ist hier gesperrt.'],
+  collecting: ['Lernphase', 'flow', 'Die Zentrale prüft alle 15 Minuten, ob sie den lokalen Transformer trainieren kann. Er startet im Beobachtungsmodus.'],
+  shadow: ['Nur Beobachtung', 'flow', 'Öffne ein Ereignis und prüfe die Modellanalyse. Im Beobachtungsmodus bleiben Risikostufe und Versand unverändert.'],
+  active: ['Für Hinweise aktiv', 'ok', 'Die KI kann auf ungewöhnliche Abläufe hinweisen. Deine Alarmregeln bestimmen, ob die Zentrale eine Nachricht verschickt.'],
+  disabled: ['Pausiert', 'info', 'Training und Auswertung durch die KI sind pausiert. Die Zentrale überwacht deine Systeme weiter nach den Alarmregeln.'],
+};
+const aiConfirm = {
+  activate: 'Modell für Hinweise freigeben? Ungewöhnliche Abläufe können nach deinen Alarmregeln Nachrichten und Alarme auslösen.',
+  shadow: 'KI wieder nur beobachten lassen? Die Ergebnisse bleiben lokal und beeinflussen keine Alarme mehr.',
+  disable: 'Training und Auswertung durch die KI pausieren? Ein trainiertes Modell bleibt gespeichert.',
+  enable: 'Lokale KI fortsetzen? Ein vorhandenes Modell startet zunächst im Beobachtungsmodus.',
+  delete: 'Trainiertes Modell endgültig löschen? Die KI bleibt pausiert. Die Sicherheitsvorfälle bleiben erhalten.',
+  train: 'Ein neues Modell lokal trainieren? Nach erfolgreicher Prüfung ersetzt es das bisherige Modell und startet im Beobachtungsmodus.',
+};
+let aiSnapshot, aiTimer, aiReader, aiWriting = false;
+function renderAI(data) {
+  const { mode, report, busy } = data;
+  const [label, color, summary] = aiModes[mode];
+  const badge = $('aiMode');
+  const title = busy ? 'Training läuft' : label;
+  if (badge.textContent !== title) badge.textContent = title;
+  badge.className = 'tag ' + (busy ? 'hintTag' : color);
+  $('aiSummary').textContent = busy ? 'Die Zentrale bereitet die Sitzungen auf, trainiert und prüft das Modell. Die Überwachung läuft weiter.' : summary;
+  $('aiFixed').hidden = mode !== 'fixed';
+  $('aiCollection').hidden = mode !== 'collecting';
+  if (mode === 'collecting') {
+    $('aiCount').textContent = 'Geeignete Sitzungen beim letzten Prüflauf · ' + data.available.toLocaleString('de-DE');
+    $('aiProgress').value = Math.min(32, data.available);
+  }
+  $('aiResults').hidden = !report;
+  if (report) {
+    $('aiSeen').textContent = data.seen.toLocaleString('de-DE');
+    $('aiScored').textContent = data.scored.toLocaleString('de-DE');
+    $('aiFlagged').textContent = data.flagged.toLocaleString('de-DE');
+    if (data.version !== aiSnapshot?.version) {
+      const loss = (n) => n.toLocaleString('de-DE', { maximumSignificantDigits: 3 });
+      const fields = [
+        ['Trainiert am', new Date(data.trained_at).toLocaleString('de-DE')],
+        ['Sitzungen', report.training + ' im Training · ' + report.validation + ' zur Prüfung'],
+        ['Modell', report.vocabulary + ' Ereignistypen · ' + report.parameters.toLocaleString('de-DE') + ' Parameter'],
+        ['Trainingsdurchläufe', report.epochs],
+        ['Vorhersagefehler im Training', loss(report.before) + ' vor dem Training · ' + loss(report.after) + ' danach'],
+        ['Vorhersagefehler in der Prüfung', loss(report.validation_loss)],
+        ['Geprüfte Schritte', report.known + ' bewertet · ' + report.unseen + ' ohne Bewertung'],
+        ['Als auffällig eingestuft', report.flagged + ' von ' + report.known + ' bewerteten Schritten'],
+        ['Schwelle für Hinweise', 'Erwartete Wahrscheinlichkeit der Aktion unter ' + probabilityText(report.threshold)],
+      ];
+      $('aiReport').replaceChildren(...fields.flatMap(([k, v]) => [node('dt', '', k), node('dd', '', v)]));
+    }
+  }
+  const actions = {
+    train: mode === 'collecting' || mode === 'shadow',
+    activate: mode === 'shadow',
+    shadow: mode === 'active',
+    enable: mode === 'disabled',
+    disable: mode !== 'disabled' && mode !== 'fixed',
+    delete: mode === 'disabled' && !!report,
+  };
+  $('aiActions').hidden = mode === 'fixed';
+  for (const button of $('aiActions').children) {
+    button.hidden = !actions[button.dataset.ai];
+    button.disabled = !!busy;
+    if (button.dataset.ai === 'train') {
+      button.textContent = report ? 'Neu trainieren' : 'Jetzt prüfen und trainieren';
+      button.className = report ? 'textAction' : 'primary';
+    }
+  }
+  const error = $('aiError');
+  error.classList.toggle('waiting', mode === 'collecting' && data.available < 32);
+  if (error.textContent !== (data.error || '')) error.textContent = data.error || '';
+  aiSnapshot = data;
+}
+
+// Keep model updates separate so a poll never resets a pending profile selection.
+async function loadAI(action) {
+  if (page !== 'learning' || document.hidden || aiWriting) return;
+  const headers = { 'X-Monitor': '1' };
+  if (action) {
+    if (!aiSnapshot || aiSnapshot.busy || !confirm(aiConfirm[action])) return;
+    aiWriting = true;
+    for (const button of $('aiActions').children) button.disabled = true;
+  }
+  clearTimeout(aiTimer);
+  aiReader?.abort();
+  const reader = new AbortController();
+  aiReader = reader;
+  try {
+    const data = await request('/api/learning/ai', action ? {
+      method: 'POST',
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action, version: aiSnapshot.version }),
+    } : { headers, signal: reader.signal });
+    if (reader.signal.aborted) return;
+    renderAI(data);
+  } catch (err) {
+    if (reader.signal.aborted) return;
+    aiSnapshot = null;
+    $('aiMode').textContent = 'Stand unbekannt';
+    $('aiMode').className = 'tag hintTag';
+    $('aiSummary').textContent = 'Der Status wird in Kürze erneut abgerufen.';
+    $('aiActions').hidden = $('aiResults').hidden = $('aiCollection').hidden = $('aiFixed').hidden = true;
+    $('aiError').classList.remove('waiting');
+    $('aiError').textContent = err.message;
+  } finally {
+    if (action) aiWriting = false;
+    if (!reader.signal.aborted && page === 'learning' && !document.hidden && aiSnapshot?.mode !== 'fixed')
+      aiTimer = setTimeout(loadAI, !aiSnapshot || aiSnapshot.busy ? 3000 : 15000);
+  }
+}
+for (const button of $('aiActions').children) button.onclick = () => loadAI(button.dataset.ai);
+const gpuModes = {
+  cpu: ['CPU', 'info'],
+  checking: ['GPU wird geprüft', 'flow'],
+  gpu: ['GPU bereit', 'ok'],
+  fallback: ['CPU übernimmt', 'hintTag'],
+};
+let gpuSnapshot, gpuReader, gpuTimer, gpuSaving = false;
+function renderGPU(data) {
+  $('serverGPU').hidden = !data.available;
+  gpuSnapshot = data;
+  if (!data.available) {
+    $('gpuEnabled').checked = false;
+    $('gpuEnabled').disabled = $('gpuRetry').disabled = true;
+    $('gpuDetails').hidden = true;
+    return;
+  }
+  const [label, color] = gpuModes[data.mode];
+  const badge = $('gpuMode');
+  if (badge.textContent !== label) badge.textContent = label;
+  badge.className = 'tag ' + color;
+  $('gpuEnabled').checked = data.enabled;
+  $('gpuEnabled').disabled = data.mode === 'checking' && !data.enabled;
+  $('gpuReason').textContent = data.reason || '';
+  $('gpuDetails').hidden = !data.enabled || data.mode === 'checking';
+  $('gpuDevice').textContent = data.device || '';
+  $('gpuDevice').hidden = !data.device;
+  $('gpuCalls').textContent = 'Vorhersagen auf der GPU · ' + (data.calls || 0).toLocaleString('de-DE');
+  $('gpuCalls').hidden = data.mode !== 'gpu' && !data.calls;
+  $('gpuRetry').hidden = !data.enabled || data.mode === 'checking';
+  $('gpuRetry').disabled = false;
+  $('gpuError').textContent = '';
+}
+
+// GPU availability belongs to the server and is independent of model training.
+async function loadGPU(enabled) {
+  if (page !== 'learning' || document.hidden || gpuSaving) return;
+  const update = typeof enabled === 'boolean';
+  if (update) {
+    if (!gpuSnapshot?.available || (enabled && gpuSnapshot.mode === 'checking')) return;
+    gpuSaving = true;
+    $('gpuEnabled').disabled = $('gpuRetry').disabled = true;
+  }
+  clearTimeout(gpuTimer);
+  gpuReader?.abort();
+  const reader = new AbortController();
+  gpuReader = reader;
+  const headers = { 'X-Monitor': '1' };
+  try {
+    const data = await request('/api/learning/gpu', update ? {
+      method: 'POST',
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled, version: gpuSnapshot.version }),
+    } : { headers, signal: reader.signal });
+    if (!reader.signal.aborted) renderGPU(data);
+  } catch (err) {
+    if (reader.signal.aborted) return;
+    $('serverGPU').hidden = false;
+    $('gpuMode').textContent = 'Status unbekannt';
+    $('gpuMode').className = 'tag hintTag';
+    $('gpuEnabled').checked = !!gpuSnapshot?.enabled;
+    $('gpuEnabled').disabled = $('gpuDetails').hidden = true;
+    $('gpuReason').textContent = '';
+    $('gpuError').textContent = err.message;
+    gpuSnapshot = null;
+  } finally {
+    if (update) gpuSaving = false;
+    if (!reader.signal.aborted && page === 'learning' && !document.hidden && gpuSnapshot?.available !== false)
+      gpuTimer = setTimeout(loadGPU, !gpuSnapshot || gpuSnapshot.mode === 'checking' ? 2000 : 15000);
+  }
+}
+$('gpuEnabled').onchange = () => loadGPU($('gpuEnabled').checked);
+$('gpuRetry').onclick = () => loadGPU(true);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    clearTimeout(aiTimer);
+    clearTimeout(gpuTimer);
+  } else {
+    loadAI();
+    loadGPU();
+  }
+});
+
 // A review uses one snapshot. Polling would reorder the rows during selection.
 let profiles = [],
   profileOffset = 0;
@@ -2515,8 +2716,8 @@ function learningHosts(data) {
     row.append(heading, bar, node('div', 'minor', details.filter(Boolean).join(' · ')));
     list.append(row);
   }
+  $('aiFixed').textContent = data.model ? 'Modell · ' + data.model : 'Kein Sequenzmodell geladen';
   $('learningSources').replaceChildren(
-    node('div', '', data.model ? 'Modell · ' + data.model : 'Kein Sequenzmodell geladen'),
     node(
       'div',
       '',
@@ -2650,7 +2851,11 @@ function moveProfiles(step) {
 }
 $('previousProfiles').onclick = () => moveProfiles(-1);
 $('nextProfiles').onclick = () => moveProfiles(1);
-$('refreshLearning').onclick = () => loadLearning();
+$('refreshLearning').onclick = () => {
+  loadLearning();
+  loadAI();
+  loadGPU();
+};
 $('approveProfiles').onclick = () => loadLearning('approve');
 $('discardProfiles').onclick = () => loadLearning('discard');
 
@@ -2795,12 +3000,20 @@ function incidentAnalysis(analysis) {
       context.append(node('p', 'minor', 'Die Modelle schätzen, wie wahrscheinlich die nächste Aktion im beobachteten Ablauf war. Die Prozentwerte geben keine Angriffswahrscheinlichkeit an.'));
     for (const model of analysis.models || []) {
       const line = node('div', 'incidentFactor');
-      line.append(node('span', '', model.name));
+      line.append(node('span', '', model.name + (model.shadow ? ' · Nur Beobachtung' : '')));
       if (model.known && Number.isFinite(model.probability)) {
-        const probability = model.probability.toLocaleString('de-DE', { style: 'percent', maximumSignificantDigits: 3 });
+        const probability = probabilityText(model.probability);
         line.append(node('strong', model.unusual ? 'hintTag' : '', probability + (model.unusual ? ' · Auffällig' : ' · Unauffällig')));
       } else line.append(node('span', 'minor', 'Keine Vergleichsdaten'));
       context.append(line);
+      if (model.shadow && !analysis.explanation)
+        context.append(node('p', 'minor', 'Ohne Einfluss auf Risikostufe und Versand.'));
+      if (Number.isFinite(model.threshold) && model.threshold > 0)
+        context.append(node('p', 'minor', 'Auffällig unter ' + probabilityText(model.threshold)));
+      if (model.expected?.length) {
+        const alternatives = model.expected.map((x) => x.token + ' (' + probabilityText(x.probability) + ')');
+        context.append(node('p', 'minor', 'Wahrscheinlichste nächste Aktionen · ' + alternatives.join(' · ')));
+      }
     }
     box.append(context);
   }
@@ -2821,7 +3034,7 @@ function createFeedbackEditor(row) {
     if (key !== 'unreviewed') select.append(new Option(name, key));
   }
   label.append(select);
-  form.append(status, label, save, node('span', 'minor', 'Die Bewertung erteilt keine Freigabe und trainiert kein Modell.'));
+  form.append(status, label, save, node('span', 'minor', 'Eine Bewertung erteilt keine Zugriffsrechte. Als Vorfall, Fehlalarm, Wartung oder ungeklärt markierte Ereignisse bleiben beim nächsten lokalen Training außen vor.'));
   row.querySelector('.incidentAnalysis').after(form);
   const current = () => incidentItems.get(row).item;
   let draft, savedRevision, saving = false, problem = '';
@@ -3194,6 +3407,12 @@ $('incidentLinkedFilter').onclick = () => {
 };
 $('incidentReset').onclick = () => clearIncidentFilters('incident');
 $('incidentPending').onclick = () => clearIncidentFilters('pending');
+$('aiEvents').onclick = () => {
+  if ($('incidentRows').querySelector('[data-draft]') &&
+      !confirm('Nicht gespeicherte Bewertungen verwerfen und alle Ereignisse anzeigen?')) return;
+  clearIncidentFilters('all');
+  location.hash = 'incidents';
+};
 $('incidentRefresh').onclick = () => {
   loadIncidents();
   loadModelComparison();

@@ -11,6 +11,8 @@
 !go.sum
 !LICENSE
 !docs/licenses/go-qrcode.txt
+!docs/licenses/purego.txt
+!internal/gpu/kernel/event_forward.cl
 !*.go
 !internal/**/*.go
 **/*_test.go
@@ -25,6 +27,8 @@
 !examples/policy.json
 !examples/transformer/model.json
 !examples/transformer/train.txt
+!examples/transformer/extra.txt
+!examples/transformer/site-test.txt
 !examples/register-service.ps1
 !examples/register-server-macos.sh
 !examples/register-service.sh

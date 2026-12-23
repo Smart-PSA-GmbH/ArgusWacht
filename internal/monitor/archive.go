@@ -110,6 +110,9 @@ func (m *Monitor) restore() error {
 			if h.Adaptive() {
 				m.correlator.ObserveAt(item.Mapping, item.Principal, e, active, received)
 			}
+			if site, ok := m.model.(interface{ Tracking() bool }); ok && !site.Tracking() {
+				return nil
+			}
 			if item.Model && m.model != nil {
 				m.observe(item.Principal, e, h, nil)
 			}
@@ -193,6 +196,19 @@ func (m *Monitor) record(h policy.Host, e event.Record, id string, r, display po
 		ID: id, At: e.Time.UTC(), Host: h.Name, Service: e.Service, Action: e.Action,
 		Account: e.User, IP: e.IP, Scope: e.Scope, Result: string(display), Risk: d.risk(),
 		Rule: d.code, Reason: d.reason, Route: d.route, Suppressed: d.repeated,
+	}
+	// Use precisely the identity resolved at ingestion. Unlinked local
+	// accounts must not share a training session across host generations.
+	if site, ok := m.model.(interface{ Tracking() bool }); ok && site.Tracking() && e.User != "" {
+		key := d.principal
+		if key == "" {
+			key = h.Principal(e)
+		}
+		if strings.Contains(key, "\x00") && !strings.HasPrefix(key, "directory\x00") {
+			key = correlationTarget(h) + "\x00" + key
+		}
+		item.TrainingKey = fmt.Sprintf("%x", sha256.Sum256([]byte("training\x00"+key)))
+		item.Successful = d.usedModel && e.Success && !e.Observed
 	}
 	if h.Adaptive() {
 		principal := d.principal

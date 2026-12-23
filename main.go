@@ -30,10 +30,12 @@ import (
 	"feuerwache.local/monitor/internal/control"
 	"feuerwache.local/monitor/internal/directory"
 	"feuerwache.local/monitor/internal/event"
+	"feuerwache.local/monitor/internal/gpu"
 	"feuerwache.local/monitor/internal/identity"
 	"feuerwache.local/monitor/internal/incidents"
 	"feuerwache.local/monitor/internal/lanalarm"
 	"feuerwache.local/monitor/internal/link"
+	"feuerwache.local/monitor/internal/localai"
 	"feuerwache.local/monitor/internal/monitor"
 	"feuerwache.local/monitor/internal/policy"
 	"feuerwache.local/monitor/internal/provider"
@@ -59,6 +61,8 @@ const usage = `Aufruf: monitor <Aktion> [Optionen]
   container  Docker mit ARGUSWACHT_LAN_IP starten
   start      Die eingerichtete Rolle aus dem Programmordner starten
   demo       Beispieldaten lokal prüfen, optional mit -web 8787
+  gpu-check  GPU und Rechengenauigkeit lokal prüfen, ohne Einstellungen zu ändern
+  ai-check   Lokales KI-Training mit getrennten synthetischen Prüffällen
   train      Eigenen Ereignis-Transformer lokal trainieren und testen
   init       Zertifikate für die Zentrale und jeden Rechner erzeugen
   serve      Zentrale und lokale Weboberfläche starten
@@ -68,7 +72,7 @@ Details mit monitor <Aktion> -h`
 func main() {
 	ctx := context.Background()
 	// Keep Ctrl+C available while the installer waits for terminal input.
-	if len(os.Args) < 2 || os.Args[1] != "install" {
+	if len(os.Args) < 2 || (os.Args[1] != "install" && os.Args[1] != "_gpu-worker") {
 		var stop context.CancelFunc
 		ctx, stop = signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 		defer stop()
@@ -99,6 +103,20 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		return install(args[1:], os.Stdin, out, runtime.GOOS)
 	case "start":
 		return startInstallation(ctx, args[1:], out)
+	case "_gpu-worker":
+		return gpu.Worker(os.Stdin, out)
+	case "gpu-check":
+		if len(args) != 1 {
+			return errors.New("gpu-check benötigt keine Parameter")
+		}
+		name, err := gpu.Check(ctx)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "GPU geprüft · %s · OpenCL · Modellvergleich mit CPU bestanden\n", name)
+		return nil
+	case "ai-check":
+		return checkAI(ctx, args[1:], out)
 	case "train":
 		return train(ctx, args[1:], out)
 	}
@@ -247,7 +265,16 @@ func runCommand(ctx context.Context, args []string, out io.Writer, installed *in
 	if !isDemo && len(password) < 16 {
 		return errors.New("MONITOR_ADMIN_PASSWORD für admin mit mindestens 16 Zeichen setzen")
 	}
-	model, err := loadDetectors(modelPath, corpus, isDemo)
+	var device *gpu.Engine
+	if gpu.Supported && !isDemo && (corpus == "" || modelPath != "") {
+		device, err = gpu.New(state)
+		if err != nil {
+			log.Error("GPU-Einstellung nicht lesbar. CPU wird verwendet.")
+		} else {
+			defer device.Close()
+		}
+	}
+	model, err := detectorsWithDevice(modelPath, corpus, isDemo, device)
 	if err != nil {
 		return err
 	}
@@ -267,7 +294,7 @@ func runCommand(ctx context.Context, args []string, out io.Writer, installed *in
 		return err
 	}
 	defer func() { runErr = errors.Join(runErr, profiles.Flush(cfg.Hosts)) }()
-	learning := console.Learning{Store: profiles, Directory: accounts != nil}
+	learning := console.Learning{Store: profiles, Directory: accounts != nil, GPU: device}
 	learning.Providers, err = provider.Open(state, isDemo)
 	if err != nil {
 		log.Error("Anbieterstatus nicht verfügbar", "error", err)
@@ -275,6 +302,21 @@ func runCommand(ctx context.Context, args []string, out io.Writer, installed *in
 	if model != nil {
 		learning.Model = model.Name()
 		log.Info("Lokale Ereignisanalyse aktiv", "model", model.Name(), "context", model.ContextSize())
+	} else if !isDemo {
+		learning.AI, err = localai.Open(state)
+		if err != nil {
+			learning.AIError = true
+			learning.GPU = nil
+			if device != nil {
+				device.Close()
+			}
+			log.Error("Lokale KI nicht verfügbar. Alarmregeln bleiben aktiv.", "error", err)
+		} else {
+			if device != nil {
+				learning.AI.UseDevice(device)
+			}
+			model = learning.AI
+		}
 	}
 	m, err := monitor.NewWithBehavior(cfg, log, receipts, cfg, model, profiles, accounts)
 	if err != nil {
@@ -367,6 +409,15 @@ func runCommand(ctx context.Context, args []string, out io.Writer, installed *in
 			return fmt.Errorf("Ereignisverlauf wiederherstellen: %w", err)
 		}
 		learning.Archive = archive
+		if learning.AI != nil {
+			trainingContext, stopTraining := context.WithCancel(ctx)
+			finished := make(chan struct{})
+			go func() {
+				defer close(finished)
+				learning.AI.Run(trainingContext, archive)
+			}()
+			defer func() { stopTraining(); <-finished }()
+		}
 		outages, err = m.NewOutages(cfg)
 		if err != nil {
 			return fmt.Errorf("Verfügbarkeitsüberwachung wiederherstellen: %w", err)
@@ -475,9 +526,13 @@ wait:
 	return err
 }
 
-// Production uses only explicitly provided inputs. Missing or invalid
-// requested inputs must never silently switch the decision policy.
+// Explicit inputs override learning from the local archive. Never substitute
+// synthetic examples for missing or invalid operational weights.
 func loadDetectors(modelPath, corpus string, demo bool) (monitor.Scorer, error) {
+	return detectorsWithDevice(modelPath, corpus, demo, nil)
+}
+
+func detectorsWithDevice(modelPath, corpus string, demo bool, device *gpu.Engine) (monitor.Scorer, error) {
 	var neural, frequency monitor.Scorer
 	var err error
 	if demo && modelPath == "" && corpus == "" {
@@ -506,6 +561,11 @@ func loadDetectors(modelPath, corpus string, demo bool) (monitor.Scorer, error) 
 			if err != nil {
 				return nil, fmt.Errorf("Häufigkeitsmodell laden: %w", err)
 			}
+		}
+	}
+	if device != nil && !demo {
+		if model, ok := neural.(*transformer.Model); ok {
+			neural = model.WithDevice(device, monitor.UnusualThreshold)
 		}
 	}
 	return monitor.Combine(neural, frequency), nil

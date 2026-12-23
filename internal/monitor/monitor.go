@@ -457,6 +457,10 @@ func (m *Monitor) decide(h policy.Host, e event.Record, id string, r policy.Resu
 		}
 		d.principal = principal
 		if !e.Observed && m.model != nil && e.User != "" {
+			if site, ok := m.model.(interface{ Tracking() bool }); ok && !site.Tracking() {
+				delete(m.paths, principal)
+				break
+			}
 			d.usedModel = true
 			// Include failed logins in the model's sequence, but let the
 			// local failure streak determine whether they warrant a warning.
@@ -577,9 +581,11 @@ func (m *Monitor) observe(principal string, e event.Record, h policy.Host, d *de
 		token += ".failed"
 	}
 	if d != nil {
-		d.labels = append(slices.Clone(prev.labels), token)
 		d.predictions = predict(m.model, prev.labels, token)
-		if p, ok := d.predictions.statistic(); ok && p < UnusualThreshold {
+		if len(d.predictions) > 0 {
+			d.labels = append(slices.Clone(prev.labels), token)
+		}
+		if p, signal := d.predictions.signal(); signal {
 			unusual = true
 			d.sequence = strings.Join(d.labels, " → ")
 			d.probability = p
