@@ -25,7 +25,7 @@ cd ArgusWacht
 
 Das [Skript](../../install.sh) liest die Mindestversion aus `go.mod`. Fehlt ein passendes Go, lädt es die zur Plattform passende Version von [go.dev](https://go.dev/dl/), prüft vor dem Entpacken die hinterlegte SHA-256-Prüfsumme und installiert Go unter `~/.local/share/arguswacht/` oder `$XDG_DATA_HOME/arguswacht/`. Weitere Aufrufe verwenden diese Kopie wieder. Die systemweite Go-Installation und der Suchpfad bleiben unverändert.
 
-Für den ersten Build braucht ihr Internetzugriff auf die Go-Module. Bei fehlenden Download-Werkzeugen bietet das Skript unter Linux im Terminal die Installation über APT oder DNF an. Nach dem Build ruft es den Dienstassistenten mit `sudo` auf. Für eine Installation im eigenen Benutzerkonto ohne Dienst `./install.sh --no-service` verwenden.
+Für den ersten Build braucht ihr Internetzugriff auf die Go-Module. Bei fehlenden Download-Werkzeugen bietet das Skript unter Linux im Terminal die Installation über APT oder DNF an. Startet das Skript ohne vorangestelltes `sudo`. Nach dem Build ruft es den Dienstassistenten selbst mit `sudo` auf. Für eine Installation im eigenen Benutzerkonto ohne Dienst `./install.sh --no-service` verwenden.
 
 ### Linux-Client für SSH, sudo und die Diensteliste
 
