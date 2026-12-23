@@ -26,6 +26,12 @@ Grundlagen sind insbesondere Art. 5, 6, 12–22, 25, 28, 30, 32 und 35 der [DSGV
 | Docker und Kubernetes | Technische Container- und Ressourcennamen wählen. Für Docker den schmalen Ereignisexport und für Kubernetes begrenzte Audit-Metadaten bevorzugen. Befehlsargumente, Secret-Inhalte, Labels und Anfragekörper aus den Exporten heraushalten. Die bestehende Docker-Quelle kann auch bei deaktiviertem Webleser den Containernamen archivieren. |
 | Diensteliste, Verzeichnis und Lernen | Dienstnamen, Profilmerkmale und Kontenverknüpfungen auf das Erforderliche beschränken. Zuordnungen prüfen. Konten mehrerer Systeme nur bei belegter Zusammengehörigkeit verknüpfen. Lokale Trainingsdaten, Modelle, Sicherungen und Bewertungen getrennt schützen und aus der öffentlichen Versionsverwaltung heraushalten. |
 
+### Neue Clientanfragen
+
+Bei der [direkten Aufnahme](wiki/Installation.md#client-per-nummer-koppeln) erhält die angegebene Zentrale schon vor der Bestätigung den gekürzten Rechnernamen, Alias, Plattform, gewählte Quellen und das öffentliche Clientzertifikat. Die Zentrale sieht die Quell-IP der Verbindung. Vorher die Zieladresse prüfen und technische Namen ohne Personenbezug verwenden. Die Webverwaltung zeigt die Anfrage höchstens fünf Minuten an. Das Verwaltungsprotokoll kann die Aktion und den Alias enthalten.
+
+Nach dem Nummernvergleich und beiden Bestätigungen speichert die Zentrale die Registrierung mit dem öffentlichen Zertifikat. Bei `native` überträgt der Client einmalig die Namen der laufenden Dienste, auch bei ausgeschalteter Überwachung. Die Vorschau liegt nur im Arbeitsspeicher und entfällt bei Aktivierung, Änderung der Quellen, Entfernung des Servers oder Neustart der Zentrale.
+
 ### Lokaler App-Empfang
 
 Für jedes Mobilgerät einen technischen Alias vergeben. Die Zentrale hält in `state/mobile.json` das eigene TLS-Schlüsselmaterial, die LAN-Adresse, Gerätekennungen, Aliase, Prüfsummen zufälliger Zugangsschlüssel und ausstehende Alarme vor. Den einmaligen QR-Code nur dem vorgesehenen Geräteinhaber zeigen. Er enthält einen für zwei Minuten gültigen Zugang zur Kopplung. Der letzte Gerätekontakt steht nur im Arbeitsspeicher der Zentrale. Bei Verlust den Gerätezugang in der Zentrale entziehen.

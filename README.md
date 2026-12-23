@@ -16,7 +16,7 @@ cd ArgusWacht
 ./install.sh
 ```
 
-Das [Installationsskript](docs/wiki/Installation.md#aus-dem-quellcode-installieren) prüft Go, installiert bei Bedarf eine eigene Kopie für ArgusWacht und startet den Einrichtungsdialog. Unter Linux wählt ihr **Zentrale** oder **Client**, auf dem Mac **Zentrale**. Für einen Client unter **Server → Einrichten** die [Kopplung per Nummernvergleich](docs/wiki/Installation.md#client-per-nummer-koppeln) starten oder ein Zertifikat-ZIP verwenden. Den Dienst anschließend mit dem angezeigten Befehl starten.
+Das [Installationsskript](docs/wiki/Installation.md#aus-dem-quellcode-installieren) prüft Go, installiert bei Bedarf eine eigene Kopie für ArgusWacht und startet den Einrichtungsdialog. Unter Linux wählt ihr **Zentrale** oder **Client**, auf dem Mac **Zentrale**. Für einen neuen Client in der Zentrale **Server → Neue Clientanfragen zulassen** einschalten. Im Installer die Adresse der Zentrale eingeben, den ZIP-Pfad mit Enter überspringen und [die Nummer vergleichen](docs/wiki/Installation.md#client-per-nummer-koppeln). Den Dienst anschließend mit dem angezeigten Befehl starten.
 
 ## Lokal ausprobieren
 
@@ -47,7 +47,7 @@ Die Größenangaben sind Startwerte. Die [vollständigen Anforderungen](docs/wik
 ## Erste Einrichtung
 
 1. Beim [ersten Start](docs/wiki/Installation.md#einrichtung-im-browser) **Zentrale** wählen und vor der Aktivierung [Datenquellen und Löschfristen prüfen](docs/datenschutz.md).
-2. Unter **Server → Server hinzufügen** einen [Zielserver einrichten](docs/wiki/Server.md). In der **Übersicht** die gewünschten [Dienste einschalten](docs/wiki/Dienste.md) und den ersten erfolgreichen Abruf prüfen.
+2. Die [Anfrage des Clients annehmen oder einen Zielserver manuell einrichten](docs/wiki/Server.md). In der **Übersicht** die gewünschten [Dienste einschalten](docs/wiki/Dienste.md) und den ersten erfolgreichen Abruf prüfen.
 3. [Alarmregeln](docs/wiki/Alarmregeln.md) in der Vorschau prüfen. Bei Bedarf [GroupAlarm](docs/wiki/GroupAlarm.md) für Messenger und Alarm getrennt aktivieren.
 4. Optional ein [Android-Gerät oder iPhone per QR-Code koppeln](mobile/README.md). Die App kann kritische Alarme im WLAN empfangen, wenn GroupAlarm deren Annahme nicht bestätigt. Die iOS-Standardversion benötigt dafür die geöffnete App.
 5. Optional unter [Anbieterstatus](docs/wiki/Anbieterstatus.md) öffentliche Statusmeldungen für die genutzten Leitstellen- und Alarmierungsdienste einschalten.

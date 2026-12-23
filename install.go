@@ -19,7 +19,9 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -104,14 +106,17 @@ func (c *installation) validate(platform string) error {
 }
 
 func install(args []string, in io.Reader, out io.Writer, platform string) error {
-	return installWithPairing(args, in, out, platform, pairing.Join)
+	return installWithPairing(args, in, out, platform, pairing.Join, pairing.Request)
 }
 
 type joinClient func(context.Context, pairing.Target, func(string)) ([]byte, error)
+type requestClient func(ctx context.Context, server, name, hostname, platform string, sources []string, show func(string), acknowledge func() bool) ([]byte, error)
 
-func installWithPairing(args []string, in io.Reader, out io.Writer, platform string, join joinClient) error {
+func installWithPairing(args []string, in io.Reader, out io.Writer, platform string, join joinClient, request requestClient) error {
 	var c installation
 	var target, bundle, pairAddress, account string
+	var initiate bool
+	var name, hostname string
 	var peer *pairing.Target
 	f := flag.NewFlagSet("install", flag.ContinueOnError)
 	f.SetOutput(out)
@@ -122,6 +127,8 @@ func installWithPairing(args []string, in io.Reader, out io.Writer, platform str
 	f.StringVar(&account, "account", "none", "Dienst registrieren mit new oder existing, ohne Dienst mit none")
 	f.StringVar(&bundle, "zip", "", "Nur Client, Zertifikat-ZIP der Zentrale")
 	f.StringVar(&pairAddress, "pair", "", "Client mit der Kopplungsadresse aus der Zentrale verbinden (ersetzt -server und -zip)")
+	f.BoolVar(&initiate, "request", false, "Client bei der Zentrale anmelden (-server). Nummer auf beiden Seiten bestätigen")
+	f.StringVar(&name, "name", "", "Alias für eine neue Clientanfrage, standardmäßig der Rechnername")
 	f.StringVar(&target, "out", "", "Neuer Zielordner (Standard smart-psa-server bzw. smart-psa-client)")
 	if err := f.Parse(args); err != nil {
 		return err
@@ -154,7 +161,7 @@ func installWithPairing(args []string, in io.Reader, out io.Writer, platform str
 	}
 	if dialog {
 		fmt.Fprintln(out, "ArgusWacht · Installation")
-		if supplied["pair"] {
+		if supplied["pair"] || initiate {
 			c.Role = "client"
 		} else {
 			fmt.Fprintln(out, "1  Zentrale (Server) · Webverwaltung, Auswertung, Alarmregeln und GroupAlarm")
@@ -165,8 +172,8 @@ func installWithPairing(args []string, in io.Reader, out io.Writer, platform str
 	switch strings.ToLower(c.Role) {
 	case "1", "server":
 		c.Role = "server"
-		if supplied["zip"] || supplied["pair"] || supplied["sources"] {
-			return errors.New("-pair, -zip und -sources sind nur für Clients vorgesehen")
+		if supplied["zip"] || supplied["pair"] || supplied["sources"] || initiate || supplied["name"] {
+			return errors.New("-pair, -zip, -request, -name und -sources sind nur für Clients vorgesehen")
 		}
 		if !supplied["server"] {
 			c.Server = ask("Eigene Serveradresse für Clients (DNS oder lokale IP, Port 9443)", "")
@@ -182,15 +189,18 @@ func installWithPairing(args []string, in io.Reader, out io.Writer, platform str
 		if supplied["web"] {
 			return errors.New("-web ist nur für den Server vorgesehen")
 		}
+		if initiate && (supplied["pair"] || supplied["zip"]) {
+			return errors.New("-request ohne -pair und -zip verwenden")
+		}
 		if !supplied["pair"] && !supplied["server"] {
-			c.Server = ask("Kopplungsadresse aus der Zentrale oder Serveradresse für eine ZIP-Datei", "")
+			c.Server = ask("Serveradresse der Zentrale (DNS oder IP, Port 9443) oder Kopplungsadresse", "")
 			if strings.ContainsAny(c.Server, "@#") {
 				pairAddress = c.Server
 			}
 		}
 		if supplied["pair"] || pairAddress != "" {
-			if supplied["server"] || supplied["zip"] {
-				return errors.New("Kopplungsadresse ohne -server und -zip angeben")
+			if supplied["server"] || supplied["zip"] || initiate || supplied["name"] {
+				return errors.New("Kopplungsadresse ohne -server, -zip, -request und -name angeben")
 			}
 			parsed, err := pairing.Parse(pairAddress)
 			if err != nil {
@@ -203,19 +213,46 @@ func installWithPairing(args []string, in io.Reader, out io.Writer, platform str
 	default:
 		return errors.New("Bitte Server oder Client auswählen")
 	}
-	if _, err := serverEndpoint(c.Server); err != nil {
+	server, err := serverEndpoint(c.Server)
+	if err != nil {
 		return err
 	}
+	c.Server = server
 	if c.Role == "client" {
-		if peer == nil && !supplied["zip"] && dialog {
-			fmt.Fprintln(out, "In der Zentrale unter Server → Einrichten das Zertifikat für diesen Rechner herunterladen.")
-			bundle = strings.Trim(ask("Pfad zur ZIP-Datei", ""), `"'`)
+		if peer == nil && !initiate && !supplied["zip"] && dialog {
+			fmt.Fprintln(out, "Für eine Anmeldung ohne ZIP in der Zentrale „Neue Clientanfragen zulassen“ einschalten.")
+			path := ask("Pfad zur ZIP-Datei oder Enter für eine neue Clientanfrage", "")
+			if readErr != nil {
+				return readErr
+			}
+			initiate = path == "" && !supplied["request"]
+			bundle = strings.Trim(path, `"'`)
 		}
-		if peer == nil && bundle == "" {
-			return errors.New("Der Client benötigt eine Kopplungsadresse (-pair) oder sein Zertifikat-ZIP (-zip)")
+		defaultSources := "auto"
+		if initiate {
+			host, err := os.Hostname()
+			if err != nil {
+				return errors.New("Rechnername konnte nicht ermittelt werden")
+			}
+			hostname = clientHostname(host)
+			if !supplied["name"] {
+				name = hostname
+				if name == "localhost" {
+					name = "client-" + strings.ToLower(rand.Text()[:8])
+				}
+			}
+			if !identity.ValidAlias(name) {
+				return errors.New("Als -name bis zu 63 Kleinbuchstaben, Ziffern oder Bindestriche angeben, beginnend mit Buchstabe oder Ziffer")
+			}
+			defaultSources = "native"
+			fmt.Fprintf(out, "Neue Clientanfrage · %s · Rechner %s · Alias %s · Zentrale %s\n", strings.ToUpper(platform[:1])+platform[1:], hostname, name, server)
+		} else if supplied["name"] {
+			return errors.New("-name nur für neue Clientanfragen verwenden")
+		} else if peer == nil && bundle == "" {
+			return errors.New("Für den Client -request, eine Kopplungsadresse (-pair) oder ein Zertifikat-ZIP (-zip) angeben")
 		}
 		if !supplied["sources"] {
-			c.Sources = ask("Lokale Quellen (auto ohne Webprotokolle oder Auswahl aus "+availableSources(platform)+",nginx,apache)", "auto")
+			c.Sources = ask("Lokale Quellen (auto ohne Webprotokolle oder Auswahl aus "+availableSources(platform)+",nginx,apache)", defaultSources)
 			c.Sources = strings.ReplaceAll(c.Sources, " ", "")
 		}
 		if c.Sources == "auto" {
@@ -227,6 +264,25 @@ func installWithPairing(args []string, in io.Reader, out io.Writer, platform str
 	}
 	if err := c.validate(platform); err != nil {
 		return err
+	}
+	var requested []string
+	if initiate {
+		requested = strings.Split(c.Sources, ",")
+		if i := slices.Index(requested, "json"); i >= 0 {
+			if len(requested) == 1 {
+				return errors.New("Für eine Clientanfrage mindestens eine andere Quelle als json wählen, z. B. native")
+			}
+			fmt.Fprintln(out, "Die Quelle json benötigt eingerichtete Anwendungen und wird bei dieser Clientanfrage ausgelassen.")
+			requested = slices.Delete(requested, i, i+1)
+			c.Sources = strings.Join(requested, ",")
+		}
+		if supplied["request"] {
+			fmt.Fprintln(out, "Bitte in der eigenen Zentrale „Neue Clientanfragen zulassen“ einschalten.")
+		}
+		fmt.Fprintln(out, "Angefragte Quellen ·", c.Sources)
+		if slices.Contains(requested, "native") {
+			fmt.Fprintln(out, "Nach deiner Bestätigung sendet der Client die Namen der laufenden Dienste an die Zentrale.")
+		}
 	}
 	if dialog && !supplied["account"] {
 		preferred := "0"
@@ -285,7 +341,14 @@ func installWithPairing(args []string, in io.Reader, out io.Writer, platform str
 	}
 	alias, err := c.write(root, exe, platform, func(dir string) (string, error) {
 		if peer != nil {
-			return pairClient(*peer, dir, out, join)
+			return pairClient(peer.Name, dir, out, nil, func(ctx context.Context, show func(string), _ func() bool) ([]byte, error) {
+				return join(ctx, *peer, show)
+			})
+		}
+		if initiate {
+			return pairClient(name, dir, out, input, func(ctx context.Context, show func(string), acknowledge func() bool) ([]byte, error) {
+				return request(ctx, c.Server, name, hostname, platform, requested, show, acknowledge)
+			})
 		}
 		return identity.ImportClientZIP(bundle, dir)
 	})
@@ -300,7 +363,7 @@ func installWithPairing(args []string, in io.Reader, out io.Writer, platform str
 		fmt.Fprintln(out, "Beide GroupAlarm-Versandwege sind zunächst ausgeschaltet.")
 	} else {
 		fmt.Fprintf(out, "Client %s → %s · Quellen %s\n", alias, c.Server, c.Sources)
-		if peer == nil {
+		if bundle != "" {
 			fmt.Fprintln(out, "ZIP nach erfolgreicher Einrichtung geschützt entfernen.")
 		}
 		fmt.Fprintln(out, "Nach dem Start die Überwachung in der Zentrale einschalten und Verbindung prüfen.")
@@ -319,14 +382,54 @@ func installWithPairing(args []string, in io.Reader, out io.Writer, platform str
 	return nil
 }
 
-func pairClient(peer pairing.Target, dir string, out io.Writer, join joinClient) (string, error) {
+// A registration request needs only a short host label, never a DNS suffix.
+func clientHostname(host string) string {
+	label, _, _ := strings.Cut(host, ".")
+	label = regexp.MustCompile(`[^a-z0-9-]+`).ReplaceAllString(strings.ToLower(label), "-")
+	label = strings.Trim(label, "-")
+	if len(label) > 63 {
+		label = strings.TrimRight(label[:63], "-")
+	}
+	if label == "" {
+		return "localhost"
+	}
+	return label
+}
+
+func confirmClientRequest(ctx context.Context, input *bufio.Scanner, out io.Writer) bool {
+	if ctx.Err() != nil {
+		return false
+	}
+	if _, err := fmt.Fprint(out, "Bestätige nur, wenn du diese Nummer selbst in deiner vertrauten Zentrale geprüft und dort angenommen hast.\nNummer in der eigenen Zentrale verglichen und dort angenommen? [j/N] > "); err != nil {
+		return false
+	}
+	// A terminal read can outlive the pairing window. On cancellation the
+	// installer exits without using this scanner again.
+	answer := make(chan bool, 1)
+	go func() {
+		yes := false
+		if input.Scan() {
+			value := strings.ToLower(strings.TrimSpace(input.Text()))
+			yes = value == "j" || value == "ja"
+		}
+		answer <- yes
+	}()
+	select {
+	case yes := <-answer:
+		return yes && ctx.Err() == nil
+	case <-ctx.Done():
+		return false
+	}
+}
+
+func pairClient(expectedName, dir string, out io.Writer, input *bufio.Scanner, enroll func(context.Context, func(string), func() bool) ([]byte, error)) (string, error) {
 	stopCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	ctx, cancel := context.WithTimeout(stopCtx, 5*time.Minute)
 	defer cancel()
 	fmt.Fprintln(out, "Verbindung zur Zentrale wird hergestellt …")
-	shown := false
-	data, err := join(ctx, peer, func(code string) {
+	shown, accepted := false, false
+	data, err := enroll(ctx, func(code string) {
 		if len(code) != 8 || strings.Trim(code, "0123456789") != "" {
 			cancel()
 			return
@@ -336,6 +439,9 @@ func pairClient(peer pairing.Target, dir string, out io.Writer, join joinClient)
 			return
 		}
 		shown = true
+	}, func() bool {
+		accepted = input != nil && shown && confirmClientRequest(ctx, input, out)
+		return accepted
 	})
 	defer clear(data)
 	if err != nil {
@@ -347,11 +453,14 @@ func pairClient(peer pairing.Target, dir string, out io.Writer, join joinClient)
 	if !shown {
 		return "", errors.New("Kopplungsnummer konnte nicht angezeigt werden")
 	}
+	if input != nil && !accepted {
+		return "", errors.New("Clientanfrage auf diesem Rechner nicht bestätigt")
+	}
 	name, err := identity.ImportClientData(data, dir)
 	if err != nil {
 		return "", err
 	}
-	if name != peer.Name {
+	if name != expectedName {
 		return "", errors.New("Das Zertifikat passt nicht zum ausgewählten Client")
 	}
 	return name, nil

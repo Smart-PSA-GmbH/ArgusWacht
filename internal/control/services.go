@@ -44,6 +44,13 @@ func inventoryEnabled(cfg settings, h policy.Host) bool {
 }
 
 func (c *Control) serviceView(name string) *RunningServices {
+	if v := c.previews[name]; v.State != "" {
+		v.Names = slices.Clone(v.Names)
+		if v.State == "preview" {
+			v.LastSuccess = &v.Time
+		}
+		return &v
+	}
 	docker, at := c.dockerHints(name, time.Now())
 	v, ok := c.running[name]
 	if !ok || !c.inventoryActive(name) {
@@ -61,6 +68,50 @@ func (c *Control) serviceView(name string) *RunningServices {
 	v.observations = nil
 	v.Docker = docker
 	return &v
+}
+
+// PreviewCollectorServices consumes the one-time inventory slot created by
+// AcceptCollector. It never advances monitoring or service outage baselines.
+func (c *Control) PreviewCollectorServices(name string, der []byte, names []string, failed bool) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	v, pending := c.previews[name]
+	s := c.current.Servers[name]
+	if c.demo || !pending || v.State != "" || c.enabled(name, "") || s.Method != "collector" ||
+		len(der) == 0 || !bytes.Equal(s.Certificate, der) || !slices.Contains(s.Inputs(), "native") {
+		return false
+	}
+	v.Time = time.Now().UTC()
+	if failed {
+		v.State = "preview_error"
+		v.Message = "Einmalige Dienstabfrage bei der Kopplung fehlgeschlagen. Dienstverwaltung und Leserechte prüfen."
+	} else {
+		v.State = "preview"
+		v.Message = "Einmalige Diensteliste bei der Kopplung. Die Überwachung ist ausgeschaltet."
+		v.Names = slices.Clone(names)
+	}
+	c.previews[name] = v
+	return true
+}
+
+// Changing a source can invalidate a pending sample even while its host
+// remains paused. Unrelated settings should preserve the one-off inventory.
+func (c *Control) invalidatePreviews(next settings) {
+	for name := range c.previews {
+		if _, off := slices.BinarySearch(next.Disabled, name); !off {
+			delete(c.previews, name)
+			continue
+		}
+		for _, service := range c.hosts[name].Services() {
+			key := name + "/" + service
+			_, before := slices.BinarySearch(c.current.Disabled, key)
+			_, after := slices.BinarySearch(next.Disabled, key)
+			if before != after {
+				delete(c.previews, name)
+				break
+			}
+		}
+	}
 }
 
 func (c *Control) reportServices(name string, names []string, failed bool, authorized func() bool) bool {

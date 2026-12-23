@@ -62,6 +62,17 @@ func (h Host) Inputs() []string {
 	return h.Collectors
 }
 
+// ValidCollectors checks the same per-platform source list during pairing
+// and when loading the site's policy.
+func (h Host) ValidCollectors() bool {
+	for i, c := range h.Collectors {
+		if slices.Contains(h.Collectors[:i], c) || !(event.IsWeb(c) || c == "native" || c == "json" || c == "keycloak" || c == "mqtt" || c == "docker" || c == "kubernetes" || (c == "fail2ban" && h.Platform == "linux") || (c == "ipban" && h.Platform == "windows")) {
+			return false
+		}
+	}
+	return true
+}
+
 func (h Host) Native() []string {
 	switch h.Platform {
 	case "linux":
@@ -184,10 +195,8 @@ func Read(r io.Reader) (Hosts, error) {
 		if !alias.MatchString(h.Name) || hosts[h.Name].Name != "" || len(h.Native()) == 0 || h.Allow == nil {
 			return nil, fmt.Errorf("Host %q prüfen (eindeutiger Alias, platform und allow erforderlich)", h.Name)
 		}
-		for i, c := range h.Collectors {
-			if slices.Contains(h.Collectors[:i], c) || !(event.IsWeb(c) || c == "native" || c == "json" || c == "keycloak" || c == "mqtt" || c == "docker" || c == "kubernetes" || (c == "fail2ban" && h.Platform == "linux") || (c == "ipban" && h.Platform == "windows")) {
-				return nil, fmt.Errorf("%s: unbekannte oder doppelte Quelle", h.Name)
-			}
+		if !h.ValidCollectors() {
+			return nil, fmt.Errorf("%s: unbekannte oder doppelte Quelle", h.Name)
 		}
 		if slices.Contains(h.Collectors, "json") != (len(h.Applications) > 0) {
 			return nil, fmt.Errorf("%s: JSON-Quelle und Anwendungen zusammen angeben", h.Name)

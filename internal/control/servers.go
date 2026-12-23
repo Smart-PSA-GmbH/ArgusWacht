@@ -304,6 +304,56 @@ func (c *Control) PairCollector(revision int, name string, der []byte) error {
 	return err
 }
 
+// AcceptCollector commits a new registration and its approved TLS identity in
+// a single revision. A client cannot replace a registration or supply grants.
+func (c *Control) AcceptCollector(revision int, name, platform string, sources []string, der []byte) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	next := c.current
+	if revision != next.Revision {
+		return ErrConflict
+	}
+	if _, exists := c.hosts[name]; c.demo || exists || !identity.ValidCollector(name, der) {
+		return errors.New("Kopplung nur für neue Clients mit passendem Zertifikat möglich")
+	}
+	// JSON needs an administrator-defined list of application names. Never
+	// substitute a native reader for an explicit JSON-only selection.
+	inputs := slices.DeleteFunc(slices.Clone(sources), func(s string) bool { return s == "json" })
+	if len(sources) == 0 {
+		inputs = []string{"native"}
+	} else if len(inputs) == 0 {
+		return errors.New("Für reine JSON-Quellen zuerst einen Server mit Anwendungen einrichten")
+	}
+	next.Revision++
+	next.Servers = maps.Clone(next.Servers)
+	if next.Servers == nil {
+		next.Servers = make(map[string]managed)
+	}
+	next.Servers[name] = managed{
+		Generation: next.Revision, Certificate: bytes.Clone(der),
+		Registration: Registration{Method: "collector", Host: policy.Host{
+			Name: name, Platform: platform, Collectors: inputs, Allow: []policy.Grant{},
+			Detection: "adaptive", Sensitivity: "normal",
+		}},
+	}
+	next.Disabled = append(slices.Clone(next.Disabled), name)
+	for _, kind := range inputs {
+		if kind != "native" {
+			next.Disabled = append(next.Disabled, name+"/"+kind)
+		}
+	}
+	if err := c.apply(next, true); err != nil {
+		return err
+	}
+	if slices.Contains(inputs, "native") {
+		if c.previews == nil {
+			c.previews = make(map[string]RunningServices)
+		}
+		c.previews[name] = RunningServices{}
+	}
+	return nil
+}
+
 func (c *Control) configure(change ServerChange, serverCA, pairedDER []byte) ([]byte, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -432,5 +482,6 @@ func (c *Control) configure(change ServerChange, serverCA, pairedDER []byte) ([]
 	delete(c.connections, name)
 	delete(c.sourceStatus, name)
 	delete(c.running, name)
+	delete(c.previews, name)
 	return bundle, nil
 }

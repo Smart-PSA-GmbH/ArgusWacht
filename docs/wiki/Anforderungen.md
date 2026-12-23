@@ -42,7 +42,7 @@ Der macOS-Build für Apple Silicon belegt mit eingebettetem SQLite rund 19 MiB, 
 | Browser → Zentrale | TCP 8787 | Lokal auf 127.0.0.1, im LAN nur mit `-web-ip` und HTTPS |
 | Browser → Docker-Host | TCP 8788 | [Webverwaltung mit Docker Compose](../docker.md) per HTTPS auf der privaten Host-IP |
 | Mobilgerät → Zentrale | TCP 9643 | [Lokale Alarmierung per App](../../mobile/README.md) per HTTPS, optional |
-| Sammler → Zentrale | TCP 9443 | TLS 1.3 für Sammler und die [Kopplung](Installation.md#client-per-nummer-koppeln). Der Nummernvergleich benötigt eine direkte TLS-Verbindung mit dem Protokoll `arguswacht-pair/1` (ALPN). |
+| Sammler → Zentrale | TCP 9443 | TLS 1.3 für Sammler und die [Kopplung](Installation.md#client-per-nummer-koppeln). Der Nummernvergleich benötigt eine direkte TLS-Verbindung mit ALPN. Neue Clientanfragen verwenden `arguswacht-request/1`, gezielte Kopplungen `arguswacht-pair/1`. |
 | Zentrale → Zielserver | TCP 22, konfigurierbar | Nur für per SSH abgefragte Rechner |
 | Zentrale → Kontoverzeichnis | TCP 636 oder 443 | Optional für LDAPS oder Keycloak über HTTPS |
 | Zentrale → öffentliche Statusseiten | TCP 443 | Optional für die gewählten [Anbieter](Anbieterstatus.md), mit DNS-Auflösung |

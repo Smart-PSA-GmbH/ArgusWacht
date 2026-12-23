@@ -76,19 +76,23 @@ func Parse(value string) (Target, error) {
 
 func (t Target) tlsConfig(cert tls.Certificate) *tls.Config {
 	host, _, _ := net.SplitHostPort(t.Server)
+	return collectorTLS(host, protocol, &t.root, cert)
+}
+
+func collectorTLS(host, proto string, pin *[sha256.Size]byte, cert tls.Certificate) *tls.Config {
 	return &tls.Config{
-		MinVersion: tls.VersionTLS13, NextProtos: []string{protocol},
+		MinVersion: tls.VersionTLS13, NextProtos: []string{proto},
 		ServerName: host, Certificates: []tls.Certificate{cert},
-		// During setup the site CA is not installed yet. Replace the system
-		// roots with the exact CA pinned by the administrator, then verify the
-		// chain, server usage, dates and DNS/IP before sending a client identity.
+		// The site CA is not installed yet. Verify the chain, usage, time and
+		// DNS/IP here. Only the interactive request protocol can defer CA
+		// trust to human comparison of the two TLS channel bindings.
 		InsecureSkipVerify: true,
 		VerifyConnection: func(cs tls.ConnectionState) error {
-			if cs.NegotiatedProtocol != protocol || len(cs.PeerCertificates) != 2 {
+			if cs.NegotiatedProtocol != proto || len(cs.PeerCertificates) != 2 || (pin == nil && proto != requestProtocol) {
 				return errors.New("Kopplung an dieser Zentrale nicht verfügbar")
 			}
 			root := cs.PeerCertificates[1]
-			if !root.IsCA || sha256.Sum256(root.Raw) != t.root {
+			if !root.IsCA || (pin != nil && sha256.Sum256(root.Raw) != *pin) {
 				return errors.New("Fingerabdruck der Zentrale stimmt nicht überein")
 			}
 			roots := x509.NewCertPool()

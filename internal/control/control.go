@@ -93,6 +93,7 @@ type Control struct {
 	web          webInventory
 	sourceStatus map[string]map[string]Connection
 	running      map[string]RunningServices
+	previews     map[string]RunningServices
 	connections  map[string]Connection
 	vault        cipher.AEAD
 	mu           sync.RWMutex
@@ -368,6 +369,7 @@ func (c *Control) apply(next settings, persist bool) error {
 		}
 	}
 	c.invalidateSources(next)
+	c.invalidatePreviews(next)
 	c.current, c.client, c.messenger = next, client, messenger
 	c.hosts, c.known = hosts, known
 	c.invalidateWebInventory()

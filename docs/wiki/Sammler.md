@@ -3,6 +3,8 @@
 
 # Lokaler Sammler mit Zertifikat
 
+Ein neuer nativer Client kann [seine Aufnahme direkt anfragen](Installation.md#client-per-nummer-koppeln). Dafür in der Zentrale unter **Server** für fünf Minuten **Neue Clientanfragen zulassen** einschalten und im Terminal die Aufnahme per Nummer bestätigen. Die folgenden Schritte beschreiben die manuelle Einrichtung.
+
 Beim [Hinzufügen des Servers](Server.md) die Option **Lokaler Sammler mit Zertifikat** und die gewünschten Quellen auswählen. Nach dem Speichern unter **Einrichten** die [Kopplung per Nummernvergleich](Installation.md#client-per-nummer-koppeln) starten. Alternativ das Zertifikat-ZIP einmalig abrufen. Es enthält den privaten Sammlerschlüssel. Geschützt zum Ziel übertragen. Der [Installationsassistent](Installation.md) liest das ZIP direkt. Nur für die manuellen Sammlerbefehle den Ordner `identity` neben dem Programm entpacken. Die Downloadkopie sicher entfernen. Die Zentrale speichert das öffentliche Zertifikat für diesen Alias. Eine Neuausstellung ersetzt ausschließlich diesen Zugang und schaltet die Überwachung für ihn aus. Die [Sammlerbefehle](#sammler-starten) gelten je Quelle.
 
 ## Sammler starten

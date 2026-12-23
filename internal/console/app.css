@@ -1091,6 +1091,65 @@ pre {
 .accessInfo .danger {
   margin-left: auto;
 }
+#clientRequests,
+#clientNotice {
+  display: flex;
+  align-items: center;
+  gap: 12px 18px;
+  padding: 16px 22px;
+  background: #f6f9fc;
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+#clientRequests > div,
+#clientNotice > div {
+  flex: 1;
+  min-width: 0;
+}
+#clientRequests label {
+  cursor: pointer;
+  font-weight: 650;
+}
+#clientRequests .minor,
+#clientNotice .minor {
+  margin-top: 3px;
+}
+#clientNotice {
+  background: #f0f7ff;
+  border-color: #b6d2ed;
+  margin-bottom: 18px;
+  flex-wrap: wrap;
+}
+#clientNotice > div {
+  flex-basis: 21rem;
+}
+#clientRequest .heading {
+  flex-wrap: wrap;
+}
+#requestTitle:focus {
+  outline: none;
+}
+#requestFacts {
+  grid-template-columns: minmax(0, 40%) minmax(0, 1fr);
+  overflow-wrap: anywhere;
+  gap: 8px 14px;
+}
+#requestFacts dd {
+  font-weight: 600;
+}
+#clientRequest #requestCheck {
+  color: var(--ink);
+  margin-bottom: 12px;
+}
+#clientRequest #requestError {
+  color: var(--red);
+}
+#clientRequest .actions {
+  justify-content: flex-end;
+}
+#clientRequest .danger {
+  height: 42px;
+}
 #clientPairing {
   margin-bottom: 16px;
   padding: 16px;
@@ -1132,7 +1191,7 @@ pre {
   min-height: 42px;
   padding-block: 8px;
 }
-#clientPairing .pairingCode {
+.pairingCode {
   width: fit-content;
   margin: 10px 0;
   padding: 8px 14px;
@@ -1141,6 +1200,9 @@ pre {
   border-radius: 8px;
   font: 650 clamp(20px, 5vw, 30px)/1.3 ui-monospace, Menlo, monospace;
   letter-spacing: 0.1em;
+}
+#clientRequest .pairingCode {
+  margin-top: 18px;
 }
 #clientPairing .pairingWarning {
   color: #794d09;
@@ -1183,7 +1245,9 @@ pre {
     width: 100%;
     justify-content: space-between;
   }
-  .accessInfo {
+  .accessInfo,
+  #clientRequests,
+  #clientNotice {
     padding: 14px;
   }
   #network .heading {

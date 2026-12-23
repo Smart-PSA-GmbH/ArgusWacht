@@ -7,6 +7,10 @@ Bei einer laufenden Zentrale genügt die Anmeldung als `admin`. Öffne bei [Dock
 
 ## Server hinzufügen
 
+Für einen neuen Linux- oder Windows-Client genügt **Server → Neue Clientanfragen zulassen**. Der [Terminal-Installer](Installation.md#client-per-nummer-koppeln) meldet sich mit der Adresse der Zentrale. Vergleiche die achtstellige Nummer und bestätige erst in der Zentrale, dann am Client. Die Überwachung bleibt bis zur Freigabe aus.
+
+Für SSH, eigene JSON-Anwendungen, ZIP oder eine gezielte Kopplung kannst du den Server auch vorab anlegen.
+
 1. **Server → Server hinzufügen** öffnen. Alias und Betriebssystem wählen. Den Alias dauerhaft eindeutig halten, weil er auch zur Zuordnung von Ereignissen und Belegen dient.
 2. **Direktzugriff über SSH** oder **Lokaler Sammler mit Zertifikat** auswählen. Pro Alias ist eine Methode aktiv. Ein Wechsel erfolgt unter **Einrichten → Server bearbeiten**. Für Linux steht auch [Benutzername und Passwort](SSH.md#linux-mit-benutzername-und-passwort) zur Wahl.
 3. Unter **Zugriffe bewerten** ist bei neuen Servern **Lokale Verhaltensanalyse** ausgewählt. Die Liste der Freigaben darf leer bleiben. Bei Bedarf Empfindlichkeit und Kennzeichnung als kritisches System einstellen. Für bestehende Server lässt sich das Prüfverfahren einzeln ändern.
