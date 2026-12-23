@@ -144,6 +144,9 @@ func (r *inputReader) description(platform string) string {
 		return "Docker Events lesbar · lokaler Docker-Daemon"
 	default:
 		msg := "Datei lesbar · " + source.RemoteLogPath(platform, r.in.Kind)
+		if path := source.WebErrorPath(platform, r.in.Kind); path != "" {
+			msg = "Dateien lesbar · " + source.RemoteLogPath(platform, r.in.Kind) + " · " + path
+		}
 		if !r.in.Probe.IsZero() {
 			return msg
 		}
@@ -165,6 +168,9 @@ func (r *inputReader) errorText(platform string, err error) string {
 	}
 	for _, known := range []error{source.ErrRemoteLogMissing, source.ErrRemoteLogRead, source.ErrRemoteLogFormat, source.ErrRemoteLogGap, source.ErrRemoteLogCursor} {
 		if errors.Is(err, known) {
+			if errors.Is(err, source.ErrWebErrorLog) {
+				return known.Error() + " " + source.WebErrorPath(platform, r.in.Kind)
+			}
 			return known.Error() + " " + source.RemoteLogPath(platform, r.in.Kind)
 		}
 	}

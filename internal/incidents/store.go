@@ -63,6 +63,12 @@ PRAGMA busy_timeout=5000;
 PRAGMA journal_mode=WAL;
 PRAGMA synchronous=FULL;
 PRAGMA secure_delete=ON;
+CREATE TABLE IF NOT EXISTS availability (
+ host TEXT NOT NULL,
+ service TEXT NOT NULL,
+ state BLOB NOT NULL,
+ PRIMARY KEY(host,service)
+);
 CREATE TABLE IF NOT EXISTS events (
  seq INTEGER PRIMARY KEY AUTOINCREMENT,
  id TEXT NOT NULL UNIQUE,
@@ -161,6 +167,12 @@ func (s *Store) Close() error { return s.db.Close() }
 // Public history and transient replay data are committed in the same row.
 // The timestamp for expiry is local receipt time, independent of host clocks.
 func (s *Store) Add(e Event, resume []byte) error {
+	return addEvent(s.db, e, resume)
+}
+
+func addEvent(q interface {
+	Exec(string, ...any) (sql.Result, error)
+}, e Event, resume []byte) error {
 	level := 0
 	switch e.Risk {
 	case "critical":
@@ -182,7 +194,7 @@ func (s *Store) Add(e Event, resume []byte) error {
 	if err != nil {
 		return err
 	}
-	_, err = s.db.Exec(`INSERT INTO events(id,received,at,host,account,actor,level,data,resume,alarm,messenger)
+	_, err = q.Exec(`INSERT INTO events(id,received,at,host,account,actor,level,data,resume,alarm,messenger)
  VALUES(?,?,?,?,?,?,?,?,?,?,?)`, e.ID, time.Now().UnixMilli(), e.At.UnixMilli(), e.Host, e.Account, actor, level, b, resume, e.Alarm, e.Messenger)
 	return err
 }

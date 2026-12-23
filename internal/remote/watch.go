@@ -30,7 +30,7 @@ func (w worker) stop() {
 }
 
 // Run keeps a single reusable connection per enabled SSH target.
-func Run(ctx context.Context, cfg *control.Control, dir string, process link.Process, contact func(string, string), log *slog.Logger) {
+func Run(ctx context.Context, cfg *control.Control, dir string, process link.Process, contact func(string, string), log *slog.Logger, hostReports ...link.HostReport) {
 	workers := map[string]worker{}
 	defer func() {
 		for _, w := range workers {
@@ -58,7 +58,7 @@ func Run(ctx context.Context, cfg *control.Control, dir string, process link.Pro
 				workerLog := log.With("host", name)
 				report := func(state, message string) { _, _ = cfg.ReportSSH(t, false, state, message) }
 
-				err := watch(child, t, dir, process, contact, workerLog, report, cfg)
+				err := watch(child, t, dir, process, contact, workerLog, report, cfg, hostReports...)
 				if !rejectedLogin(err) {
 					return
 				}
@@ -91,17 +91,38 @@ func workerID(t control.Target) string {
 	return fmt.Sprintf("%d/%s/%s/%d/%s/%s/%x", t.Generation, t.Platform, t.Address, t.Port, t.Account, t.Fingerprint, t.Signer.PublicKey().Marshal())
 }
 
-func watch(ctx context.Context, t control.Target, dir string, process link.Process, contact func(string, string), log *slog.Logger, report func(string, string), cfg *control.Control) error {
+// One worker handles all replies serially, including reconnects. A worker
+// may still be winding down after a server was paused or replaced.
+func hostPresence(ctx context.Context, cfg *control.Control, t control.Target, reports ...link.HostReport) func() {
+	var last time.Time
+	return func() {
+		now := time.Now()
+		if len(reports) == 0 || ctx.Err() != nil || now.Sub(last) < 5*time.Second || len(cfg.SSHInputs(t)) == 0 {
+			return
+		}
+		last = now
+		for _, notify := range reports {
+			if notify != nil {
+				notify(t.Name, t.Generation, now.UTC())
+			}
+		}
+	}
+}
+
+func watch(ctx context.Context, t control.Target, dir string, process link.Process, contact func(string, string), log *slog.Logger, report func(string, string), cfg *control.Control, hostReports ...link.HostReport) error {
 	// Keep the bookmark across reader key changes, never across different hosts.
 	path := filepath.Join(dir, fmt.Sprintf("%s-%x.cursor", t.Name, sha256.Sum256([]byte(t.Platform+"/"+t.Fingerprint))))
 	delay := 5 * time.Second
 	var lastError string
+	reply := hostPresence(ctx, cfg, t, hostReports...)
 
 	report("connecting", "SSH-Verbindung wird aufgebaut")
 	for ctx.Err() == nil {
 		client, err := Dial(ctx, t)
 		connected := err == nil
 		if connected {
+			reply()
+			client.onReply = reply
 			if lastError != "" {
 				log.Info("Direktzugriff wiederhergestellt")
 				lastError = ""

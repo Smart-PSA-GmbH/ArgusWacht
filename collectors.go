@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"feuerwache.local/monitor/internal/event"
 	"feuerwache.local/monitor/internal/identity"
 	"feuerwache.local/monitor/internal/link"
 	"feuerwache.local/monitor/internal/source"
@@ -36,10 +37,12 @@ func localSources(platform, list string) ([]string, error) {
 type localReader struct {
 	cancel context.CancelFunc
 	done   chan struct{}
+	start  int
 }
 
 type collectorGroup struct {
 	dir, server, list, state string
+	cursor                   string
 }
 
 func (r localReader) stop() {
@@ -66,8 +69,10 @@ func (g collectorGroup) run(ctx context.Context, log *slog.Logger, ready func())
 		}
 	}
 	control := clients[allowed[0]]
-	if err := os.MkdirAll(g.state, 0700); err != nil {
-		return errors.New("Das Zustandsverzeichnis für den gemeinsamen Sammler ist nicht verfügbar")
+	if g.cursor == "" {
+		if err := os.MkdirAll(g.state, 0700); err != nil {
+			return errors.New("Das Zustandsverzeichnis für den gemeinsamen Sammler ist nicht verfügbar")
+		}
 	}
 	ready()
 	readers := make(map[string]localReader)
@@ -82,19 +87,25 @@ func (g collectorGroup) run(ctx context.Context, log *slog.Logger, ready func())
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			log.Warn("Quellenliste nicht erreichbar. Bisherige lokale Auswahl bleibt bestehen.", "error", err)
+			for kind, r := range readers {
+				if event.IsWeb(kind) {
+					r.stop()
+					delete(readers, kind)
+					log.Warn("Webprotokolle bis zur erneuten Freigabe pausiert", "source", kind)
+				}
+			}
+			log.Warn("Quellenliste nicht erreichbar", "error", err)
 		} else {
 			for _, kind := range allowed {
 				r, running := readers[kind]
-				if !slices.Contains(enabled, kind) {
-					if running {
-						r.stop()
-						delete(readers, kind)
-						log.Info("Lokale Quelle pausiert", "source", kind)
-					}
-					continue
+				start, on := enabled[kind]
+				if running && (!on || r.start != start) {
+					r.stop()
+					delete(readers, kind)
+					log.Info("Lokale Quelle pausiert", "source", kind)
+					running = false
 				}
-				if running {
+				if !on || running {
 					continue
 				}
 				watch := source.LocalService(kind)
@@ -106,11 +117,15 @@ func (g collectorGroup) run(ctx context.Context, log *slog.Logger, ready func())
 				}
 				child, cancel := context.WithCancel(ctx)
 				done := make(chan struct{})
-				readers[kind] = localReader{cancel, done}
+				readers[kind] = localReader{cancel, done, start}
+				path := g.cursor
+				if path == "" {
+					path = filepath.Join(g.state, kind+".cursor")
+				}
 				log.Info("Lokale Quelle gestartet", "source", kind)
 				go func() {
 					defer close(done)
-					clients[kind].Supervise(child, filepath.Join(g.state, kind+".cursor"), watch, log.With("source", kind))
+					clients[kind].Supervise(child, path, start, watch, log.With("source", kind))
 				}()
 			}
 		}

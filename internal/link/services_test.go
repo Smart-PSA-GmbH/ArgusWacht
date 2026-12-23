@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"feuerwache.local/monitor/internal/event"
@@ -125,5 +126,72 @@ func TestServiceProbeIndependentOfHeartbeat(t *testing.T) {
 	}, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestSupervisedInventorySurvivesUnreadableLog(t *testing.T) {
+	for _, platform := range []string{"linux", "windows"} {
+		t.Run(platform, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				client, err := NewClient("localhost:9443", platform, "native", &tls.Config{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				var probes, reports, failures int
+				probeStopped := make(chan struct{})
+				client.serviceProbe = func(ctx context.Context) ([]string, error) {
+					probes++
+					select {
+					case <-ctx.Done():
+						close(probeStopped)
+						return nil, ctx.Err()
+					case <-time.After(2 * time.Second):
+						return []string{"example"}, nil
+					}
+				}
+				client.http.Transport = transportFunc(func(r *http.Request) (*http.Response, error) {
+					switch r.URL.Path {
+					case "/v1/" + platform + "/native/unavailable":
+						failures++
+					case "/v1/" + platform + "/native/services":
+						data, _ := io.ReadAll(r.Body)
+						if string(data) != `{"names":["example"]}` {
+							t.Errorf("unexpected inventory %s", data)
+						}
+						reports++
+					default:
+						t.Errorf("unexpected contact during log outage: %s", r.URL.Path)
+					}
+					return &http.Response{StatusCode: 204, Body: http.NoBody}, nil
+				})
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				stopped := make(chan struct{})
+				go func() {
+					defer close(stopped)
+					client.Supervise(ctx, "", 0, func(context.Context, string, func(string, *event.Record) error) error {
+						return errors.New("unreadable log")
+					}, slog.New(slog.DiscardHandler))
+				}()
+				// Reader retries every 30 s. The third inventory is still running.
+				time.Sleep(121 * time.Second)
+				synctest.Wait()
+				if failures != 5 || probes != 3 || reports != 2 {
+					t.Fatalf("reader failures=%d, probes=%d, inventories=%d", failures, probes, reports)
+				}
+				cancel()
+				<-stopped
+				select {
+				case <-probeStopped:
+				default:
+					t.Fatal("supervisor returned before the probe stopped")
+				}
+				time.Sleep(time.Minute)
+				synctest.Wait()
+				if probes != 3 || reports != 2 || failures != 5 {
+					t.Fatal("contact after deactivation")
+				}
+			})
+		})
 	}
 }

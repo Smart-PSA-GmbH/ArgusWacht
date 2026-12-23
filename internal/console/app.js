@@ -4,6 +4,7 @@
 'use strict';
 const $ = (id) => document.getElementById(id);
 const paths = {
+  phone: 'M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM10 5h4M11 19h2',
   chat: 'M3 4h18v13H9l-6 4zM7 9h10M7 13h7',
   grid: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
   log: 'M8 6h13M8 12h13M8 18h13M3 6h.5M3 12h.5M3 18h.5',
@@ -50,6 +51,7 @@ function icon(name, size = 17) {
 }
 document.querySelectorAll('[data-icon]').forEach((x) => x.prepend(icon(x.dataset.icon)));
 const serviceNames = {
+  server: 'Serverkontakt',
   ssh: 'SSH',
   rdp: 'RDP',
   interactive: 'Konsole',
@@ -60,6 +62,8 @@ const serviceNames = {
   mqtt: 'MQTT',
   docker: 'Docker',
   kubernetes: 'Kubernetes',
+  nginx: 'Nginx',
+  apache: 'Apache HTTP Server',
   php: 'PHP',
   java: 'Java',
   javascript: 'JavaScript',
@@ -67,13 +71,14 @@ const serviceNames = {
   native: 'System',
   json: 'Anwendungen',
 };
-const service = (s) => (Object.hasOwn(serviceNames, s) ? serviceNames[s] : s || '–');
+const service = (s) => (Object.hasOwn(serviceNames, s) ? serviceNames[s] : s?.startsWith('unit.') ? s.slice(5) : s || '–');
 const statuses = {
   online: 'Online',
   partial: 'Teilweise',
   missing: 'Fehlt',
   waiting: 'Wartet',
   offline: 'Offline',
+  escalated: 'Eskalation',
   disabled: 'Aus',
   error: 'Fehler',
   connecting: 'Verbindet',
@@ -120,7 +125,7 @@ function route() {
   const p = location.hash.slice(1);
   page = Object.hasOwn(titles, p) ? p : 'overview';
   $('pageTitle').textContent = titles[page];
-  document.title = titles[page] + ' · Smart PSA';
+  document.title = titles[page] + ' · ArgusWacht';
   $('overview').hidden = page !== 'overview';
   $('groupalarm').hidden = page !== 'groupalarm';
   $('network').hidden = page !== 'network';
@@ -141,6 +146,7 @@ function route() {
   $('clock').hidden = page === 'learning' || page === 'incidents';
   lastLogs = '';
   resetFlows();
+  resetMobile();
   if (state) render();
   window.scrollTo(0, 0);
 }
@@ -236,12 +242,18 @@ function sshSetup(h) {
 }
 
 const systemServices = ['ssh', 'rdp', 'network', 'interactive'];
+const webSources = ['nginx', 'apache'];
+const webTransfer = (h) => h.method === 'ssh'
+  ? 'Über SSH gelangen Protokolldaten verschlüsselt zur Zentrale. Sie können personenbezogene Angaben enthalten.'
+  : 'Der Client wertet die Dateien vor Ort aus. Bei auffälligen Anfragen meldet er auch die Quell-IP an die Zentrale.';
+const webPrivacy = 'Die Zentrale gleicht die Quell-IP bis zu zehn Minuten im Arbeitsspeicher ab. Webereignisse werden ohne IP-Adressen, Benutzernamen und URLs archiviert.';
 const sourceEnabled = (h, id) => h.services.includes(id) && checked(h.name, id);
 function sourceState(h, id) {
   const enabled = sourceEnabled(h, id);
   const native = systemServices.includes(id);
   const input = native ? 'native' : h.applications?.includes(id) ? 'json' : id;
-  const off = h.services.includes(id) ? 'Aus' : 'Erkannt · aus';
+  const optional = webSources.includes(id) && !Object.values(h.detected_sources || {}).includes(id);
+  const off = h.services.includes(id) ? 'Aus' : optional ? 'Optional · aus' : 'Erkannt · aus';
   if (state.config.demo) return ['demo', enabled ? 'Beispiel' : off];
   if (h.method === 'collector') {
     if (!enabled) return ['disabled', off];
@@ -278,31 +290,37 @@ function sourceState(h, id) {
 
 function confirmSource(h, id) {
   const cfg = state.config;
-  if (cfg.demo || !(cfg.enabled || cfg.messenger_enabled)) return true;
-  return confirm(
-    service(id) + ' auf ' + h.name + ' überwachen?\n\n' +
-      'Für diesen Server gelten die Alarmregeln. Auffällige Ereignisse können sofort über GroupAlarm gemeldet werden.',
-  );
+  const live = cfg.enabled || cfg.messenger_enabled;
+  const web = webSources.includes(id);
+  if (cfg.demo || (!live && !web)) return true;
+  return confirm([
+    service(id) + ' auf ' + h.name + ' überwachen?',
+    web && webTransfer(h) + ' ' + webPrivacy,
+    live && 'Für diesen Server gelten die Alarmregeln. Auffällige Ereignisse können sofort über GroupAlarm gemeldet werden.',
+  ].filter(Boolean).join('\n\n'));
 }
 
 async function sourceAction(h, source, operation, button) {
   const enable = operation === 'enable_source';
   if (enable) button.checked = false;
   if (busy || (enable && !confirmSource(h, source))) return;
+  const message = !enable ? 'Prüfung angefordert' : h.method === 'ssh'
+    ? 'Eingeschaltet. Die Zentrale prüft die Leserechte.'
+    : 'Eingeschaltet. Der Sammler muss diese Quelle lokal erlauben.';
+  await updateSource(h, { operation, source }, button, service(source) + ' · ' + message);
+}
+
+async function updateSource(h, change, button, message) {
+  if (busy) return;
   busy = button.disabled = true;
   try {
     await request('/api/servers', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Monitor': '1' },
-      body: JSON.stringify({ revision: state.config.revision, operation, source, server: { name: h.name } }),
+      body: JSON.stringify({ revision: state.config.revision, ...change, server: { name: h.name } }),
     });
     state = await request('/api/state');
-    toast(
-      service(source) + ' · ' +
-        (!enable ? 'Prüfung angefordert' : h.method === 'ssh'
-          ? 'Eingeschaltet. Die Zentrale prüft die Leserechte.'
-          : 'Eingeschaltet. Der Sammler muss diese Quelle lokal erlauben.'),
-    );
+    toast(message);
   } catch (err) {
     toast(err.message);
   } finally {
@@ -310,6 +328,93 @@ async function sourceAction(h, source, operation, button) {
     render();
     refresh();
   }
+}
+
+function unitWatches(h) {
+  const box = node('details', 'unitWatches');
+  const entries = Object.entries(h.watched_services || {});
+  const list = node('ul');
+  list.hidden = !entries.length;
+  for (const [alias, unit] of entries) {
+    const row = node('li');
+    const remove = actionButton('Entfernen', () => {
+      if (confirm('Ausfallüberwachung für ' + alias + ' auf ' + h.name + ' entfernen?'))
+        updateSource(h, { operation: 'unwatch_service', watch_alias: alias }, remove, 'Ausfallüberwachung entfernt');
+    });
+    row.dataset.unit = unit;
+    const label = node('div', '', unit + ' · ' + alias);
+    label.append(node('div', 'minor'));
+    row.append(label, remove);
+    list.append(row);
+  }
+  const controls = node('div', 'watchControls');
+  const unitLabel = node('label', '', 'Laufender Dienst');
+  const select = node('select');
+  unitLabel.append(select);
+  const aliasLabel = node('label', '', 'Technischer Alias für GroupAlarm');
+  const alias = node('input');
+  alias.placeholder = 'z. B. leitstelle';
+  alias.pattern = '[a-z][a-z0-9_\\-]{0,31}';
+  alias.required = true;
+  alias.maxLength = 32;
+  alias.title = 'Mit einem Kleinbuchstaben beginnen. Danach sind Kleinbuchstaben, Zahlen, Bindestrich und Unterstrich erlaubt.';
+  aliasLabel.append(alias);
+  const add = actionButton('Dienst überwachen', () => {
+    if (!select.value || !alias.reportValidity()) return;
+    if ((state.config.enabled || state.config.messenger_enabled) &&
+      !confirm('Ausfälle von ' + alias.value + ' auf ' + h.name + ' können über GroupAlarm gemeldet werden. Überwachung einschalten?')) return;
+    updateSource(h, { operation: 'watch_service', watch_unit: select.value, watch_alias: alias.value }, add, 'Ausfallüberwachung eingeschaltet');
+  }, 'primary');
+  controls.append(unitLabel, aliasLabel, add);
+  box.append(node('summary', '', 'Zusätzliche Dienste überwachen · ' + entries.length),
+    node('p', 'minor', 'Aktive Quellen mit erkanntem Systemdienst werden automatisch überwacht. Für weitere Dienste genügt die Diensteliste. Verwende einen Alias ohne Personenbezug. Er erscheint in Meldungen und im Verlauf.'),
+    list, node('div', 'watchHint minor'), controls);
+  return box;
+}
+
+function updateWatches(box, h, names, current) {
+  const key = (unit) => h.platform === 'windows' ? unit.toLowerCase() : unit;
+  const watched = new Set(Object.values(h.watched_services || {}).map(key));
+  const running = new Map(names.map((unit) => [key(unit), unit]));
+  for (const row of box.querySelectorAll('li')) {
+    const unit = running.get(key(row.dataset.unit));
+    const code = unit && h.detected_sources?.[unit];
+    const label = !current ? 'Status unbekannt' : !unit ? 'Fehlt in der aktuellen Diensteliste'
+      : code && sourceEnabled(h, code) ? 'Läuft · Überwachung über ' + service(code) : 'Läuft';
+    row.querySelector('.minor').textContent = label;
+  }
+  const available = current ? names.filter((unit) =>
+    !watched.has(key(unit)) && !sourceEnabled(h, h.detected_sources?.[unit])) : [];
+  const select = box.querySelector('select');
+  const signature = JSON.stringify(available);
+  if (select.dataset.options !== signature) {
+    const selected = select.value;
+    select.replaceChildren(new Option('Dienst auswählen', ''), ...available.map((unit) => new Option(unit, unit)));
+    if (available.includes(selected)) select.value = selected;
+    select.dataset.options = signature;
+  }
+  const hint = !current ? 'Die Überwachung benötigt eine aktuelle Diensteliste.'
+    : watched.size >= 64 ? '64 zusätzliche Dienste eingerichtet.'
+    : !available.length ? 'Keine weiteren laufenden Dienste verfügbar.' : '';
+  box.querySelector('.watchHint').textContent = hint;
+  box.querySelector('.watchControls').hidden = !!hint;
+}
+
+function updateOutages(list, outages) {
+  list.hidden = !outages.length;
+  const stamp = (value) => new Date(value).toLocaleString('de-DE');
+  list.replaceChildren(...outages.map((outage) => {
+    const item = node('li', outage.escalated ? 'risk' : 'hintTag');
+    const stage = outage.escalated ? 'Eskalation' : outage.warned ? 'Warnstufe' : 'Wartezeit';
+    const subject = outage.service ? service(outage.service) : 'Serverkontakt';
+    item.append(node('strong', '', subject + ' · ' + stage), ' · Ausfall seit ' + stamp(outage.since));
+    if (outage.next) {
+      const step = outage.warned ? 'Eskalation' : 'Erste Meldung';
+      item.append(node('div', '', step + ' frühestens am ' + stamp(outage.next) +
+        (outage.service && outage.warned ? ' nach erneuter Dienstabfrage' : '')));
+    }
+    return item;
+  }));
 }
 
 const serviceQueries = new Map();
@@ -329,7 +434,11 @@ function servicePanel(h) {
   other.tabIndex = 0;
   other.setAttribute('aria-label', h.name + ' · Dienste ohne Überwachungsquelle');
   const note = node('div', 'minor', 'Weitere Dienste ohne zugeordnete Überwachungsquelle');
-  panel.append(heading, count, node('div', 'serviceStatus'), query, sources, note, other);
+  const outages = node('ul', 'outageSummary');
+  outages.setAttribute('aria-label', h.name + ' · Aktuelle Ausfälle');
+  panel.append(heading, count, node('div', 'serviceStatus'), outages);
+  if (!state.config.demo) panel.append(unitWatches(h));
+  panel.append(query, sources, note, other);
   query.oninput = () => {
     const term = query.value.trim().toLowerCase();
     if (term) serviceQueries.set(h.name, query.value);
@@ -363,6 +472,27 @@ function sourceRow(h, id, names) {
   title.append(node('strong', '', service(id)), badge);
   body.append(title);
   if (names.length) body.append(node('div', 'sourceUnits', names.join(', ')));
+  if (webSources.includes(id)) {
+    const path = h.platform === 'windows'
+      ? 'C:\\ProgramData\\SmartPSA\\' + id + '\\'
+      : '/var/log/' + (id === 'apache' ? 'apache2' : 'nginx') + '/';
+    const docker = h.running_services?.docker?.includes(id);
+    if (docker) {
+      row.dataset.search += ' docker';
+      body.append(node('div', 'minor', 'Hinweis aus Docker-Ereignissen · Protokollexport prüfen'));
+    }
+    body.append(node('div', 'minor', webTransfer(h)));
+    const help = node('details', 'sourceHelp');
+    help.append(
+      node('summary', '', 'Protokolle und Datenschutz'),
+      node('p', '', 'Leserechte für access.log und error.log im Ordner ' + path + ' einrichten. Bei Docker beide Dateien auf dem Host bereitstellen.'),
+      node('p', '', 'Common oder Combined verwenden. Für mehrere Websites einen festen Alias wie „site=portal“ voranstellen. Keine Namen oder Adressen als Alias verwenden.'),
+      node('p', '', 'Nur erforderliche Felder protokollieren. Zugriffsrechte und Löschfristen auch für Originalprotokolle festlegen. ' + webPrivacy),
+    );
+    if (h.method === 'collector')
+      help.append(node('p', '', 'Beim Client „' + id + '“ ausdrücklich auswählen. „auto“ lässt Webprotokolle aus. Der Ausfallalarm braucht zusätzlich „native“ und mindestens eine aktive Systemanmeldung zur Dienstabfrage.'));
+    body.append(help);
+  }
   if (id === 'docker')
     body.append(node('div', 'minor', 'Container-Ereignisse wie Start, Stopp und docker exec'));
   if (id === 'docker' && h.platform === 'windows')
@@ -410,7 +540,7 @@ function sourceRow(h, id, names) {
 }
 
 const serviceSnapshots = new WeakMap();
-function updateServicePanel(panel, h) {
+function updateServicePanel(panel, h, outages) {
   const data = h.running_services;
   const ssh = h.method === 'ssh';
   const enabled = h.services.some((s) => checked(h.name, s) && (ssh || systemServices.includes(s)));
@@ -418,9 +548,10 @@ function updateServicePanel(panel, h) {
   const names = enabled ? data?.names || [] : [];
   const stamp = (value) => (value ? ' · ' + new Date(value).toLocaleString('de-DE') : '');
   const demo = state.config.demo;
-  const problems = enabled && data && data.state !== 'ok';
+  const problems = enabled && data && data.state !== 'ok' && data.state !== 'docker';
   let text;
-  if (!h.collectors.includes('native')) text = 'Die ausgewählten Quellen müssen im lokalen Sammler zugelassen sein.';
+  if (data?.state === 'docker') text = data.message + stamp(data.time);
+  else if (!h.collectors.includes('native')) text = 'Die ausgewählten Quellen müssen im lokalen Sammler zugelassen sein.';
   else if (!enabled)
     text = ssh
       ? 'Erkennung pausiert. Server und mindestens eine Quelle einschalten.'
@@ -438,11 +569,16 @@ function updateServicePanel(panel, h) {
   if (h.collectors.includes('native')) text = 'Laufende Systemdienste · ' + text;
   if (demo && data) text = 'Beispieldaten · ' + text;
   if (status.textContent !== text) status.textContent = text;
+  updateOutages(panel.querySelector('.outageSummary'), outages);
+  if (!demo) updateWatches(panel.querySelector('.unitWatches'), h, names, enabled && data?.state === 'ok');
   const sources = panel.querySelector('.sourceList');
-  const signature = JSON.stringify([names, h.detected_sources]);
+  const signature = JSON.stringify([names, h.detected_sources, data?.docker]);
   if (serviceSnapshots.get(panel) !== signature) {
     serviceSnapshots.set(panel, signature);
     const groups = new Map(h.services.map((id) => [id, []]));
+    for (const id of webSources) {
+      if (!groups.has(id) && (h.managed || data?.docker?.includes(id))) groups.set(id, []);
+    }
     const other = panel.querySelector('.otherServices');
     other.replaceChildren();
     for (const name of names) {
@@ -472,13 +608,14 @@ function updateServicePanel(panel, h) {
     if (message.textContent !== (detail || '')) message.textContent = detail || '';
     const probe = row.querySelector('button');
     const checking = ssh && h.source_status?.[id]?.state === 'checking';
+    const manualWeb = webSources.includes(id);
     if (probe) {
-      probe.disabled = !enabled || h.connection?.state !== 'online' || checking || (!configured && data?.state !== 'ok');
+      probe.disabled = !enabled || h.connection?.state !== 'online' || checking || (!configured && !manualWeb && data?.state !== 'ok');
       if (configured) row.querySelector('.switch').disabled = !active(h.name) || !!sshSetup(h) || checking;
     }
     if (!configured) {
       const sw = row.querySelector('.switch');
-      sw.disabled = !h.managed || !enabled || demo || data?.state !== 'ok' ||
+      sw.disabled = !h.managed || !active(h.name) || demo || (!manualWeb && (!enabled || data?.state !== 'ok')) ||
         (ssh && (checking || h.connection?.state !== 'online'));
     }
   }
@@ -521,9 +658,10 @@ function updateServerStatus(container) {
       else if (states.includes('online')) code = 'partial';
       else code = states.includes('error') ? 'error' : 'waiting';
     }
+    const outages = (state.outages || []).filter((entry) => entry.host === h.name);
     const badge = row.querySelector('.status');
-    badge.className = 'status ' + code;
-    badge.textContent = statuses[code] || statuses.unknown;
+    badge.className = 'status ' + (outages.length ? 'offline' : code);
+    badge.textContent = outages.length ? outages.length + (outages.length === 1 ? ' Ausfall' : ' Ausfälle') : statuses[code] || statuses.unknown;
     if (h.method === 'ssh') {
       const el = row.querySelector('.sshState');
       const [style, text] = sshStatus(h);
@@ -537,7 +675,7 @@ function updateServerStatus(container) {
       }
     }
     const panel = row.nextElementSibling?.querySelector('.runningServices');
-    if (panel) updateServicePanel(panel, h);
+    if (panel) updateServicePanel(panel, h, outages);
   });
 }
 function servers() {
@@ -626,6 +764,8 @@ function fact(key, value) {
       return (100 * value).toFixed(2) + ' %';
     case 'route':
       return Object.hasOwn(routeLabels, value) ? routeLabels[value] : value;
+    case 'status':
+      return Object.hasOwn(statuses, value) ? statuses[value] : value;
     case 'ssh_key':
     case 'ssh_match':
       return typeof value === 'boolean' ? (value ? 'Ja' : 'Nein') : value;
@@ -668,7 +808,7 @@ function show(entry) {
     ip: 'Quelladresse',
     device: 'Gerät',
     scope:
-      { mqtt: 'Topic / Filter', docker: 'Container', kubernetes: 'Ressource' }[entry.service] || 'Bereich',
+      { mqtt: 'Topic / Filter', docker: 'Container', kubernetes: 'Ressource', nginx: 'Website', apache: 'Website' }[entry.service] || 'Bereich',
     client_id: 'MQTT-Client-ID',
     result: 'Ergebnis',
     previous_failures: 'Fehlversuche',
@@ -788,6 +928,205 @@ function logs() {
   $('shown').textContent =
     (paused ? 'Anzeige pausiert · ' : '') + list.length + ' von ' + results.length + ' Einträgen';
 }
+let mobileConfig, mobileRequest, mobileExpiryTimer;
+
+function clearMobileCode() {
+  clearTimeout(mobileExpiryTimer);
+  $('mobileQR').hidden = true;
+  $('mobileQR').removeAttribute('src');
+  $('mobileExpiry').textContent = 'Ein QR-Code ist noch aktiv.';
+  $('mobileInstructions').textContent = 'Zum Erstellen eines neuen Codes den bisherigen ungültig machen oder den Ablauf abwarten.';
+}
+
+function resetMobile() {
+  mobileRequest?.abort();
+  mobileRequest = mobileConfig = null;
+  clearMobileCode();
+  $('mobileAlarms').hidden = true;
+  $('mobileAlarms').open = false;
+  $('mobileError').hidden = true;
+  $('mobileFields').hidden = $('mobileFields').disabled = true;
+  $('mobileStatus').textContent = '';
+  $('mobileAddress').replaceChildren();
+  $('mobileName').value = '';
+  $('mobileDevices').replaceChildren();
+}
+
+function showMobileCode(qr, expires) {
+  const remaining = Math.min(120000, Date.parse(expires) - Date.now());
+  if (!(remaining > 0) || document.hidden || !$('mobileAlarms').open) return;
+  $('mobileQR').src = 'data:image/png;base64,' + qr;
+  $('mobileQR').hidden = false;
+  $('mobileExpiry').textContent = 'Einmal gültig bis ' + formatTime(expires) + ' Uhr';
+  $('mobileInstructions').textContent = 'Im WLAN die ArgusWacht-App öffnen und den QR-Code scannen. Den Code vertraulich behandeln.';
+  mobileExpiryTimer = setTimeout(() => {
+    clearMobileCode();
+    loadMobile();
+  }, remaining);
+}
+
+function mobileTestButton(id, name, critical) {
+  const label = critical ? 'Kritisch testen' : 'Normal testen';
+  const button = actionButton(label, () => {
+    const message = critical
+      ? 'Kritischen Testalarm an „' + name + '“ senden? Je nach Freigabe kann auch bei Stummschaltung ein lauter Ton erklingen.'
+      : 'Normale Testmeldung an „' + name + '“ senden? Das Gerät kann einen Ton abspielen und vibrieren.';
+    if (confirm(message + '\n\nDer Test geht nur an dieses Gerät. GroupAlarm wird nicht aufgerufen.'))
+      loadMobile({ operation: 'test', id, critical });
+  }, critical ? 'primary' : 'textAction');
+  button.setAttribute('aria-label', label + ' · ' + name);
+  return button;
+}
+
+function showMobileTest(row, device, ready) {
+  const status = device.test_status;
+  for (const button of row.querySelectorAll('.mobileTests button'))
+    button.disabled = !ready || status === 'pending';
+  const result = row.querySelector('.mobileTestResult');
+  const kind = device.test_critical ? 'Kritischer Test' : 'Normaler Test';
+  const time = Date.parse(device.test_time) > 0 ? ' · ' + new Date(device.test_time).toLocaleString('de-DE') : '';
+  const message = status === 'pending' ? 'Warte auf Bestätigung der App.'
+    : status === 'received' ? 'Übergabe an das Betriebssystem bestätigt. Ob ein Ton zu hören war und jemand die Meldung bemerkt hat, bitte vor Ort prüfen.'
+    : status === 'expired' ? 'Nach 60 Sekunden ohne Bestätigung abgelaufen.' : '';
+  const text = message ? kind + time + ' · ' + message : '';
+  if (result.textContent !== text) result.textContent = text;
+  result.hidden = !message;
+  result.className = 'mobileTestResult ' + (status === 'received' ? 'ok' : status === 'expired' ? 'hintTag' : 'info');
+}
+
+function showMobileDevices(devices, ready) {
+  const list = $('mobileDevices');
+  $('mobileEmpty').hidden = !!devices.length;
+  $('mobileTestHelp').hidden = !devices.length;
+  if (devices.length !== list.children.length || devices.some((d, i) => list.children[i].dataset.id !== d.id)) {
+    list.replaceChildren(...devices.map(({ name, id }) => {
+      const row = node('li');
+      row.dataset.id = id;
+      const info = node('div');
+      info.append(node('strong', '', name), node('span'));
+      const revoke = actionButton('Zugang entziehen', () => {
+        if (confirm('Zugang für „' + name + '“ entziehen? Für die nächste Anmeldung wird ein neuer QR-Code benötigt.'))
+          loadMobile({ operation: 'revoke', id });
+      }, 'danger');
+      revoke.setAttribute('aria-label', 'Zugang für ' + name + ' entziehen');
+      const tests = node('div', 'actions mobileTests');
+      tests.append(mobileTestButton(id, name, true), mobileTestButton(id, name, false));
+      const result = node('div', 'mobileTestResult');
+      result.setAttribute('role', 'status');
+      row.append(info, revoke, tests, result);
+      return row;
+    }));
+  }
+  devices.forEach((device, i) => {
+    const row = list.children[i];
+    row.querySelector('span').textContent = Date.parse(device.last_seen) > 0
+      ? 'Letzter Kontakt · ' + new Date(device.last_seen).toLocaleString('de-DE') : 'Warte auf ersten Kontakt';
+    showMobileTest(row, device, ready);
+  });
+}
+
+function showMobile(data) {
+  const { address, enabled, listening, pairing, revision } = data;
+  const ready = enabled && listening && data.addresses?.includes(address);
+  if (!ready || !pairing || revision !== mobileConfig?.revision) clearMobileCode();
+  const status = $('mobileStatus');
+  const configured = ready && data.devices?.length && state.config.enabled;
+  status.className = 'tag ' + (configured ? 'ok' : enabled ? 'hintTag' : 'info');
+  status.textContent = !enabled ? 'Aus' : !ready ? 'Adresse prüfen'
+    : !state.config.enabled ? 'Alarmversand aus' : !data.devices?.length ? 'Kein Gerät' : 'Eingeschaltet';
+  $('mobileWarning').hidden = state.config.enabled;
+  $('mobileWarning').textContent = 'Für echte App-Alarme den Alarmversand unten einschalten. Gerätetests funktionieren auch bei ausgeschaltetem Alarm-Flow.';
+  const select = $('mobileAddress');
+  const addresses = enabled ? [address] : data.addresses || [];
+  const previous = mobileConfig?.revision === revision ? select.value : address;
+  if (addresses.length !== select.options.length || addresses.some((a, i) => select.options[i].value !== a)) {
+    select.replaceChildren(...addresses.map((a) => new Option(a + ' · Port 9643', a)));
+    if (addresses.includes(previous)) select.value = previous;
+  }
+  select.disabled = enabled || !addresses.length;
+  $('mobileEnable').disabled = !enabled && !select.value;
+  $('mobileEnable').textContent = enabled ? 'Ausschalten' : 'Einschalten';
+  $('mobileEnable').className = enabled ? 'danger' : 'primary';
+  $('mobileNetwork').textContent = !addresses.length ? 'Keine private IPv4-Adresse verfügbar. Netzwerkverbindung der Zentrale prüfen.'
+    : enabled && !ready ? 'Die Zentrale ist an dieser Adresse nicht erreichbar. Adresse und Port prüfen.'
+    : 'TCP-Port 9643 nur im eigenen Netz freigeben. Bei einem Adresswechsel müssen die Geräte erneut gekoppelt werden.';
+  $('mobilePair').hidden = !ready || pairing;
+  $('mobilePairing').hidden = !pairing;
+  if (ready && pairing && data.qr) {
+    $('mobileName').value = '';
+    showMobileCode(data.qr, data.expires);
+  }
+  showMobileDevices(data.devices || [], ready);
+  $('mobilePending').hidden = !data.pending;
+  $('mobilePending').textContent = data.pending === 1 ? 'Für einen App-Alarm fehlt noch die Empfangsbestätigung.'
+    : 'Für ' + data.pending + ' App-Alarme fehlen noch Empfangsbestätigungen.';
+  $('mobileFields').hidden = false;
+  $('mobileError').hidden = true;
+  // Keep the pairing secret out of the state used for subsequent polls.
+  mobileConfig = { address, enabled, revision };
+}
+
+async function loadMobile(change) {
+  if (page !== 'groupalarm' || !state || document.hidden) return;
+  if (state.config.demo) return resetMobile();
+  if (!change && mobileRequest) return;
+  if (change && (!mobileConfig || $('mobileFields').disabled)) return;
+  mobileRequest?.abort();
+  const controller = new AbortController();
+  mobileRequest = controller;
+  $('mobileAlarms').hidden = false;
+  const options = { headers: { 'X-Monitor': '1' }, signal: controller.signal };
+  if (change) {
+    $('mobileFields').disabled = true;
+    options.method = 'POST';
+    options.headers['Content-Type'] = 'application/json';
+    options.body = JSON.stringify({ revision: mobileConfig.revision, ...change });
+  }
+  try {
+    const data = await request('/api/mobile', options);
+    if (mobileRequest !== controller) return;
+    showMobile(data);
+    $('mobileFields').disabled = false;
+  } catch (err) {
+    if (mobileRequest !== controller) return;
+    clearMobileCode();
+    $('mobileFields').disabled = true;
+    $('mobileStatus').className = 'tag hintTag';
+    $('mobileStatus').textContent = 'Status unbekannt';
+    $('mobileError').textContent = 'Der Gerätestatus wird erneut abgefragt. Die Anzeige kann veraltet sein.';
+    $('mobileError').hidden = false;
+    if (change) toast(err.message);
+  } finally {
+    if (mobileRequest === controller) mobileRequest = null;
+  }
+}
+
+$('mobileEnable').onclick = () => {
+  if (mobileConfig.enabled) {
+    if (confirm('Lokale Alarmierung ausschalten? Offene App-Alarme werden gelöscht. Die Geräte bleiben gekoppelt.'))
+      loadMobile({ operation: 'disable' });
+    return;
+  }
+  const address = $('mobileAddress').value;
+  if (mobileConfig.address && mobileConfig.address !== address &&
+    !confirm('Die Adresse wechseln? Alle bisherigen Geräte verlieren ihren Zugang und müssen neu gekoppelt werden.')) return;
+  loadMobile({ operation: 'enable', address });
+};
+$('mobilePair').onsubmit = (event) => {
+  event.preventDefault();
+  loadMobile({ operation: 'pair', name: $('mobileName').value });
+};
+$('mobileCancel').onclick = () => loadMobile({ operation: 'cancel' });
+$('mobileAlarms').ontoggle = () => {
+  if ($('mobileAlarms').open) loadMobile();
+  else clearMobileCode();
+};
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) clearMobileCode();
+  else loadMobile();
+});
+window.addEventListener('pagehide', resetMobile);
+
 const alarmFlow = {
   field: 'endpoint',
   enabled: 'enabled',
@@ -961,6 +1300,8 @@ function addRule(group, rule) {
   const description = node('div');
   const change = node('span', 'tag hintTag', 'Geändert');
   description.append(node('strong', '', rule.title), change, node('p', 'minor', rule.description));
+  if (rule.code === 'service_unavailable' || rule.code === 'web_unavailable')
+    description.append(node('p', 'minor', 'Für die Dienstabfrage auf Clients „native“ und mindestens eine Quelle für Systemanmeldungen einschalten. Ein Docker-Hinweis allein löst keinen Ausfallalarm aus.'));
   const controls = node('div', 'ruleControls');
   function addControl(field, caption) {
     const label = node('label', '', caption);
@@ -968,6 +1309,7 @@ function addRule(group, rule) {
     label.append(field);
     controls.append(label);
   }
+  const unit = rule.threshold_unit || (rule.code.startsWith('web_') ? 'Treffer/Minute' : 'Fehlversuche');
   let threshold;
   if (rule.threshold != null) {
     threshold = node('input');
@@ -977,7 +1319,7 @@ function addRule(group, rule) {
     if (rule.min != null) threshold.min = rule.min;
     if (rule.max != null) threshold.max = rule.max;
     threshold.value = rule.threshold;
-    addControl(threshold, 'Fehlversuche');
+    addControl(threshold, unit);
   }
   const route = node('select');
   for (const [value, title] of Object.entries(routeLabels)) route.append(new Option(title, value));
@@ -989,7 +1331,7 @@ function addRule(group, rule) {
     updateRules();
   });
   const defaults = [routeLabels[rule.default_route]];
-  if (threshold) defaults.push((rule.default_threshold ?? rule.threshold) + ' Fehlversuche');
+  if (threshold) defaults.push((rule.default_threshold ?? rule.threshold) + ' ' + unit);
   reset.title = 'Auf Vorgabe zurücksetzen · ' + defaults.join(' · ');
   reset.setAttribute('aria-label', rule.title + ' · ' + reset.title);
   controls.append(reset);
@@ -1015,7 +1357,7 @@ function updateRules() {
       );
       if (invalid && !error) {
         const bounds = [threshold.min && 'ab ' + threshold.min, threshold.max && 'bis ' + threshold.max];
-        error = [rule.title + ' · Ganze Zahl', ...bounds, 'eingeben.'].filter(Boolean).join(' ');
+        error = [rule.title + ' · Ganze Zahl', ...bounds, rule.threshold_unit, 'eingeben.'].filter(Boolean).join(' ');
       }
     }
     reset.disabled =
@@ -1114,17 +1456,20 @@ function render() {
       (sources === 1 ? ' eingerichtete Quelle' : ' eingerichtete Quellen'),
     network: 'Zugänge einrichten, Prüfverfahren wählen und die Überwachung starten.',
     learning: 'Prüfe, welche Zugriffe auf deinen Servern üblich sind.',
-    events: 'Die letzten 300 Meldungen der Zentrale. Einträge öffnen für Details.',
+    events: 'Bis zu 300 Meldungen aus der letzten Stunde. Einträge öffnen für Details.',
     incidents: 'Durchsuche lokale Aufzeichnungen und öffne einen Eintrag für den zeitlichen Verlauf.',
     rules: 'Schwellen und Versandwege für alle überwachten Server festlegen.',
-    groupalarm: 'Separate HTTP-Trigger für Alarme und Messenger-Warnungen',
+    groupalarm: 'Alarm-Flow, Messenger-Warnungen und lokale Alarmierung einrichten.',
   }[page];
   $('sendState').textContent = channels || 'Vorschau';
   if (page === 'learning') return;
   if (page === 'incidents') return suggestIncidentHosts();
   if (page === 'rules') return renderRules();
   if (page === 'network') accessList();
-  else if (page === 'groupalarm') form();
+  else if (page === 'groupalarm') {
+    form();
+    loadMobile();
+  }
   else {
     if (page === 'overview') servers();
     logs();
@@ -1208,6 +1553,7 @@ let serverRevision,
   accessOpen,
   accessSignature = '';
 const workloadSources = ['mqtt', 'docker', 'kubernetes'];
+const optionalSources = [...workloadSources, ...webSources];
 const actionsByService = {
   mqtt: ['connect', 'subscribe', 'publish'],
   docker: [
@@ -1276,6 +1622,7 @@ function serverFields() {
   $('sshFields').disabled = $('sshFields').hidden = !direct();
   $('address').placeholder = $('publicSSH').checked ? 'DNS-Name oder öffentliche IP' : 'DNS-Name oder private IP';
   $('collectorFields').disabled = $('collectorFields').hidden = direct();
+  $('webSourceNote').hidden = !webSources.some((id) => $(id + 'Input').checked);
   $('sshAuth').disabled = $('sshAuthLabel').hidden = win();
   $('accountLabel').textContent = win() ? 'Windows-Domänenkonto' : 'Linux-Dienstkonto';
   $('account').placeholder = win() ? 'wache\\svc_monitor' : 'svc_monitor';
@@ -1323,7 +1670,8 @@ function editServer(h) {
   $('fingerprint').value = h?.fingerprint || '';
   $('nativeInput').checked = !h || h.collectors.includes('native');
   $('banInput').checked = h?.collectors.includes(win() ? 'ipban' : 'fail2ban') || false;
-  for (const name of workloadSources) $(name + 'Input').checked = h?.collectors.includes(name) || false;
+  for (const name of optionalSources)
+    $(name + 'Input').checked = !!h?.collectors.includes(name) && (h.method === 'collector' || !webSources.includes(name));
   $('ssoInput').checked = h?.collectors.includes('keycloak') || false;
   $('applications').value = (h?.applications || []).join(', ');
   $('grants').replaceChildren();
@@ -1344,7 +1692,7 @@ function accountServices(row, selected, identity = false) {
     choices.push(...editing.collectors.filter((id) => id === 'keycloak' || workloadSources.includes(id)));
   } else if (!direct()) {
     if ($('ssoInput').checked) choices.push('keycloak');
-    choices.push(...workloadSources.filter((name) => $(name + 'Input').checked), ...apps());
+    choices.push(...workloadSources.filter((name) => $(name + 'Input').checked), ...apps().filter((id) => !webSources.includes(id)));
   }
   select.replaceChildren();
   if (identity || !choices.length || (selected && !choices.includes(selected)))
@@ -1512,8 +1860,10 @@ function registration() {
     if ($('nativeInput').checked) r.collectors.push('native');
     if ($('banInput').checked) r.collectors.push(win() ? 'ipban' : 'fail2ban');
     if ($('ssoInput').checked) r.collectors.push('keycloak');
-    r.collectors.push(...workloadSources.filter((name) => $(name + 'Input').checked));
+    r.collectors.push(...optionalSources.filter((name) => $(name + 'Input').checked));
     if (apps().length) {
+      if (apps().some((id) => webSources.includes(id)))
+        throw Error('Nginx und Apache bitte über die Schalter für Webprotokolle auswählen.');
       r.collectors.push('json');
       r.applications = apps();
     }
@@ -1782,7 +2132,8 @@ function accessList() {
       info.append(
         node('p', '', 'Auf dem Zielrechner als Administrator installieren. „Client“ wählen und Serveradresse sowie ZIP-Pfad eingeben. Für ein eigenes Dienstkonto die Option 1 wählen.'),
         node('code', '', (h.platform === 'windows' ? '' : 'sudo ') + binary + ' install'),
-        node('p', '', 'Mit „auto“ stehen alle unterstützten Quellen zur Verfügung. Für eine lokale Begrenzung nur die gewünschten Kürzel angeben. Hier ausgewählt sind ' + h.collectors.join(', ') + '.'),
+        node('p', '', '„auto“ lässt Nginx und Apache aus. Für die ausgewählten Quellen diese Kürzel im Installationsdialog angeben.'),
+        node('code', '', h.collectors.join(',')),
         node('p', '', 'Den Dienst wie im Assistenten angegeben starten. Dann hier die Überwachung einschalten und die Quellen prüfen. Für Docker muss der Ereignisexport laufen.'),
       );
     }
@@ -1864,7 +2215,7 @@ for (const id of [
   'nativeInput',
   'ssoInput',
   'applications',
-  ...workloadSources.map((name) => name + 'Input'),
+  ...optionalSources.map((name) => name + 'Input'),
 ])
   $(id).onchange = serverFields;
 $('serverForm').onsubmit = async (e) => {
@@ -2097,6 +2448,7 @@ for (const [value, label] of Object.entries(feedbackLabels))
   $('incidentFeedback').append(new Option(label, value));
 const deliveryLabels = { pending: 'Ungeklärt', accepted: 'Angenommen', preview: 'Vorschau' };
 const incidentResults = {
+  web_observation: 'Webprotokoll',
   allowed: 'Freigegeben', failed: 'Fehlversuch', adaptive: 'Verhaltensanalyse',
   observed_allowed: 'Beobachtet und freigegeben', observed_unverified: 'Ausgang ungeklärt',
   ban: 'IP-Sperre', unban: 'IP-Sperre aufgehoben', container_review: 'Containeraktion prüfen',
@@ -2376,20 +2728,21 @@ function updateIncidentRow(row, item) {
   stamp.dateTime = item.at;
   stamp.append(node('small', '', new Date(item.at).toLocaleDateString('de-DE')));
   const identity = node('span');
-  identity.append(node('strong', '', item.host || '–'), node('small', '', item.account || 'Ohne Konto'));
+  const web = webSources.includes(item.service);
+  identity.append(node('strong', '', item.host || '–'), node('small', '', web ? item.scope || 'Webserver' : item.account || 'Ohne Konto'));
   if (item.ip) identity.append(node('small', '', item.ip));
   const risk = node('span');
   risk.append(incidentRisk(item));
   if (item.analysis) risk.append(node('small', '', item.analysis.score + ' / 100'));
   const detail = node('span', 'incidentSummary');
-  detail.append(node('strong', '', title), node('small', '', [service(item.service), item.action].filter(Boolean).join(' · ')));
+  detail.append(node('strong', '', title), node('small', '', [service(item.service), !web && fact('status', item.action)].filter(Boolean).join(' · ')));
   if (item.feedback) detail.append(node('small', 'incidentVerdict', feedbackLabels[item.feedback.label]));
   row.querySelector('summary').replaceChildren(stamp, risk, identity, detail, incidentDelivery(item), icon('next'));
   const facts = row.querySelector('dl');
   facts.replaceChildren();
   for (const [label, value] of [
     ['Ereigniszeit', new Date(item.at).toLocaleString('de-DE')], ['Quelladresse', item.ip],
-    ['Bereich', item.scope], ['Ergebnis', item.result], ['Regelcode', item.rule],
+    [web ? 'Website' : 'Bereich', item.scope], ['Ergebnis', web && item.result === 'web_observation' ? incidentResults.web_observation : fact('status', item.result)], ['Regelcode', item.rule],
     ['Begründung', item.reason], ['Versandweg nach Regel', fact('route', item.route)],
     ['Alarm', deliveryText(item.alarm)], ['Messenger', deliveryText(item.messenger)],
     ['Wiederholung unterdrückt', item.suppressed ? 'Ja' : 'Nein'], ['Ereignis-ID', item.id],
@@ -2440,7 +2793,7 @@ async function loadIncidentHistory(row) {
       time.dateTime = item.at;
       time.title = new Date(item.at).toLocaleString('de-DE');
       line.append(time, incidentRisk(item), node('span', '', [entry.linked && item.host, entry.linked && item.account,
-        service(item.service), item.action, item.ip].filter(Boolean).join(' · ')),
+        service(item.service), webSources.includes(item.service) ? item.scope : item.action, item.ip].filter(Boolean).join(' · ')),
         node('span', '', (current ? 'Auswahl · ' : '') + incidentTitle(item)));
       list.append(line);
     }

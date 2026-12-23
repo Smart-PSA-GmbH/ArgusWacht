@@ -40,6 +40,7 @@ var dockerExport []byte
 //go:embed examples/smart-psa-docker-logrotate
 var dockerRotate []byte
 
+// Web logs require an explicit local selection, even on a managed client.
 func availableSources(platform string) string {
 	sources := []string{"native"}
 	for _, kind := range []string{"docker", "mqtt", "kubernetes", "keycloak", "json", "fail2ban", "ipban"} {
@@ -101,6 +102,9 @@ func (c installation) serviceFiles(root, platform string) error {
 		var paths []string
 		for _, kind := range kinds {
 			if path := source.LocalServicePath(platform, kind); path != "" {
+				paths = append(paths, path)
+			}
+			if path := source.WebErrorPath(platform, kind); path != "" {
 				paths = append(paths, path)
 			}
 		}

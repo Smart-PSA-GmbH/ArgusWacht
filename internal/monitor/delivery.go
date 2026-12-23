@@ -15,7 +15,7 @@ import (
 
 // Write the exact outbound JSON before attempting the POST. Keep uncertain
 // results for manual reconciliation. An HTTP timeout can still mean delivery.
-func (m *Monitor) deliver(ctx context.Context, a flow.Alert, send func(context.Context, flow.Alert) error, both bool) error {
+func (m *Monitor) deliver(ctx context.Context, a flow.Alert, send func(context.Context, flow.Alert) error, both, critical bool) error {
 	key, channel := a.IncidentID, "Alarm"
 	if a.Type == flow.WarningType {
 		// A replay after restart can lack the context of a previous critical
@@ -57,6 +57,12 @@ func (m *Monitor) deliver(ctx context.Context, a flow.Alert, send func(context.C
 		return err
 	}
 	if err := send(ctx, a); err != nil {
+		if critical && a.Type != flow.WarningType && m.Fallback != nil {
+			var rejected flow.Rejected
+			if fallbackErr := m.Fallback.Failed(a.IncidentID, a.Host, a.Service, a.Reason, errors.As(err, &rejected)); fallbackErr != nil {
+				log.Error("Lokaler Ersatzversand fehlgeschlagen", "incident_id", a.IncidentID, "error", fallbackErr)
+			}
+		}
 		log.Error("GroupAlarm-Versand manuell prüfen", "incident_id", a.IncidentID, "error", err)
 		m.forget(a.Host, a.IncidentID)
 		return nil

@@ -1,0 +1,36 @@
+# Copyright (c) 2026 Smart PSA GmbH
+# SPDX-License-Identifier: MIT
+
+name: arguswacht
+
+services:
+  server:
+    image: arguswacht:local
+    build: .
+    restart: unless-stopped
+    stop_grace_period: 30s
+    environment:
+      ARGUSWACHT_LAN_IP: &lan-ip "${ARGUSWACHT_LAN_IP:?Set ARGUSWACHT_LAN_IP to a private IPv4 address on the Docker host}"
+      TZ: Europe/Berlin
+    ports:
+      - host_ip: *lan-ip
+        published: "8788"
+        target: 8788
+      - host_ip: *lan-ip
+        published: "9443"
+        target: 9443
+      - host_ip: *lan-ip
+        published: "9643"
+        target: 9643
+    user: "10001:10001"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m,uid=10001,gid=10001,mode=0700
+    volumes:
+      - data:/var/lib/arguswacht
+
+volumes:
+  data:

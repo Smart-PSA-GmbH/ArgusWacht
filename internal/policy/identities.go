@@ -42,7 +42,7 @@ func (h Host) validIdentity(id Identity) bool {
 		return false
 	}
 	switch id.Service {
-	case "docker", "fail2ban", "ipban":
+	case "docker", "fail2ban", "ipban", "nginx", "apache":
 		return false
 	case "mqtt":
 		return strings.TrimSpace(id.ClientID) != "" && event.ValidMQTT("connect", id.Scope, id.ClientID)

@@ -107,6 +107,13 @@ func NewEndpoint(rawURL, allowedOrigin string) (*Client, error) {
 	}, nil
 }
 
+// Rejected records a non-2xx response without exposing a trigger URL.
+type Rejected int
+
+func (e Rejected) Error() string {
+	return fmt.Sprintf("GroupAlarm-HTTP-Trigger antwortete mit HTTP %d", int(e))
+}
+
 // Send reports HTTP acceptance only. A timeout can leave the outcome unknown.
 func (c *Client) Send(ctx context.Context, alert Alert) error {
 	body, err := json.Marshal(alert.Payload())
@@ -141,7 +148,7 @@ func (c *Client) Send(ctx context.Context, alert Alert) error {
 		}
 		defer resp.Body.Close()
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			return fmt.Errorf("GroupAlarm-HTTP-Trigger antwortete mit HTTP %d", resp.StatusCode)
+			return Rejected(resp.StatusCode)
 		}
 		return nil
 	}

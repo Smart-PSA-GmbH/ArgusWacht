@@ -45,7 +45,13 @@ type Directory interface {
 	Lookup(host, service, scope, user string) (status, principal string)
 }
 
+type AlarmFallback interface {
+	Failed(id, host, service, rule string, rejected bool) error
+}
+
 type Monitor struct {
+	// Fallback must be set before the first event is processed.
+	Fallback      AlarmFallback
 	archive       *incidents.Store
 	restoreNeeded bool
 	store         *behavior.Store
@@ -60,6 +66,7 @@ type Monitor struct {
 	history       map[string][]attempt
 	blocks        map[banKey]time.Time
 	paths         map[string]trail
+	web           webState
 }
 type banKey struct{ host, service, scope, ip string }
 type origin struct{ target, service string }
@@ -138,6 +145,16 @@ func (m *Monitor) Process(ctx context.Context, name string, e event.Record) erro
 		e.IP = addr.Unmap().String()
 	}
 	id := fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join([]string{targetID(h), e.Service, e.Scope, e.ID}, "\x00"))))[:24]
+	if event.IsWeb(e.Service) {
+		return m.processWeb(ctx, h, e, id)
+	}
+	if e.Service == "docker" {
+		if observer, ok := m.cfg.(interface {
+			ObserveDocker(string, string, string, time.Time)
+		}); ok {
+			observer.ObserveDocker(h.Name, e.Scope, e.Action, e.Time)
+		}
+	}
 	display := result
 	if h.Adaptive() && (result == policy.UnknownAccount || result == policy.ServiceDenied || result == policy.ActionDenied || result == policy.ContainerReview) {
 		display = "adaptive"
@@ -206,9 +223,14 @@ func (m *Monitor) Process(ctx context.Context, name string, e event.Record) erro
 		}
 		log.Warn(d.reason, "incident_id", id)
 	}
+	return m.notify(ctx, h, e, id, d, send, messenger)
+}
+
+func (m *Monitor) notify(ctx context.Context, h policy.Host, e event.Record, id string, d decision, send, messenger func(context.Context, flow.Alert) error) error {
 	if d.route == "local" {
 		return nil
 	}
+	name := h.Name
 	alert := flow.Alert{IncidentID: id, Timestamp: e.Time.UTC().Format(time.RFC3339), Host: h.Name, Platform: h.Platform, Service: e.Service, Action: e.Action, Reason: d.code}
 	notify := func(message bool, deliver func(context.Context, flow.Alert) error) error {
 		a := alert
@@ -219,7 +241,9 @@ func (m *Monitor) Process(ctx context.Context, name string, e event.Record) erro
 			a.Message = fmt.Sprintf("IT-Warnung auf %s. %s. %s. Bitte Vorgang %s prüfen.", name, description(e), d.reason, id)
 		} else {
 			outcome := "erfolgreich"
-			if !e.Success {
+			if event.IsWeb(e.Service) {
+				outcome = "beobachtet"
+			} else if !e.Success {
 				outcome = "fehlgeschlagen"
 			} else if e.Observed {
 				outcome = "beobachtet"
@@ -234,7 +258,7 @@ func (m *Monitor) Process(ctx context.Context, name string, e event.Record) erro
 		if m.dir == "" {
 			return errors.New("Verzeichnis für Versandbelege fehlt")
 		}
-		return m.deliver(ctx, a, deliver, d.route == "both")
+		return m.deliver(ctx, a, deliver, d.route == "both", !event.IsWeb(e.Service) && d.risk() == "critical")
 	}
 	var deliveryErr error
 	if d.route == "alarm" || d.route == "both" {
@@ -260,6 +284,10 @@ func description(e event.Record) string {
 		return "Lokale Anmeldung oder Entsperrung"
 	case "rdp", "ssh":
 		return strings.ToUpper(e.Service) + "-Anmeldung"
+	case "nginx":
+		return "Nginx"
+	case "apache":
+		return "Apache"
 	default:
 		return e.Service + " / " + e.Action
 	}
@@ -423,6 +451,9 @@ func (m *Monitor) decide(h policy.Host, e event.Record, id string, r policy.Resu
 				}
 			}
 			context.Signals = m.correlator.Observe(correlationTarget(h), principal, e, m.correlationChecks())
+			if current.login && e.Success && e.User != "" {
+				context.WebBeforeLogin = m.recentWeb(e, time.Now())
+			}
 		}
 		d.principal = principal
 		if !e.Observed && m.model != nil && e.User != "" {

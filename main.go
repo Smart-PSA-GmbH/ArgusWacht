@@ -29,8 +29,10 @@ import (
 	"feuerwache.local/monitor/internal/console"
 	"feuerwache.local/monitor/internal/control"
 	"feuerwache.local/monitor/internal/directory"
+	"feuerwache.local/monitor/internal/event"
 	"feuerwache.local/monitor/internal/identity"
 	"feuerwache.local/monitor/internal/incidents"
+	"feuerwache.local/monitor/internal/lanalarm"
 	"feuerwache.local/monitor/internal/link"
 	"feuerwache.local/monitor/internal/monitor"
 	"feuerwache.local/monitor/internal/policy"
@@ -51,6 +53,7 @@ var demoSequences []byte
 
 const usage = `Aufruf: monitor <Aktion> [Optionen]
   install    Diesen Rechner als Server oder Client einrichten
+  container  Docker-Zentrale mit ARGUSWACHT_LAN_IP starten
   start      Die eingerichtete Rolle aus dem Programmordner starten
   demo       Beispieldaten lokal prüfen, optional mit -web 8787
   train      Eigenen Ereignis-Transformer lokal trainieren und testen
@@ -79,6 +82,8 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		return nil
 	}
 	switch args[0] {
+	case "container", "healthcheck":
+		return containerCommand(ctx, args, out)
 	case "install":
 		return install(args[1:], os.Stdin, out, runtime.GOOS)
 	case "start":
@@ -90,8 +95,22 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 }
 
 type installedServer struct {
+	bridge   bool
 	password string
 	ready    func()
+}
+
+// Keep diagnostic details in the local, access-controlled console. Avoid
+// duplicating personal identifiers in systemd, launchd or container logs.
+func serviceLogger(out io.Writer, logs *console.Logs) *slog.Logger {
+	options := &slog.HandlerOptions{ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
+		switch a.Key {
+		case "account", "ip", "client_id", "device", "ssh_key", "scope", "payload":
+			return slog.Attr{}
+		}
+		return a
+	}}
+	return slog.New(slog.NewMultiHandler(slog.NewJSONHandler(out, options), slog.NewJSONHandler(logs, nil)))
 }
 
 func runCommand(ctx context.Context, args []string, out io.Writer, installed *installedServer) (runErr error) {
@@ -102,11 +121,14 @@ func runCommand(ctx context.Context, args []string, out io.Writer, installed *in
 	var sources string
 	var windowsService bool
 	var logs console.Logs
-	log := slog.New(slog.NewJSONHandler(io.MultiWriter(out, &logs), nil))
+	log := serviceLogger(out, &logs)
 	switch args[0] {
 	case "init", "serve":
 		f.StringVar(&path, "config", "policy.json", "Statische Freigaben, leer für reine Webverwaltung")
-	case "demo", "collect":
+	case "demo":
+		// All input is synthetic and the CLI demo shows the sample payloads.
+		log = slog.New(slog.NewJSONHandler(io.MultiWriter(out, &logs), nil))
+	case "collect":
 	default:
 		return errors.New(usage)
 	}
@@ -128,7 +150,7 @@ func runCommand(ctx context.Context, args []string, out io.Writer, installed *in
 		f.StringVar(&dir, "identity", "identity", "Eigene Sammler-Zertifikate")
 		f.StringVar(&cursor, "cursor", "", "Leseposition, Standard state/<Quelle>.cursor")
 		f.StringVar(&server, "server", "", "Zentrale als Host:Port")
-		f.StringVar(&kind, "source", "native", "native, fail2ban, ipban, json, keycloak, mqtt, docker oder kubernetes")
+		f.StringVar(&kind, "source", "native", "native, fail2ban, ipban, json, keycloak, mqtt, docker, kubernetes, nginx oder apache")
 		f.StringVar(&sources, "sources", "", "Ein Dienst für mehrere lokale Quellen, z. B. native,docker,mqtt. Die Zentrale schaltet die zugelassenen Quellen einzeln.")
 		f.BoolVar(&windowsService, "windows-service", false, "Gemeinsamen Sammler über die Windows-Dienstverwaltung starten")
 		f.StringVar(&file, "log", "", "Logdatei für fail2ban, ipban oder Mosquitto (mqtt)")
@@ -175,7 +197,7 @@ func runCommand(ctx context.Context, args []string, out io.Writer, installed *in
 	if isDemo {
 		hosts, err = policy.Read(bytes.NewReader(example))
 		if err == nil && port != 0 {
-			hosts["wache-demo"] = policy.Host{Name: "wache-demo", Platform: "windows", Detection: "adaptive", Collectors: []string{"native", "mqtt", "keycloak"}, Critical: true}
+			hosts["wache-demo"] = policy.Host{Name: "wache-demo", Platform: "windows", Detection: "adaptive", Collectors: []string{"native", "mqtt", "keycloak", "nginx", "apache"}, Critical: true}
 		}
 	} else {
 		hosts = make(policy.Hosts)
@@ -260,7 +282,9 @@ func runCommand(ctx context.Context, args []string, out io.Writer, installed *in
 	var serverCA []byte
 	var collectorAddress string
 	var contact func(string, string)
+	var outages *monitor.Outages
 	var archive *incidents.Store
+	bridge := installed != nil && installed.bridge
 	if !isDemo {
 		tlsConfig, err := identity.Server(dir)
 		if err != nil {
@@ -270,6 +294,9 @@ func runCommand(ctx context.Context, args []string, out io.Writer, installed *in
 		serverCA, err = os.ReadFile(filepath.Join(dir, "ca.pem"))
 		if err != nil {
 			return err
+		}
+		if bridge {
+			listen = "0.0.0.0:9443"
 		}
 		ingress := newServer(listen, nil)
 		ingress.TLSConfig = identity.Dynamic(tlsConfig, cfg.Certificates)
@@ -288,6 +315,9 @@ func runCommand(ctx context.Context, args []string, out io.Writer, installed *in
 		scheme, lanHost = "https://", addr
 	}
 	web := newServer(addr, nil)
+	if bridge {
+		web.Addr = "0.0.0.0:8788"
+	}
 	web.TLSConfig = webTLS
 	servers = append(servers, web)
 	// Bind both ports before serving requests or reporting readiness. A local
@@ -300,7 +330,7 @@ func runCommand(ctx context.Context, args []string, out io.Writer, installed *in
 		}
 		defer ln.Close()
 		if s != web {
-			if !ln.Addr().(*net.TCPAddr).IP.IsGlobalUnicast() {
+			if !bridge && !ln.Addr().(*net.TCPAddr).IP.IsGlobalUnicast() {
 				collectorAddress = ""
 			}
 			if installed != nil && collectorAddress == "" {
@@ -322,7 +352,26 @@ func runCommand(ctx context.Context, args []string, out io.Writer, installed *in
 			return fmt.Errorf("Ereignisverlauf wiederherstellen: %w", err)
 		}
 		learning.Archive = archive
-		servers[0].Handler, contact = link.Handler(ctx, cfg, m.Process, log, status, m.SourceStatus)
+		outages, err = m.NewOutages(cfg)
+		if err != nil {
+			return fmt.Errorf("Verfügbarkeitsüberwachung wiederherstellen: %w", err)
+		}
+		learning.Outages = outages.View
+		var mobile *lanalarm.Hub
+		var mobileErr error
+		if bridge {
+			mobile, mobileErr = lanalarm.OpenBridge(state, log, webIP)
+		} else {
+			mobile, mobileErr = lanalarm.Open(state, log)
+		}
+		if mobileErr != nil {
+			log.Error("Lokale App-Alarmierung nicht verfügbar", "error", mobileErr)
+		} else {
+			defer mobile.Close()
+			m.Fallback = mobile
+			learning.Mobile = mobile
+		}
+		servers[0].Handler, contact = link.HandlerWithHost(ctx, cfg, m.Process, log, status, outages.Contact, m.SourceStatus)
 	}
 	web.Handler = console.HandlerWithLearning(serverCA, cfg, &logs, status, password, log, learning, collectorAddress, lanHost)
 	done := make(chan error, len(servers))
@@ -337,6 +386,12 @@ func runCommand(ctx context.Context, args []string, out io.Writer, installed *in
 		}()
 	}
 	if !isDemo {
+		finished := make(chan struct{})
+		go func() {
+			defer close(finished)
+			outages.Run(ctx)
+		}()
+		defer func() { cancel(); <-finished }()
 		exited := make(chan struct{})
 		go func() {
 			defer close(exited)
@@ -346,7 +401,7 @@ func runCommand(ctx context.Context, args []string, out io.Writer, installed *in
 		stopped := make(chan struct{})
 		go func() {
 			defer close(stopped)
-			remote.Run(ctx, cfg, filepath.Join(state, "remote"), m.Process, contact, log)
+			remote.Run(ctx, cfg, filepath.Join(state, "remote"), m.Process, contact, log, outages.Contact)
 		}()
 		defer func() { cancel(); <-stopped }()
 	}
@@ -366,6 +421,11 @@ wait:
 		case <-ctx.Done():
 			break wait
 		case now := <-ticker.C:
+			if learning.Mobile != nil {
+				learning.Mobile.Tick()
+			}
+			m.PruneWeb(now)
+			logs.Prune(now)
 			if archive != nil && !now.Before(nextPrune) {
 				if err := archive.Prune(now); err != nil {
 					log.Error("Ereignisdatenbank konnte nicht bereinigt werden", "error", err)
@@ -444,6 +504,13 @@ func newServer(addr string, handler http.Handler) *http.Server {
 }
 
 func collect(ctx context.Context, log *slog.Logger, dir, cursor, server, kind, file string) error {
+	if event.IsWeb(kind) {
+		if file != "" {
+			return errors.New("Nginx und Apache lesen access.log und error.log an festen Pfaden. -log weglassen")
+		}
+		group := collectorGroup{dir: dir, server: server, list: kind, state: "state", cursor: cursor}
+		return group.run(ctx, log, func() {})
+	}
 	cfg, err := identity.Client(dir)
 	if err != nil {
 		return err

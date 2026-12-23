@@ -106,7 +106,7 @@ func install(args []string, in io.Reader, out io.Writer, platform string) error 
 	f.StringVar(&c.Role, "role", "", "Rolle server oder client vorgeben")
 	f.StringVar(&c.Server, "server", "", "Adresse der Zentrale für Clients, DNS-Name oder IP, Standardport 9443")
 	f.IntVar(&c.Web, "web", 0, "Nur Server, lokaler Verwaltungsport (Standard 8787)")
-	f.StringVar(&c.Sources, "sources", "", "Nur Client, lokal zugelassene Quellen (Standard auto für alle unterstützten Quellen)")
+	f.StringVar(&c.Sources, "sources", "", "Nur Client, lokale Quellen (auto ohne Webprotokolle, z. B. native,nginx,apache für eine eigene Auswahl)")
 	f.StringVar(&account, "account", "none", "Dienst registrieren mit new oder existing, ohne Dienst mit none")
 	f.StringVar(&bundle, "zip", "", "Nur Client, Zertifikat-ZIP der Zentrale")
 	f.StringVar(&target, "out", "", "Neuer Zielordner (Standard smart-psa-server bzw. smart-psa-client)")
@@ -183,11 +183,14 @@ func install(args []string, in io.Reader, out io.Writer, platform string) error 
 			return errors.New("Der Client benötigt das persönliche Zertifikat-ZIP der Zentrale (-zip)")
 		}
 		if !supplied["sources"] {
-			c.Sources = ask("Lokale Quellen (auto oder Auswahl aus "+availableSources(platform)+")", "auto")
+			c.Sources = ask("Lokale Quellen (auto ohne Webprotokolle oder Auswahl aus "+availableSources(platform)+",nginx,apache)", "auto")
 			c.Sources = strings.ReplaceAll(c.Sources, " ", "")
 		}
 		if c.Sources == "auto" {
 			c.Sources = availableSources(platform)
+		}
+		if strings.Contains(c.Sources, "nginx") || strings.Contains(c.Sources, "apache") {
+			fmt.Fprintln(out, "Webprotokolle können personenbezogene Daten enthalten. Bitte nur erforderliche Felder protokollieren und Zugriffe sowie Löschfristen vorab festlegen.")
 		}
 	}
 	if err := c.validate(platform); err != nil {
