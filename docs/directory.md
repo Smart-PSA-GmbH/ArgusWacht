@@ -7,7 +7,7 @@
 1. Für jede Quelle die Server-Aliase aus der Zentrale und die passenden Dienste festlegen. Nur Systeme mit derselben Kontoverwaltung zusammenfassen. Überlappende Zuordnungen vermeiden.
 2. Die benötigten Einträge aus dem Beispiel in `private/directory.json` übernehmen. Relative Dateipfade beziehen sich auf dieses Verzeichnis. Einträge, die vor Ort entfallen, vollständig entfernen.
 3. Dem Prozess die im Beispiel benannten Umgebungsvariablen über die Geheimnisverwaltung des Dienstes bereitstellen. Für den Abgleich eigene Lesekonten mit eingeschränkten Rechten verwenden. Die Konfigurationsdatei vor Änderungen durch andere Benutzer schützen, da sie die Ziele der Verbindungen festlegt.
-4. Beim [Start der Zentrale](../README.md#server-über-die-weboberfläche-einrichten) `-directory private/directory.json` ergänzen. Änderungen an dieser Datei oder an den Zugangsdaten erfordern einen Neustart. Ohne die Option findet kein Abgleich statt.
+4. Beim [Start der Zentrale](wiki/Server.md#zentrale-manuell-starten) `-directory private/directory.json` ergänzen. Änderungen an dieser Datei oder an den Zugangsdaten erfordern einen Neustart. Ohne die Option findet kein Abgleich statt.
 
 ```json
 {

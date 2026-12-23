@@ -31,12 +31,12 @@ Die Epochenzahl wurde anhand von `eval.txt` gewählt. `check.txt` enthält weite
 SSH-Wartung. Die Kontrollfälle wurden ohne Abfrage der Modellgewichte
 zusammengestellt. Keine der 20 vollständigen Vorgeschichten tritt als
 zusammenhängende Folge in Training oder erster Auswertung auf. Die Ergebnisse
-und der Trainingsbefehl stehen in der [Projektanleitung](../../README.md#eigener-ereignis-transformer).
+und der Trainingsbefehl stehen in der [Projektanleitung](../../docs/wiki/Ereignis-Transformer.md).
 
 ## Eigene Daten
 
 `model.json` enthält die mit 20 Epochen und Seed 42 aus `train.txt` trainierten Gewichte.
 Die optionalen Dateien `extra.txt` und `extra-check.txt` demonstrieren das Erweitern um MQTT und Kubernetes.
-Für lokale Daten nur Kopien im privaten Verzeichnis `local/` bearbeiten. Die [Anleitung](../../README.md#ein-modell-vor-ort-erweitern) zeigt den vollständigen Befehl.
+Für lokale Daten nur Kopien im privaten Verzeichnis `local/` bearbeiten. Die [Anleitung](../../docs/wiki/Ereignis-Transformer.md#ein-modell-vor-ort-erweitern) zeigt den vollständigen Befehl.
 
 Copyright (c) 2026 Smart PSA GmbH · MIT
