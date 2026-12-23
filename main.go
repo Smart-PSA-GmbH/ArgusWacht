@@ -52,8 +52,10 @@ var demoWeights []byte
 var demoSequences []byte
 
 const usage = `Aufruf: monitor <Aktion> [Optionen]
-  install    Diesen Rechner als Server oder Client einrichten
-  container  Docker-Zentrale mit ARGUSWACHT_LAN_IP starten
+  setup      Webassistent für Zentrale oder Client (auch ohne Argumente)
+  install    Installation mit optionaler Dienstregistrierung im Terminal
+  version    Version und Zielplattform anzeigen
+  container  Docker mit ARGUSWACHT_LAN_IP starten
   start      Die eingerichtete Rolle aus dem Programmordner starten
   demo       Beispieldaten lokal prüfen, optional mit -web 8787
   train      Eigenen Ereignis-Transformer lokal trainieren und testen
@@ -77,11 +79,19 @@ func main() {
 }
 
 func run(ctx context.Context, args []string, out io.Writer) error {
-	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" {
+	if len(args) == 0 {
+		return firstStart(ctx, nil, out)
+	}
+	if args[0] == "-h" || args[0] == "--help" {
 		fmt.Fprintln(out, usage)
 		return nil
 	}
 	switch args[0] {
+	case "version", "--version":
+		printVersion(out)
+		return nil
+	case "setup":
+		return firstStart(ctx, args[1:], out)
 	case "container", "healthcheck":
 		return containerCommand(ctx, args, out)
 	case "install":

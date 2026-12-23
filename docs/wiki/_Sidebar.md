@@ -5,6 +5,7 @@
 
 **Einstieg**
 
+- [Rollout und Testpakete](Rollout.md)
 - [Demo](Demo.md)
 - [Anforderungen und Ports](Anforderungen.md)
 - [Docker Compose](../docker.md)

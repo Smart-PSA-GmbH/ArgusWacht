@@ -140,8 +140,8 @@ func install(args []string, in io.Reader, out io.Writer, platform string) error 
 		return fallback
 	}
 	if dialog {
-		fmt.Fprintln(out, "Smart PSA · Installation")
-		fmt.Fprintln(out, "1  Server · Webverwaltung, Auswertung, Alarmregeln und GroupAlarm")
+		fmt.Fprintln(out, "ArgusWacht · Installation")
+		fmt.Fprintln(out, "1  Zentrale (Server) · Webverwaltung, Auswertung, Alarmregeln und GroupAlarm")
 		fmt.Fprintln(out, "2  Client · lokale Protokolle an den Server melden (Linux oder Windows)")
 		c.Role = ask("Rolle auswählen (1/2)", "")
 	}

@@ -58,3 +58,25 @@ open ios/Runner.xcworkspace
 ```
 
 Vor der Verwendung auf einer Wache den vollständigen Ablauf mit einer isolierten Testzentrale und einem Test-Endpunkt prüfen. Dazu zählen ein erfolgreicher Versand ohne App-Meldung, ein abgelehnter Alarm, ein Timeout, ein gesperrtes Gerät, Stromsparmodus, ein unterbrochener Internetzugang bei intaktem WLAN, erneute Verbindung und Gerätewiderruf. Keine produktiven Alarm-Flows für diese Übung verwenden.
+
+## Mobile Release-Kandidaten
+
+Aus dem Verzeichnis `mobile` lokal ausführen. Für beide Plattformen werden Flutter, das Android SDK mit Build-Tools, Java sowie macOS mit Xcode benötigt. `android` oder `ios` statt `all` baut nur die jeweilige Plattform. Das Skript nutzt die Projektdatei `VERSION`, die Buildnummer aus `pubspec.yaml` und die festgeschriebenen Paketversionen. Für neue Store-Builds die Buildnummer über `ARGUSWACHT_BUILD_NUMBER` erhöhen.
+
+```sh
+./tool/build-candidate.sh all
+(cd "../bin/mobile-rc/$(cat ../VERSION)" && shasum -a 256 -c SHA256SUMS)
+```
+
+Der Build prüft Flutter-Analyse und Tests, für Android auch die nativen Unit-Tests und die APK-Signatur. Unter `bin/mobile-rc/<Version>/` liegen die Pakete, Nutzungshinweise und Prüfsummen. Ein vorhandener Ordner bleibt unangetastet. Für einen weiteren Lauf ein anderes Ausgabeverzeichnis in `ARGUSWACHT_MOBILE_OUT` angeben. Es erfolgt kein Upload.
+
+| Datei | Verwendung |
+| --- | --- |
+| `*-android-debug.apk` | Installierbare Testversion mit Debug-Signatur. Nur intern und mit Testdaten verwenden. |
+| `*-android-unsigned.aab` | Optimiertes Android App Bundle. Vor der Store-Verteilung mit dem Upload-Schlüssel signieren. |
+| `*-ios-device-unsigned.zip` | Optimierte, unsignierte `Runner.app` zur Prüfung. Für TestFlight oder Geräte ein signiertes Archiv in Xcode erstellen. |
+| `*-ios-simulator-debug.zip` | Entpackte `Runner.app` für den iOS-Simulator. |
+
+Optional erzeugt `./tool/build-candidate.sh android --sign-android` ein signiertes AAB. Dazu vorab `ARGUSWACHT_KEYSTORE` als absoluten Pfad außerhalb des Projekts, `ARGUSWACHT_KEY_ALIAS`, `ARGUSWACHT_STORE_PASSWORD` und `ARGUSWACHT_KEY_PASSWORD` über eine geschützte Umgebung bereitstellen. Keine Passwörter oder Schlüssel im Projekt speichern.
+
+Die iOS-Pakete verwenden die numerische Version ohne RC-Zusatz. Der Standardbuild setzt das unveränderte Xcode-Projekt voraus. Er aktiviert weder Local Push noch Critical Alerts und ändert keine Berechtigungen bei Apple. Die Prüfung des WLAN-Empfangs, der Anzeige und des Tons auf echter Hardware ist Teil der Abnahme vor Ort.

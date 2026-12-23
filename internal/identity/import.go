@@ -19,7 +19,30 @@ import (
 // ImportClientZIP installs one enrollment download in a new private directory.
 // The server checks its pin when the collector connects.
 func ImportClientZIP(path, dir string) (string, error) {
-	files, err := readClientZIP(path)
+	info, err := os.Lstat(path)
+	if err != nil {
+		return "", fmt.Errorf("Client-ZIP nicht gefunden: %w", err)
+	}
+	if !info.Mode().IsRegular() || info.Size() > MaxClientZIP {
+		return "", errors.New("Bitte das unveränderte Client-ZIP aus der Zentrale auswählen")
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return "", fmt.Errorf("Client-ZIP nicht lesbar: %w", err)
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, MaxClientZIP+1))
+	if err != nil {
+		return "", err
+	}
+	return ImportClientData(data, dir)
+}
+
+const MaxClientZIP = 128 << 10
+
+// ImportClientData validates the in-memory enrollment without writing the upload.
+func ImportClientData(data []byte, dir string) (string, error) {
+	files, err := readClientZIP(data)
 	if err != nil {
 		return "", err
 	}
@@ -62,23 +85,13 @@ func singlePEM(data []byte, kind string) bool {
 	return b != nil && b.Type == kind && len(b.Headers) == 0 && bytes.Equal(data, pem.EncodeToMemory(b))
 }
 
-func readClientZIP(path string) (map[string][]byte, error) {
-	const maxArchive = 128 << 10
+func readClientZIP(data []byte) (map[string][]byte, error) {
 	const maxFile = 32 << 10
 	invalid := errors.New("Bitte das unveränderte Client-ZIP aus der Zentrale auswählen")
-	info, err := os.Lstat(path)
-	if err != nil {
-		return nil, fmt.Errorf("Client-ZIP nicht gefunden: %w", err)
-	}
-	if !info.Mode().IsRegular() || info.Size() > maxArchive {
+	if len(data) > MaxClientZIP {
 		return nil, invalid
 	}
-	file, err := os.Open(path)
-	if err != nil {
-		return nil, fmt.Errorf("Client-ZIP nicht lesbar: %w", err)
-	}
-	defer file.Close()
-	archive, err := zip.NewReader(file, info.Size())
+	archive, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil || len(archive.File) != 3 {
 		return nil, invalid
 	}

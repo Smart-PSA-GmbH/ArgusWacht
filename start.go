@@ -29,15 +29,26 @@ func startInstallation(ctx context.Context, args []string, out io.Writer) error 
 	if f.NArg() != 0 {
 		return errors.New("Unerwartete Argumente. Hilfe mit monitor start -h")
 	}
+	root, err := executableDir()
+	if err != nil {
+		return err
+	}
+	if !*windowsService && !exists(filepath.Join(root, "installation.json")) {
+		root = filepath.Join(root, dataFolder)
+	}
+	return runInstallation(ctx, root, *windowsService, out)
+}
+
+func executableDir() (string, error) {
 	exe, err := os.Executable()
 	if err != nil {
-		return err
+		return "", err
 	}
 	exe, err = filepath.EvalSymlinks(exe)
-	if err != nil {
-		return err
-	}
-	root := filepath.Dir(exe)
+	return filepath.Dir(exe), err
+}
+
+func runInstallation(ctx context.Context, root string, windowsService bool, out io.Writer) error {
 	c, err := loadInstallation(root, runtime.GOOS)
 	if err != nil {
 		return err
@@ -61,7 +72,7 @@ func startInstallation(ctx context.Context, args []string, out io.Writer) error 
 		command = optionalInputs(command, private)
 		return runCommand(ctx, command, out, &installedServer{password: strings.TrimSpace(string(password)), ready: ready})
 	}
-	if *windowsService {
+	if windowsService {
 		return runInstalledWindows(c.Role, start)
 	}
 	return start(ctx, out, func() {})

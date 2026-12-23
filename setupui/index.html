@@ -1,0 +1,137 @@
+<!doctype html>
+<!-- Copyright (c) 2026 Smart PSA GmbH -->
+<!-- SPDX-License-Identifier: MIT -->
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Ersteinrichtung · ArgusWacht</title>
+    <link rel="stylesheet" href="/setup.css" />
+    <script defer src="/setup.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap bar">
+        <div class="brand">
+          <svg viewBox="12 9 72 78" width="32" height="36" fill="none" aria-hidden="true">
+            <path fill="white" d="M48 13 78 24V44Q78 69 48 83Q18 69 18 44V24Z"/>
+            <path fill="#102943" d="M48 19 72 28V44Q72 65 48 76Q24 65 24 44V28Z"/>
+            <path fill="white" d="M27 45Q48 20 69 45Q48 70 27 45Z"/>
+            <circle cx="48" cy="45" r="10" fill="#e54538"/>
+            <circle cx="48" cy="45" r="5" fill="#102943"/>
+            <circle cx="51" cy="42" r="2" fill="white"/>
+          </svg>
+          ArgusWacht
+        </div>
+        <span>Ersteinrichtung</span>
+      </div>
+    </header>
+
+    <main class="wrap">
+      <noscript>Bitte aktiviere JavaScript für die Einrichtung.</noscript>
+      <p id="loading" role="status">Gerätedaten werden geladen …</p>
+      <div id="wizard" hidden>
+        <ol id="progress" aria-label="Einrichtungsschritte">
+          <li><span>1</span>Rolle</li>
+          <li><span>2</span>Einrichtung</li>
+          <li><span>3</span>Prüfen</li>
+        </ol>
+        <div class="card">
+          <div class="context" id="device"></div>
+          <h1 tabindex="-1" id="title"></h1>
+
+          <section id="choice" hidden>
+            <p class="lead">Welche Aufgabe soll dieses Gerät übernehmen?</p>
+            <div class="roles">
+              <button type="button" class="role" id="server" value="server">
+                <svg viewBox="0 0 48 48" aria-hidden="true">
+                  <rect x="5" y="5" width="38" height="12" rx="3"/>
+                  <rect x="5" y="21" width="38" height="12" rx="3"/>
+                  <path d="M24 33v8m-11 0h22M12 11h7m-7 16h7"/>
+                  <circle cx="36" cy="11" r="2"/><circle cx="36" cy="27" r="2"/>
+                </svg>
+                <strong>Zentrale</strong>
+                <span>Server verwalten, Ereignisse gemeinsam auswerten und über GroupAlarm benachrichtigen.</span>
+                <span class="next">Zentrale einrichten <span aria-hidden="true">→</span></span>
+              </button>
+              <button type="button" class="role" id="client" value="client">
+                <svg viewBox="0 0 48 48" aria-hidden="true">
+                  <rect x="4" y="6" width="40" height="28" rx="3"/>
+                  <path d="M24 34v7m-10 0h20M10 21h7l4-8 6 14 4-6h7"/>
+                  <circle cx="38" cy="21" r="2"/>
+                </svg>
+                <strong>Client</strong>
+                <span id="clientText">Lokale Protokolle erfassen und an eine vorhandene Zentrale übermitteln.</span>
+                <span class="next" id="clientLink">Client einrichten <span aria-hidden="true">→</span></span>
+              </button>
+            </div>
+            <p class="note" id="roleHint">Bei einem neuen Standort zuerst die Zentrale einrichten. Die Rolle bleibt nach einem Neustart erhalten.</p>
+          </section>
+
+          <form id="details" method="post" action="/api/setup" autocomplete="off" hidden>
+            <fieldset id="serverForm" disabled>
+              <legend class="sr">Zugang zur Zentrale</legend>
+              <p class="lead" id="serverHelp"></p>
+              <div class="field">
+                <label for="address">Adresse für Clients</label>
+                <input id="address" type="text" required autocapitalize="off" spellcheck="false"
+                  placeholder="z. B. 10.40.0.10:9443" aria-describedby="addressHelp" />
+                <small id="addressHelp">Feste IP oder DNS-Name dieses Geräts im lokalen Netzwerk. Standardport 9443.</small>
+              </div>
+              <div class="field" id="portField">
+                <label for="web">Port der Webverwaltung</label>
+                <input id="web" type="number" min="1" max="65535" required inputmode="numeric" aria-describedby="webHelp"/>
+                <small id="webHelp">Die Webverwaltung ist auf diesem Rechner unter 127.0.0.1 erreichbar.</small>
+              </div>
+            </fieldset>
+
+            <fieldset id="clientForm" disabled>
+              <legend class="sr">Anbindung an die Zentrale</legend>
+              <p class="lead">Lege diesen Rechner in der Zentrale unter <b>Server → Server hinzufügen</b> als lokalen Sammler mit Zertifikat an.</p>
+              <div class="field">
+                <label for="target">Adresse der Zentrale</label>
+                <input id="target" type="text" required autocapitalize="off" spellcheck="false"
+                  placeholder="z. B. zentrale.wache.intern:9443" aria-describedby="targetHelp" />
+                <small id="targetHelp">DNS-Name oder IP aus der Zentrale, ohne https://. Standardport 9443.</small>
+              </div>
+              <div class="field">
+                <label for="identity">Zertifikat für diesen Client</label>
+                <input id="identity" type="file" accept=".zip,application/zip" required aria-describedby="zipHelp" />
+                <small id="zipHelp">Die ZIP-Datei unter <b>Einrichten → Zertifikat erstellen und herunterladen</b> abrufen und ungeöffnet auswählen. Sie enthält einen privaten Schlüssel.</small>
+              </div>
+              <fieldset class="field">
+                <legend>Lokale Quellen</legend>
+                <small>Wähle mindestens eine Quelle. Der Client liest nur Quellen, die auch in der Zentrale aktiv sind.</small>
+                <div id="sources"></div>
+                <p id="sourceHint" class="note" hidden></p>
+              </fieldset>
+            </fieldset>
+            <div class="actions">
+              <button type="button" class="back" id="changeRole">Zurück</button>
+              <button type="submit" class="primary" id="review">Weiter zur Prüfung</button>
+            </div>
+          </form>
+
+          <section id="summary" hidden>
+            <p class="lead">Die Rolle und diese Einstellungen werden auf dem Gerät gespeichert.</p>
+            <dl id="settings"></dl>
+            <p class="note" id="startHint"></p>
+            <div class="actions">
+              <button type="button" class="back" id="edit">Zurück</button>
+              <button type="button" class="primary" id="confirm"></button>
+            </div>
+          </section>
+
+          <section id="done" hidden>
+            <p class="lead" id="result"></p>
+            <p class="note" id="nextSteps"></p>
+            <a class="primary" id="open" hidden>Webverwaltung öffnen <span aria-hidden="true">→</span></a>
+          </section>
+        </div>
+      </div>
+      <p id="error" role="alert" tabindex="-1" hidden></p>
+      <button id="reload" type="button" class="back" hidden>Seite neu laden</button>
+    </main>
+    <footer class="wrap">© 2026 Smart PSA GmbH</footer>
+  </body>
+</html>

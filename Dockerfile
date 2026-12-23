@@ -7,14 +7,16 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download && go mod verify
 
-COPY *.go ./
+COPY *.go VERSION ./
+COPY setupui/ ./setupui/
 COPY internal/ ./internal/
 COPY examples/ ./examples/
 ARG TARGETOS
 ARG TARGETARCH
+ARG REVISION=local
 RUN --network=none --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 GOOS="${TARGETOS}" GOARCH="${TARGETARCH}" \
-    go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w" -o /out/arguswacht .
+    go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w -X main.revision=${REVISION}" -o /out/arguswacht .
 
 FROM alpine:3.23
 LABEL org.opencontainers.image.title="ArgusWacht" \
