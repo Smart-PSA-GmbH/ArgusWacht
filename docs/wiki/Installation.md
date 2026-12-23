@@ -1,7 +1,19 @@
 <!-- Copyright (c) 2026 Smart PSA GmbH -->
 <!-- SPDX-License-Identifier: MIT -->
 
-# Installation als Server oder Client
+# Installation als Zentrale oder Client
+
+## Einrichtung im Browser
+
+Für einen [Release-Kandidaten](Rollout.md) das passende Paket in einen neuen, geschützten und beschreibbaren Ordner entpacken. Das Programm mit `./monitor` oder unter Windows mit `.\monitor.exe` starten. Der Befehl `monitor setup -web 8789` ermöglicht beim ersten Start einen anderen freien Port.
+
+1. Im Browser auf dem Gerät [http://127.0.0.1:8787/](http://127.0.0.1:8787/) öffnen. Mit `admin` und dem Passwort aus `arguswacht-data/private/admin-password.txt` anmelden. Bei einem Pi ohne Bildschirm die lokale Adresse beispielsweise mit `ssh -N -L 8787:127.0.0.1:8787 user@pi` zum Arbeitsplatz weiterleiten. Den Benutzernamen und Hostnamen entsprechend anpassen.
+2. **Zentrale** wählen und die eigene Adresse für Sammler sowie den Port der Webverwaltung bestätigen. Bei **Client** die Adresse der Zentrale, das individuelle ZIP und die gewünschten Quellen angeben. Auf dem Mac steht die Zentrale zur Verfügung.
+3. Nach der Bestätigung startet die gewählte Rolle im Vordergrund. Die Zentrale behält den Zugang der Einrichtung. Beim Client endet die Weboberfläche. Kontakt und erste Daten in der Zentrale kontrollieren.
+
+Weitere Starts mit demselben Programm verwenden die gespeicherte Rolle. Die Webeinrichtung speichert das gesamte Verzeichnis `arguswacht-data/` neben der Programmdatei. Dieses Verzeichnis beim Update behalten. Für [Docker](../docker.md) gelten die HTTPS-Adresse und der Datenpfad im Volume.
+
+## Installation als Systemdienst
 
 Für eine neue Installation auf jedem Rechner das passende Programm starten. Für den Systemdienst auf Linux und macOS `sudo ./monitor install` verwenden. Unter Windows eine administrative PowerShell öffnen und `.\monitor.exe install` aufrufen. Ohne Dienst reicht `./monitor install` oder `.\monitor.exe install` aus einem normalen Benutzerkonto. Wer aus dem Quellcode baut, erstellt das Programm vorab mit `go build -trimpath -o monitor .` bzw. `go build -trimpath -o monitor.exe .`.
 

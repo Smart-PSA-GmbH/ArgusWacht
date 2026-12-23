@@ -28,3 +28,6 @@ admin-password.txt
 *.sqlite-shm
 *.sqlite-journal
 identity-*.zip
+
+/homepage/
+/arguswacht-data/

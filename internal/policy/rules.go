@@ -52,6 +52,19 @@ type RuleSetting struct {
 type Rules map[string]RuleSetting
 
 var ruleCatalog = map[string]Rule{
+	"provider_unavailable": {
+		Group: "Anbieterstatus", Title: "Anbieter meldet eine Störung", DefaultRoute: "messenger",
+		Description: "Einmal bei der ersten Einschränkung oder dem ersten Ausfall auf einer aktivierten Statusseite. Die Meldung kann auch andere Regionen betreffen.",
+	},
+	"provider_escalation": {
+		Group: "Anbieterstatus", Title: "Anbieter bestätigt anhaltende Störung", DefaultRoute: "alarm",
+		ThresholdUnit: "Minuten", DefaultThreshold: 5, Min: 5, Max: 1440,
+		Description: "Die Zentrale prüft alle fünf Minuten. Erst ein neuer Abruf nach der Wartezeit kann den Alarm auslösen. Wartung oder ein fehlgeschlagener Abruf unterbrechen die Frist.",
+	},
+	"provider_recovered": {
+		Group: "Anbieterstatus", Title: "Anbieter meldet wieder Normalbetrieb", DefaultRoute: "local",
+		Description: "Nach einer Störung bestätigt die Statusseite den Normalbetrieb. Wartung und fehlgeschlagene Abrufe lösen keine Meldung aus.",
+	},
 	"server_unavailable": {
 		Group: "Ausfälle · Server", Title: "Server nicht erreichbar", DefaultRoute: "messenger",
 		ThresholdUnit: "Sekunden", DefaultThreshold: 90, Min: 60, Max: 3600,

@@ -31,8 +31,36 @@ func containerCommand(ctx context.Context, args []string, out io.Writer) error {
 	if err != nil || !ip.Is4() || !ip.IsPrivate() || len(args) != 1 {
 		return errors.New("ARGUSWACHT_LAN_IP muss die private IPv4-Adresse des Docker-Hosts enthalten")
 	}
+	requested := os.Getenv("ARGUSWACHT_ROLE")
+	role, err := dockerRole(volume, ip.String(), requested)
+	if err != nil {
+		return err
+	}
 	if args[0] == "healthcheck" {
+		if role == "client" {
+			return checkContainerClient(ctx, volume)
+		}
 		return checkContainer(ctx, volume, ip.String())
+	}
+	if role == "setup" {
+		w := setupWizard{dir: volume, platform: "linux", ip: ip.String(), web: 8788, requested: requested}
+		if err := w.serve(ctx, out); err != nil {
+			return err
+		}
+		role, err = dockerRole(volume, ip.String(), requested)
+		if err != nil {
+			return err
+		}
+	}
+	if role == "client" {
+		c, err := loadInstallation(volume, "linux")
+		if err != nil {
+			return err
+		}
+		return runContainerClient(ctx, volume, c, nil)
+	}
+	if role != "server" {
+		return errors.New("Rolle konnte nicht eingerichtet werden")
 	}
 	password, err := initializeContainer(volume, ip.String())
 	if err != nil {

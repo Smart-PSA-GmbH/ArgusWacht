@@ -40,6 +40,12 @@ Die aktuelle Liste der laufenden Dienste bleibt im Arbeitsspeicher. Bei zusätzl
 
 Für die Ausfallerkennung hält die lokale Datenbank je aktivem Ziel die Kennung der Überwachung, den zuletzt bestätigten Betriebszustand und bei Ausfällen die Zeitpunkte und Meldestufe vor. Einzelne Kontaktmeldungen werden dafür nicht archiviert. Nach der Rückkehr entfällt der Ausfallstatus, nach dem Abschalten auch der gespeicherte Betriebszustand. Bereits erfasste Vorfälle und Versandbelege unterliegen ihren eigenen Aufbewahrungsfristen.
 
+### Öffentliche Statusseiten
+
+Die [Anbieterabfragen](wiki/Anbieterstatus.md) sind einzeln ausgeschaltet. Pro aktivierter Quelle fragt die Zentrale einen fest hinterlegten öffentlichen HTTPS-Endpunkt alle fünf Minuten ab. DNS-Anfragen und Verbindungsdaten wie die öffentliche Quell-IP und der Zeitpunkt können für die beteiligten Betreiber sichtbar sein. Die Anfrage enthält keine internen Dienstnamen, Konten, Einsatzdaten, Anmeldeinformationen oder Protokollzeilen. Beim manuellen Öffnen des Links verbindet sich der Browser direkt mit der Statusseite.
+
+Die Zentrale speichert in `state/providers.json` die aktivierten Kennungen, die Meldestufe und gegebenenfalls den Beginn der Frist. Die Antworttexte werden nicht archiviert. Ausgewählte Komponentennamen bleiben im Arbeitsspeicher. Vorfälle und gegebenenfalls GroupAlarm-Meldungen enthalten den festgelegten Anbieternamen, Zeitpunkt, Regel und technischen Status. Beim Ausschalten der Quelle entfällt ihr aktueller Zustand. Für vorhandene Vorfälle und Versandbelege gelten die jeweiligen Löschfristen.
+
 ### Webanfragen und Anmeldungen getrennt betrachten
 
 Der Client bündelt Anfragen je gelesenem Abschnitt und Kalenderminute. Bei den oben genannten Auffälligkeiten verarbeitet die Zentrale die Adresse auch unterhalb einer Meldeschwelle. Sie bildet für den Vergleich einen HMAC mit einem zufälligen, nur im laufenden Prozess vorliegenden Schlüssel. Die begrenzten Zähler und Vergleichswerte laufen nach zehn Minuten ohne Aktualisierung aus. Vor jeder Auswertung werden abgelaufene Einträge entfernt, bei Inaktivität läuft die Bereinigung alle 15 Sekunden. Ein Neustart verwirft den Webkontext. Die Zustandsdateien der Leser enthalten Dateipositionen, Prüfsummen und während einer Übertragung eine zufällige Kennung für die Wiederaufnahme.

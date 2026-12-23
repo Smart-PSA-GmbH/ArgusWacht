@@ -1552,7 +1552,7 @@ label.profileRow:has(:checked) {
   display: block;
   margin-top: 16px;
 }
-@media (max-width: 1230px) {
+@media (max-width: 1299px) {
   nav svg {
     display: none;
   }
@@ -1560,7 +1560,7 @@ label.profileRow:has(:checked) {
     gap: 14px;
   }
 }
-@media (max-width: 1070px) {
+@media (max-width: 1180px) {
   .top {
     height: auto;
     flex-wrap: wrap;
@@ -1873,15 +1873,16 @@ details[open] > .incidentLine svg {
   background: #edf4fc;
   font-weight: 600;
 }
-@media (min-width: 1071px) {
+@media (min-width: 1181px) {
   .top {
-    gap: 20px;
+    gap: 16px;
   }
   nav {
-    gap: clamp(12px, 1.2vw, 18px);
+    gap: 12px;
   }
   nav a {
-    gap: 6px;
+    font-size: 13px;
+    gap: 5px;
   }
 }
 @media (max-width: 1230px) {
@@ -1975,7 +1976,7 @@ details[open] > .incidentLine svg {
     grid-column: 1 / -1;
   }
 }
-@media (max-width: 700px) {
+@media (max-width: 830px) {
   nav {
     display: flex;
     flex-wrap: wrap;
@@ -1992,5 +1993,83 @@ details[open] > .incidentLine svg {
   #incidentFilters label:nth-of-type(-n + 2),
   #incidentFilters label:nth-of-type(n + 5) {
     grid-column: 1 / -1;
+  }
+}
+
+#providers .heading {
+  flex-wrap: wrap;
+}
+#providerRefresh {
+  margin-left: auto;
+}
+#providerInfo {
+  background: #f7f9fc;
+  color: #475f78;
+  border-bottom: 1px solid var(--line);
+}
+#providerList {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+#providerList li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px 28px;
+  padding: 18px 22px;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+#providerList a {
+  display: inline-block;
+  margin-top: 6px;
+  font-size: 13px;
+}
+#providerList label {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  min-height: 44px;
+  cursor: pointer;
+}
+#providerList[aria-busy="true"] label {
+  opacity: .6;
+  cursor: progress;
+}
+#providerList label:has(input:disabled) {
+  cursor: default;
+}
+.providerName {
+  font-size: 15px;
+}
+.providerScope, .providerDetails:not(:empty), .providerTime:not(:empty) {
+  margin-top: 4px;
+}
+.providerTime {
+  white-space: pre-line;
+}
+#providerError {
+  padding: 12px 22px;
+}
+@media (max-width: 730px) {
+  #providerList li {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 10px;
+    padding: 14px;
+  }
+  #providerList label {
+    grid-area: 1 / 2;
+    min-height: 36px;
+  }
+  #providerList label span {
+    display: none;
+  }
+  .providerReport {
+    grid-column: 1 / -1;
+  }
+  #providerError {
+    padding: 14px;
   }
 }

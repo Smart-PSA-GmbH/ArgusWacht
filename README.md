@@ -1,8 +1,10 @@
 # ArgusWacht
 
-ArgusWacht überwacht Linux- und Windows-Server für Feuerwehren. Die Zentrale läuft im eigenen Netz. Sie erkennt auffällige Anmeldungen, verknüpft Ereignisse über mehrere Dienste hinweg und meldet Server- und Dienstausfälle.
+**100 % Open Source. 0 € Lizenzkosten.** · [MIT-Lizenz](LICENSE)
 
-**[Handbuch](docs/wiki/Home.md) · [GitHub-Wiki](https://github.com/Smart-PSA-GmbH/ArgusWacht/wiki) · [Docker Compose](docs/docker.md) · [Installation als Dienst](docs/wiki/Installation.md)**
+ArgusWacht überwacht die IT eurer Feuerwehr direkt vor Ort. Die Zentrale erkennt auffällige Anmeldungen, verknüpft Ereignisse über mehrere Dienste hinweg und meldet Ausfälle. Ihr könnt weitere Linux- und Windows-Server einbinden, ohne zusätzliche Lizenzen zu kaufen.
+
+**[Handbuch](docs/wiki/Home.md) · [GitHub-Wiki](https://github.com/Smart-PSA-GmbH/ArgusWacht/wiki) · [Release-Kandidaten](docs/wiki/Rollout.md) · [Docker Compose](docs/docker.md) · [Installation als Dienst](docs/wiki/Installation.md)**
 
 ## Lokal ausprobieren
 
@@ -26,10 +28,11 @@ Die Größenangaben sind Startwerte. Die [vollständigen Anforderungen](docs/wik
 
 ## Erste Einrichtung
 
-1. [Zentrale starten](docs/wiki/Home.md#zentrale-starten) und vor der Aktivierung [Datenquellen und Löschfristen prüfen](docs/datenschutz.md).
+1. Beim [ersten Start](docs/wiki/Installation.md#einrichtung-im-browser) **Zentrale** wählen und vor der Aktivierung [Datenquellen und Löschfristen prüfen](docs/datenschutz.md).
 2. Unter **Server → Server hinzufügen** einen [Zielserver einrichten](docs/wiki/Server.md). In der **Übersicht** die gewünschten [Dienste einschalten](docs/wiki/Dienste.md) und den ersten erfolgreichen Abruf prüfen.
 3. [Alarmregeln](docs/wiki/Alarmregeln.md) in der Vorschau prüfen. Bei Bedarf [GroupAlarm](docs/wiki/GroupAlarm.md) für Messenger und Alarm getrennt aktivieren.
 4. Optional ein [Android-Gerät oder iPhone per QR-Code koppeln](mobile/README.md). Die App kann kritische Alarme im WLAN empfangen, wenn GroupAlarm deren Annahme nicht bestätigt. Die iOS-Standardversion benötigt dafür die geöffnete App.
+5. Optional unter [Anbieterstatus](docs/wiki/Anbieterstatus.md) öffentliche Statusmeldungen für die genutzten Leitstellen- und Alarmierungsdienste einschalten.
 
 **Pilotbetrieb.** ArgusWacht liefert Hinweise zur Prüfung. Es sperrt keine Konten oder IP-Adressen. Ein auffälliges Ereignis allein beweist weder einen Angriff noch den Einsatz eines KI-Agenten.
 

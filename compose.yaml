@@ -11,6 +11,7 @@ services:
     stop_grace_period: 30s
     environment:
       ARGUSWACHT_LAN_IP: &lan-ip "${ARGUSWACHT_LAN_IP:?Set ARGUSWACHT_LAN_IP to a private IPv4 address on the Docker host}"
+      ARGUSWACHT_ROLE: "${ARGUSWACHT_ROLE:-}"
       TZ: Europe/Berlin
     ports:
       - host_ip: *lan-ip

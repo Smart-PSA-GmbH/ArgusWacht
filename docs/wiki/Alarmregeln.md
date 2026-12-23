@@ -25,6 +25,10 @@ Die folgenden Beispiele gelten bei unveränderten Vorgaben. Unter [GroupAlarm](G
 | Kritisch | Drei Fehlanmeldungen, erfolgreiche Anmeldung und anschließend eine privilegierte Aktion wie eine Rollenzuweisung | IT-Alarm |
 | Kritisch | Dieselbe verknüpfte Identität greift erfolgreich auf zwei weitere Server und anschließend auf Kubernetes-Secrets zu | IT-Alarm |
 
+## Öffentliche Statusseiten
+
+Für jede aktivierte Quelle unter [Anbieterstatus](Anbieterstatus.md) warnt die Zentrale einmal per Messenger. Bestätigt die Statusseite nach mindestens fünf Minuten die Störung, folgt ein kritischer Alarm. Wartung oder eine nicht auswertbare Antwort unterbrechen die Wartezeit. Die Entwarnung bleibt standardmäßig lokal. Alle drei Versandwege sowie die Wartezeit sind einstellbar.
+
 ## Fehlanmeldungen und dienstübergreifende Folgen
 
 Bei Fehlanmeldungen zählt die Zentrale getrennt nach Server, Dienst, Bereich, Konto, Quell-IP und gegebenenfalls Client-ID. Die Schwellen für den ersten Hinweis und den Brute-Force-Verdacht lassen sich ändern. Die erste muss unter der zweiten liegen. Für einen Brute-Force-Alarm müssen Konto und IP vorliegen. Jede Stufe wird pro Serie für zehn Minuten zusammengefasst. Ein Erfolg beendet die Serie. Die anschließende Erfolgsmeldung wird auch dann ausgelöst, wenn die ersten Fehlversuche gerade aus dem Zeitfenster gefallen sind. Beide Stufen laufen unabhängig von der allgemeinen Versandsperrzeit, auch in der Lernphase und bei manuellen Freigaben. Der Zähler umfasst bis zu 4.096 Ereignisse pro Server im Arbeitsspeicher. Nach einem Neustart stellt die Zentrale die jüngsten Versuche für weiterhin aktive Quellen desselben Servers wieder her.

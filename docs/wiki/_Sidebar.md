@@ -5,6 +5,7 @@
 
 **Einstieg**
 
+- [Rollout und Testpakete](Rollout.md)
 - [Demo](Demo.md)
 - [Anforderungen und Ports](Anforderungen.md)
 - [Docker Compose](../docker.md)
@@ -14,6 +15,7 @@
 
 **Überwachung**
 
+- [Anbieterstatus](Anbieterstatus.md)
 - [SSH und sudo](SSH.md)
 - [Lokale Sammler](Sammler.md)
 - [Dienste und Lesepfade](Dienste.md)

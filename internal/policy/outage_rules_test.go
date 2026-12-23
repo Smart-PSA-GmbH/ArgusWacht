@@ -9,11 +9,14 @@ import (
 )
 
 func TestAvailabilityRulesAndBoundaries(t *testing.T) {
-	for _, prefix := range []string{"server", "service", "web"} {
+	for _, prefix := range []string{"server", "service", "web", "provider"} {
 		t.Run(prefix, func(t *testing.T) {
 			var defaults Rules
 			first, next, recovered := prefix+"_unavailable", prefix+"_escalation", prefix+"_recovered"
-			after, minDelay := 0, 0
+			after, minDelay, maxDelay, minEscalation := 0, 0, 3600, 1
+			if prefix == "provider" {
+				maxDelay, minEscalation = 0, 5
+			}
 			if prefix == "server" {
 				after, minDelay = 90, 60
 			}
@@ -25,7 +28,7 @@ func TestAvailabilityRulesAndBoundaries(t *testing.T) {
 			for _, test := range []struct {
 				code     string
 				min, max int
-			}{{first, minDelay, 3600}, {next, 1, 1440}, {recovered, 0, 0}} {
+			}{{first, minDelay, maxDelay}, {next, minEscalation, 1440}, {recovered, 0, 0}} {
 				for _, delay := range []int{test.min - 1, test.min, test.max, test.max + 1} {
 					setting := RuleSetting{Route: "both", Threshold: delay}
 					r, err := defaults.With(Rules{test.code: setting})

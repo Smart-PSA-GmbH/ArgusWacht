@@ -43,6 +43,7 @@ type localReader struct {
 type collectorGroup struct {
 	dir, server, list, state string
 	cursor                   string
+	onPoll                   func()
 }
 
 func (r localReader) stop() {
@@ -82,6 +83,9 @@ func (g collectorGroup) run(ctx context.Context, log *slog.Logger, ready func())
 		}
 	}()
 	for ctx.Err() == nil {
+		if g.onPoll != nil {
+			g.onPoll()
+		}
 		enabled, err := control.Sources(ctx)
 		if err != nil {
 			if ctx.Err() != nil {

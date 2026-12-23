@@ -7,6 +7,7 @@ const paths = {
   phone: 'M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM10 5h4M11 19h2',
   chat: 'M3 4h18v13H9l-6 4zM7 9h10M7 13h7',
   grid: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
+  cloud: 'M6 19a5 5 0 0 1-.7-9.95A7 7 0 0 1 19 10a4.5 4.5 0 0 1-1 9z',
   log: 'M8 6h13M8 12h13M8 18h13M3 6h.5M3 12h.5M3 18h.5',
   bell: 'M19 11a7 7 0 0 0-14 0c0 3-1 5-2 6h18c-1-1-2-3-2-6M10 21h4M12 2v2',
   server: 'M3 3h18v7H3zM3 14h18v7H3zM6 6.5h2M6 17.5h2',
@@ -52,6 +53,7 @@ function icon(name, size = 17) {
 document.querySelectorAll('[data-icon]').forEach((x) => x.prepend(icon(x.dataset.icon)));
 const serviceNames = {
   server: 'Serverkontakt',
+  provider: 'Anbieterstatus',
   ssh: 'SSH',
   rdp: 'RDP',
   interactive: 'Konsole',
@@ -73,6 +75,11 @@ const serviceNames = {
 };
 const service = (s) => (Object.hasOwn(serviceNames, s) ? serviceNames[s] : s?.startsWith('unit.') ? s.slice(5) : s || '–');
 const statuses = {
+  operational: 'In Betrieb',
+  degraded: 'Eingeschränkt',
+  outage: 'Ausfall gemeldet',
+  maintenance: 'Wartung',
+  recovered: 'Wieder in Betrieb',
   online: 'Online',
   partial: 'Teilweise',
   missing: 'Fehlt',
@@ -87,6 +94,7 @@ const statuses = {
 };
 const titles = {
   network: 'Server & Zugänge',
+  providers: 'Anbieterstatus',
   overview: 'Systemüberwachung',
   learning: 'Lokale Verhaltensanalyse',
   events: 'Ereignisse',
@@ -129,6 +137,7 @@ function route() {
   $('overview').hidden = page !== 'overview';
   $('groupalarm').hidden = page !== 'groupalarm';
   $('network').hidden = page !== 'network';
+  $('providers').hidden = page !== 'providers';
   $('rules').hidden = page !== 'rules';
   $('learning').hidden = page !== 'learning';
   $('incidents').hidden = page !== 'incidents';
@@ -141,9 +150,11 @@ function route() {
     else a.removeAttribute('aria-current');
   });
   if (page === 'learning') loadLearning();
+  if (page === 'providers') loadProviders();
+  else providerRequest?.abort();
   if (page === 'incidents' && state) loadIncidents();
   else stopIncidents();
-  $('clock').hidden = page === 'learning' || page === 'incidents';
+  $('clock').hidden = page === 'learning' || page === 'incidents' || page === 'providers';
   lastLogs = '';
   resetFlows();
   resetMobile();
@@ -171,6 +182,7 @@ async function refresh() {
     $('clock').textContent = 'Aktualisiert um ' + formatTime(Date.now()) + ' Uhr';
     render();
     if (!previous && page === 'incidents') loadIncidents();
+    if (!previous && page === 'providers') loadProviders();
   } catch (err) {
     $('error').hidden = false;
     $('error').textContent = 'Daten konnten nicht aktualisiert werden. Die Anzeige kann veraltet sein.';
@@ -832,7 +844,8 @@ function show(entry) {
   };
   for (const [k, v] of Object.entries(labels)) {
     if (entry[k] == null || entry[k] === '' || entry[k]?.length === 0) continue;
-    facts.append(node('dt', '', v), node('dd', '', fact(k, entry[k])));
+    const key = entry.service === 'provider' && (k === 'result' || k === 'action') ? 'status' : k;
+    facts.append(node('dt', '', v), node('dd', '', k === 'service' ? service(entry[k]) : fact(key, entry[k])));
   }
   const id = entry.incident_id || entry.payload?.incident_id || entry.event_id;
   const previews = new Map();
@@ -1126,6 +1139,117 @@ document.addEventListener('visibilitychange', () => {
   else loadMobile();
 });
 window.addEventListener('pagehide', resetMobile);
+
+// The browser polls the local snapshot only. The central server schedules external checks.
+let providerRequest;
+const providerClasses = {
+  disabled: 'info', unknown: 'info', operational: 'online',
+  degraded: 'hintTag', outage: 'risk', maintenance: 'flow',
+};
+
+function providerRow(row, item, revision, demo) {
+  row.querySelector('.providerName').textContent = item.name;
+  row.querySelector('.providerScope').textContent = item.scope;
+  const link = row.querySelector('a');
+  link.hidden = true;
+  link.removeAttribute('href');
+  if (!demo && /^https:\/\//i.test(item.url)) {
+    link.href = item.url;
+    if (link.protocol === 'https:' && link.hostname && !link.username && !link.password) {
+      link.setAttribute('aria-label', item.name + ' · Statusseite in neuem Tab öffnen');
+      link.hidden = false;
+    }
+  }
+  const status = !item.enabled ? 'disabled' :
+    item.failed || !Object.hasOwn(providerClasses, item.status) ? 'unknown' : item.status;
+  const badge = row.querySelector('.tag');
+  badge.className = 'tag ' + providerClasses[status];
+  badge.textContent = statuses[status];
+  const details = row.querySelector('.providerDetails');
+  details.textContent = '';
+  const times = [];
+  if (item.enabled) {
+    if (item.failed) details.textContent = 'Abruf fehlgeschlagen. Ob eine Störung vorliegt, ist offen.';
+    else if (!item.checked_at) details.textContent = 'Erste Abfrage steht aus';
+    else if (item.affected?.length) details.textContent = 'Betroffen · ' + item.affected.join(', ');
+    if (item.checked_at) times.push('Abfrage · ' + new Date(item.checked_at).toLocaleString('de-DE'));
+    if (item.updated_at && item.updated_at !== item.checked_at)
+      times.push('Zuletzt erfolgreich · ' + new Date(item.updated_at).toLocaleString('de-DE'));
+  }
+  row.querySelector('.providerTime').textContent = times.join('\n');
+  const control = row.querySelector('input');
+  control.setAttribute('aria-label', item.name + ' · Status abfragen');
+  control.checked = item.enabled;
+  control.disabled = demo;
+  control.onchange = () => {
+    const enabled = control.checked;
+    control.checked = item.enabled;
+    if (demo) return;
+    if (enabled && (state.config.enabled || state.config.messenger_enabled) &&
+      !confirm('Auch eine bereits laufende Störung bei ' + item.name + ' kann über GroupAlarm gemeldet werden. Statusabfrage einschalten?')) return;
+    loadProviders({ revision, id: item.id, enabled });
+  };
+}
+
+function showProviders(data) {
+  const demo = data.demo || state.config.demo;
+  const list = $('providerList');
+  const active = data.providers.filter(p => p.enabled).length;
+  $('providerCount').textContent = active + ' von ' + data.providers.length + ' aktiv';
+  $('providerNotice').textContent = demo
+    ? 'Demo mit Beispieldaten. Die Schalter sind gesperrt. Es erfolgen keine externen Abfragen.'
+    : 'Alle Abfragen sind anfangs ausgeschaltet. Pro aktivierter Quelle ruft die Zentrale alle ' +
+      data.interval_seconds / 60 + ' Minuten den öffentlichen Status per HTTPS ab, auch im Vorschaumodus. ' +
+      'Der Anbieter sieht dabei die öffentliche IP-Adresse des Anschlusses. Lokale Protokolle und Zugangsdaten bleiben vor Ort.';
+  // Keep the focused switch or link in place while the status changes.
+  data.providers.forEach((item, index) => {
+    if (!list.children[index]) list.append($('providerTemplate').content.cloneNode(true));
+    providerRow(list.children[index], item, data.revision, demo);
+  });
+  while (list.children.length > data.providers.length) list.lastElementChild.remove();
+  $('providerError').hidden = true;
+}
+
+async function loadProviders(change) {
+  if (page !== 'providers' || !state || document.hidden) return;
+  if (!change && providerRequest && !providerRequest.signal.aborted) return;
+  if (change && (state.config.demo || $('providerList').getAttribute('aria-busy') === 'true')) return;
+  providerRequest?.abort();
+  const controller = new AbortController();
+  providerRequest = controller;
+  const options = { headers: { 'X-Monitor': '1' }, mode: 'same-origin', redirect: 'error', signal: controller.signal };
+  $('providerRefresh').disabled = true;
+  if (change) {
+    options.method = 'POST';
+    options.headers['Content-Type'] = 'application/json';
+    options.body = JSON.stringify(change);
+    $('providerList').setAttribute('aria-busy', 'true');
+    $('providerCount').textContent = 'Wird gespeichert …';
+  }
+  try {
+    const data = await request('/api/providers', options);
+    if (controller.signal.aborted) return;
+    showProviders(data);
+    if (change) toast(change.enabled ? 'Statusabfrage eingeschaltet' : 'Statusabfrage ausgeschaltet');
+  } catch (error) {
+    if (controller.signal.aborted) return;
+    $('providerList').replaceChildren();
+    $('providerCount').textContent = 'Stand unbekannt';
+    $('providerError').textContent = change
+      ? 'Änderung nicht bestätigt. ' + error.message + ' Bitte den aktuellen Stand erneut abrufen.'
+      : 'Die Zentrale konnte den Anbieterstatus nicht liefern. Die Anzeige wird automatisch erneut geladen.';
+    $('providerError').hidden = false;
+  } finally {
+    if (providerRequest === controller) {
+      providerRequest = null;
+      $('providerList').removeAttribute('aria-busy');
+      $('providerRefresh').disabled = false;
+    }
+  }
+}
+$('providerRefresh').onclick = () => loadProviders();
+document.addEventListener('visibilitychange', () => loadProviders());
+setInterval(loadProviders, 15000);
 
 const alarmFlow = {
   field: 'endpoint',
@@ -1437,7 +1561,7 @@ $('ruleForm').onsubmit = async (event) => {
 
 function render() {
   const c = state.config;
-  $('mode').hidden = false;
+  $('mode').hidden = page === 'providers' && !c.demo;
   const channels = [c.enabled ? 'Alarm' : '', c.messenger_enabled ? 'Messenger' : '']
     .filter(Boolean)
     .join(' + ');
@@ -1455,6 +1579,7 @@ function render() {
       sources +
       (sources === 1 ? ' eingerichtete Quelle' : ' eingerichtete Quellen'),
     network: 'Zugänge einrichten, Prüfverfahren wählen und die Überwachung starten.',
+    providers: 'Öffentliche Meldungen der Anbieter. Prüfe deinen eigenen Zugang bei Bedarf vor Ort.',
     learning: 'Prüfe, welche Zugriffe auf deinen Servern üblich sind.',
     events: 'Bis zu 300 Meldungen aus der letzten Stunde. Einträge öffnen für Details.',
     incidents: 'Durchsuche lokale Aufzeichnungen und öffne einen Eintrag für den zeitlichen Verlauf.',
@@ -1462,7 +1587,7 @@ function render() {
     groupalarm: 'Alarm-Flow, Messenger-Warnungen und lokale Alarmierung einrichten.',
   }[page];
   $('sendState').textContent = channels || 'Vorschau';
-  if (page === 'learning') return;
+  if (page === 'learning' || page === 'providers') return;
   if (page === 'incidents') return suggestIncidentHosts();
   if (page === 'rules') return renderRules();
   if (page === 'network') accessList();
@@ -2667,6 +2792,7 @@ function deliveryText(value) {
 function incidentTitle(item) {
   return state?.config.rules?.find((r) => r.code === item.rule)?.title ||
     item.reason || item.rule ||
+    (item.service === 'provider' && fact('status', item.result || item.action)) ||
     (Object.hasOwn(incidentResults, item.result) ? incidentResults[item.result] : item.result) ||
     item.action || 'Ereignis';
 }
@@ -2793,7 +2919,7 @@ async function loadIncidentHistory(row) {
       time.dateTime = item.at;
       time.title = new Date(item.at).toLocaleString('de-DE');
       line.append(time, incidentRisk(item), node('span', '', [entry.linked && item.host, entry.linked && item.account,
-        service(item.service), webSources.includes(item.service) ? item.scope : item.action, item.ip].filter(Boolean).join(' · ')),
+        service(item.service), webSources.includes(item.service) ? item.scope : fact('status', item.action), item.ip].filter(Boolean).join(' · ')),
         node('span', '', (current ? 'Auswahl · ' : '') + incidentTitle(item)));
       list.append(line);
     }

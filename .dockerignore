@@ -3,6 +3,10 @@
 
 # Only send server sources, embedded resources and license notices to the builder.
 **
+!VERSION
+!setupui/index.html
+!setupui/setup.js
+!setupui/setup.css
 !go.mod
 !go.sum
 !LICENSE

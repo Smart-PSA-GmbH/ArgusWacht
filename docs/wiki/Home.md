@@ -7,6 +7,8 @@ ArgusWacht wertet Anmeldungen, Anwendungsereignisse und Ausfälle im eigenen Net
 
 **Zum Ausprobieren** genügt die [lokale Demo](Demo.md). Sie zeigt Beispieldaten ohne Verbindung zu Zielservern oder GroupAlarm.
 
+Für eine Testinstallation mit fertigen Paketen sind die [Paketwahl, Abnahme und Wiederherstellung](Rollout.md) beschrieben.
+
 ## Zentrale starten
 
 Zuerst die [Anforderungen und Netzwerkverbindungen](Anforderungen.md) und die [Datenschutz-Checkliste](../datenschutz.md) durchgehen. Anschließend einen Installationsweg wählen.
@@ -14,6 +16,7 @@ Zuerst die [Anforderungen und Netzwerkverbindungen](Anforderungen.md) und die [D
 | Gewünschter Betrieb | Anleitung | Webverwaltung beim ersten Start |
 | --- | --- | --- |
 | Container auf einem Server, einer VM oder einem Raspberry Pi | [Docker Compose](../docker.md) | HTTPS auf der privaten Host-IP, Port 8788 |
+| Native Testinstallation im Vordergrund | [Webeinrichtung](Installation.md#einrichtung-im-browser) | Lokal auf dem Server, Port 8787 |
 | Systemdienst unter Linux, Windows oder macOS | [Installationsassistent](Installation.md) | Lokal auf dem Server, Port 8787 |
 | Manueller Start aus dem Quellcode | [Zentrale manuell starten](Server.md#zentrale-manuell-starten) | Lokal auf dem Server, Port 8787 |
 | Server und Freigaben als Datei pflegen | [Statische Serverliste](Serverliste.md) | [Lokale Verwaltung oder HTTPS im LAN](Serverliste.md#verwaltung-im-lan-für-die-manuelle-einrichtung) |
@@ -28,6 +31,7 @@ Die Befehle mit `go`, `examples/` oder `docker compose` beziehen sich auf das [P
 
 | Welche Quelle soll hinzukommen? | Anleitung |
 | --- | --- |
+| Statusmeldungen der Anbieter von Leitstellen- und Alarmierungssoftware | [Anbieterstatus und Quellenliste](Anbieterstatus.md) |
 | SSH, sudo, Windows-Anmeldungen, Fail2Ban und IPBan | [SSH-Schlüssel und sudo](SSH.md#ssh-schlüssel-und-sudo-unter-linux) · [Sammler je Quelle](Sammler.md#einzelne-sammler) |
 | Nginx oder Apache hinter einem Proxy | [Webprotokolle und Besucheradresse](../web-monitoring.md) |
 | Anwendung oder Identitätsdienst | [Anwendungsereignisse und Keycloak](Anwendungen-und-Keycloak.md) |

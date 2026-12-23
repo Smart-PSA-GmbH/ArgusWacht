@@ -1,12 +1,12 @@
-# ArgusWacht Server mit Docker Compose
+# ArgusWacht mit Docker Compose
 
-Die Zentrale läuft als Linux-Container auf AMD64 und ARM64. Ein bestehender Server, eine VM oder ein Raspberry Pi mit 64-Bit-Linux können den Container betreiben. Der Windows- oder Linux-Client bleibt bei Bedarf ein Dienst auf dem zu überwachenden Rechner. Für Direktzugriff über SSH genügt die Zentrale.
+Das Image für AMD64 und ARM64 läuft auf einem Linux-Host, einer VM oder einem Raspberry Pi mit 64-Bit-Linux. Eine neue Instanz fragt im Browser nach **Zentrale** oder **Client**. Der Compose-Dienst heißt in beiden Rollen `server`, damit bestehende Installationen ihr bisheriges Volume weiterverwenden. Für Systemanmeldungen und die Diensteliste den [nativen Client](wiki/Installation.md) oder [SSH](wiki/SSH.md) einsetzen.
 
 ## Erster Start
 
 Vorausgesetzt sind Docker Engine mit BuildKit und das Compose-Plugin, eine feste private IPv4-Adresse des Hosts, eine korrekte Systemzeit und freie TCP-Ports 8788, 9443 und 9643. Für den ersten Build werden die Basis-Images, Alpine-Pakete und Go-Module benötigt.
 
-Im Projektverzeichnis ausführen. `192.168.10.20` durch die Adresse des Docker-Hosts im Verwaltungsnetz ersetzen. Für spätere Compose-Aufrufe kann der Wert als `ARGUSWACHT_LAN_IP=192.168.10.20` in einer lokalen `.env` stehen. Keine Kennwörter oder Trigger-URLs dort ablegen.
+Für ein [fertiges Release-Paket](wiki/Rollout.md) die mitgelieferte `START.md` verwenden. Die folgenden Befehle bauen das Image direkt im Projektverzeichnis. `192.168.10.20` durch die Adresse des Docker-Hosts im Verwaltungsnetz ersetzen. Für spätere Compose-Aufrufe kann der Wert als `ARGUSWACHT_LAN_IP=192.168.10.20` in einer lokalen `.env` stehen. Keine Kennwörter oder Trigger-URLs dort ablegen.
 
 ```sh
 export ARGUSWACHT_LAN_IP=192.168.10.20
@@ -28,7 +28,25 @@ Das Passwort nur in einem geschützten Terminal abrufen. Der Benutzername lautet
 docker compose exec -T server cat private/admin-password.txt
 ```
 
-Unter **Server** die Zielsysteme anlegen. Unter **GroupAlarm** die beiden Flows einrichten. Für den [lokalen Alarmempfang](../mobile/README.md) die App separat einschalten und pro Gerät einen QR-Code erzeugen. Das neue Volume enthält zunächst keine bestehenden Ziele oder Trigger. Der Start übernimmt keine Daten einer anderen Installation auf dem Host.
+Im Assistenten die Rolle bestätigen. Bei einer bestehenden Docker-Zentrale entfällt die Abfrage. Mit `ARGUSWACHT_ROLE=server` startet ein leeres Volume direkt als Zentrale. Der Wert `client` begrenzt die Auswahl auf den Client und erfordert weiterhin die Kopplung im Browser. Ein nachträglicher Rollenwechsel über die Umgebungsvariable ist ausgeschlossen.
+
+Als Zentrale unter **Server** die Zielsysteme anlegen. Unter **GroupAlarm** die beiden Flows einrichten. Für den [lokalen Alarmempfang](../mobile/README.md) die App separat einschalten und pro Gerät einen QR-Code erzeugen. Das neue Volume enthält zunächst keine bestehenden Ziele oder Trigger. Der Start übernimmt keine Daten einer anderen Installation auf dem Host.
+
+## Docker als Client
+
+Für einen Client ein eigenes Projekt auf dem Zielhost verwenden. Für die Beispiele das Verzeichnis mit genau den vorgesehenen Exporten vorab anlegen. Es muss für UID 10001 zugänglich sein. Die Volumes unterschiedlicher Instanzen dürfen sich nicht überschneiden.
+
+```sh
+export ARGUSWACHT_LAN_IP=192.168.10.21
+export ARGUSWACHT_EXPORT_DIR=/var/log/smart-psa
+export ARGUSWACHT_ROLE=client
+docker compose -f compose.yaml -f compose.client.yaml config --quiet
+docker compose -f compose.yaml -f compose.client.yaml up -d --build
+```
+
+Der [Zusatz für Compose](../compose.client.yaml) bindet das Exportverzeichnis schreibgeschützt ein. Darin können `docker.jsonl`, `keycloak.jsonl`, `kubernetes.jsonl` und `applications.jsonl` liegen. Für Mosquitto oder Webserver weitere dedizierte Verzeichnisse schreibgeschützt an den [festen Lesepfaden](wiki/Dienste.md#feste-lesepfade) bereitstellen. Für Nginx oder Apache müssen Zugriffs- und Fehlerprotokoll lesbar sein. Bei Einzeldateibindungen nach einer Rotation den Container neu erstellen. Das gesamte Logverzeichnis des Hosts und der Docker-Socket werden nicht benötigt.
+
+Auf der Zentrale als Zielplattform Linux und die tatsächlich bereitgestellten Quellen auswählen. Im Client-Assistenten Adresse und persönliches Zertifikat-ZIP der Zentrale eintragen. Nur lesbare, schreibgeschützte Quellen sind auswählbar. Nach der Einrichtung endet der Webzugang des Clients und dessen vorübergehende Zugangsdaten werden entfernt. Nur die ausgehende Verbindung zur Zentrale ist dann erforderlich. Bei der Aktualisierung wieder beide Compose-Dateien verwenden, damit die Freigaben erhalten bleiben.
 
 ## Netzwerk
 
@@ -48,7 +66,8 @@ Der Server läuft mit UID/GID 10001, schreibgeschütztem Root-Dateisystem und oh
 
 | Pfad im Volume | Inhalt |
 | --- | --- |
-| `private/` | Adminpasswort, Zertifikate, Schlüssel und optionale lokale Konfiguration |
+| `installation.json` | Nach Abschluss der Webeinrichtung die gewählte Rolle und Verbindungsdaten |
+| `private/` | Zertifikate und Schlüssel, auf der Zentrale zusätzlich Adminpasswort und optionale lokale Konfiguration |
 | `state/` | Server, Regeln, Versandziele, SQLite-Archiv, Profile, Versandbelege und App-Kopplungen |
 
 Die Regeln und lokalen Verhaltensprofile sind auch ohne Modell-Dateien nutzbar. Eigene Modelle und Trainingsdaten können als `private/model.json` und `private/training.txt` ergänzt werden. Für den Verzeichnisabgleich gibt es `private/directory.json`. Die Dateien müssen für UID 10001 lesbar sein. Nach Änderungen den Dienst neu starten. Die synthetischen Beispieldaten im Programm sind für die Demo vorgesehen.
@@ -61,7 +80,7 @@ docker compose ps
 docker compose exec -T server arguswacht healthcheck
 ```
 
-Die Prüfung verbindet sich intern mit der Webverwaltung, prüft das Zertifikat und erwartet die Anmeldeaufforderung. Sie prüft keine externen Versandwege. Nach dem Update zusätzlich den Empfang von den angeschlossenen Clients und die App-Verbindungen kontrollieren.
+Während der Einrichtung und bei der Zentrale prüft der Healthcheck die HTTPS-Anmeldeaufforderung mit Zertifikatsprüfung. Beim Client prüft er lokal, ob der Sammler weiterläuft. Kontakt zur Zentrale und Vollständigkeit der Daten gesondert prüfen. Sie prüft keine externen Versandwege. Nach dem Update zusätzlich den Empfang von den angeschlossenen Clients und die App-Verbindungen kontrollieren.
 
 ## Image für beide Architekturen
 

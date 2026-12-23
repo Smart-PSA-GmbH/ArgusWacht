@@ -1,0 +1,28 @@
+# Copyright (c) 2026 Smart PSA GmbH
+# SPDX-License-Identifier: MIT
+
+# Combine with compose.yaml for a Docker client on a Linux host.
+# Set ARGUSWACHT_EXPORT_DIR to a dedicated host directory containing only
+# selected exports readable by UID 10001, including after log rotation.
+# The files can be docker.jsonl, kubernetes.jsonl, keycloak.jsonl or
+# applications.jsonl. Start the wizard with this override already in use.
+services:
+  server:
+    volumes:
+      - type: bind
+        source: ${ARGUSWACHT_EXPORT_DIR:?Set the absolute host path for the selected exports}
+        target: /var/log/smart-psa
+        read_only: true
+        bind:
+          create_host_path: false
+      # Optional additional read-only binds. For web logs, provide both
+      # access.log and error.log. Keep .1 files alongside the active logs.
+      # - type: bind
+      #   source: /var/log/nginx
+      #   target: /var/log/nginx
+      #   read_only: true
+      #   bind:
+      #     create_host_path: false
+      # Use the same pattern for /var/log/apache2 and /var/log/mosquitto.
+      # For Fail2Ban bind /var/log/fail2ban.log individually. Recreate the
+      # client after replacement of a single-file bind to follow the new file.
