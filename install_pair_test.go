@@ -53,7 +53,7 @@ func TestInstallationPairing(t *testing.T) {
 				show("01234567")
 				return data, nil
 			}
-			if err := installWithPairing(args, strings.NewReader(input), &out, platform, join); err != nil {
+			if err := installWithPairing(args, strings.NewReader(input), &out, platform, join, nil); err != nil {
 				t.Fatal(err, out.String())
 			}
 			text := out.String()
@@ -93,7 +93,7 @@ func TestInstallationPairingRejectsBeforeContact(t *testing.T) {
 			return nil, nil
 		}
 		root := filepath.Join(t.TempDir(), "client")
-		if err := installWithPairing(append([]string{"-out", root}, args...), strings.NewReader(""), io.Discard, "linux", join); err == nil {
+		if err := installWithPairing(append([]string{"-out", root}, args...), strings.NewReader(""), io.Discard, "linux", join, nil); err == nil {
 			t.Fatal("accepted", args)
 		}
 		if _, err := os.Stat(root); !errors.Is(err, os.ErrNotExist) {
@@ -111,7 +111,7 @@ func TestInstallationPairingCanceled(t *testing.T) {
 		show("01234567")
 		return nil, rejected
 	}
-	err := installWithPairing(args, strings.NewReader(""), io.Discard, "linux", join)
+	err := installWithPairing(args, strings.NewReader(""), io.Discard, "linux", join, nil)
 	if !errors.Is(err, rejected) {
 		t.Fatal("rejection not propagated", err)
 	}

@@ -44,6 +44,14 @@
         </div>
         <span id="mode" class="pill" hidden></span>
       </div>
+      <aside class="card" id="clientNotice" hidden>
+        <div role="status">
+          <strong id="clientNoticeTitle" tabindex="-1"></strong>
+          <div class="minor" id="clientNoticeHelp"></div>
+        </div>
+        <button type="button" class="textAction" id="clientNoticeAction"></button>
+        <button type="button" class="iconBtn" id="dismissClientNotice" data-icon="close" aria-label="Hinweis schließen"></button>
+      </aside>
       <section id="overview" class="columns">
         <article class="card">
           <div class="heading">
@@ -80,6 +88,13 @@
         <div class="heading">
           <h2 data-icon="server">Server im Netzwerk</h2>
           <button class="primary addServer" type="button">+ Server hinzufügen</button>
+        </div>
+        <div id="clientRequests" hidden>
+          <div>
+            <label for="allowClients">Neue Clientanfragen zulassen</label>
+            <div class="minor" id="requestHelp" role="status"></div>
+          </div>
+          <input type="checkbox" class="switch" id="allowClients" role="switch" aria-describedby="requestHelp" />
         </div>
         <div id="accessList"></div>
         <div class="hint" data-icon="info" id="networkHelp"></div>
@@ -845,6 +860,23 @@
       <div class="inner">
         <dl id="facts"></dl>
         <div id="payload" hidden></div>
+      </div>
+    </dialog>
+    <dialog id="clientRequest" role="alertdialog" aria-labelledby="requestTitle" aria-describedby="requestCheck">
+      <div class="heading">
+        <h2 id="requestTitle" tabindex="-1" autofocus data-icon="server">Neue Clientanfrage</h2>
+        <button type="button" class="textAction" id="reviewLater">Später prüfen</button>
+      </div>
+      <div class="inner">
+        <dl id="requestFacts"></dl>
+        <div class="pairingCode" id="requestCode"></div>
+        <p id="requestCheck"></p>
+        <p id="requestNext"></p>
+        <p id="requestError" role="alert" hidden></p>
+        <div class="actions">
+          <button type="button" class="danger" id="rejectClient">Ablehnen</button>
+          <button type="button" class="primary" id="acceptClient">Annehmen</button>
+        </div>
       </div>
     </dialog>
     <div id="toast" role="status" hidden></div>

@@ -63,6 +63,10 @@ case ${1:-} in
 ./install.sh [--no-service] [Optionen für monitor install]
 ./install.sh --uninstall
   Ohne Optionen richtet der Assistent eine Zentrale oder einen Client ein.
+  -request -server ADRESSE
+                   Neue Clientanfrage an die Zentrale senden. Nummer dort
+                   vergleichen und annehmen, danach hier bestätigen.
+  -name ALIAS      Bei einer Clientanfrage einen eigenen Namen verwenden.
   -pair ADRESSE    Client mit der Kopplungsadresse aus der Zentrale einrichten
                    und die angezeigte Nummer dort vergleichen und bestätigen.
   -sources native  Für Linux-Clients nur Systemanmeldungen und Diensteliste wählen.

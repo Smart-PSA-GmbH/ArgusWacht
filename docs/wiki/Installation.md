@@ -15,7 +15,7 @@ Weitere Starts mit demselben Programm verwenden die gespeicherte Rolle. Die Webe
 
 ## Aus dem Quellcode installieren
 
-Auf Linux mit systemd oder macOS (jeweils AMD64 oder ARM64) im eigenen Benutzerkonto beginnen. Bei einem vorhandenen Klon reicht der letzte Befehl im Projektordner. Für einen **Client** den Rechner zuerst [in der Zentrale anlegen](#zuerst-den-server-einrichten).
+Auf Linux mit systemd oder macOS (jeweils AMD64 oder ARM64) im eigenen Benutzerkonto beginnen. Bei einem vorhandenen Klon reicht der letzte Befehl im Projektordner. Ein neuer Linux-Client kann die [Aufnahme direkt anfragen](#client-per-nummer-koppeln).
 
 ```sh
 git clone https://github.com/Smart-PSA-GmbH/ArgusWacht.git
@@ -29,7 +29,21 @@ Für den ersten Build braucht ihr Internetzugriff auf die Go-Module. Bei fehlend
 
 ## Client per Nummer koppeln
 
-Der Terminal-Installer unter Linux und Windows kann einen neuen Client ohne Dateitransfer einrichten. Zentrale und Installer müssen die Kopplung unterstützen. Vor dem ersten Build auf langsameren Rechnern zunächst `./install.sh` starten und **2 Client** wählen. Dann läuft die Wartezeit für den Download und den Build außerhalb der fünf Minuten.
+### Neuen Rechner direkt anmelden
+
+Mit dem Terminal-Installer unter Linux oder Windows kann ein neuer Rechner seine Aufnahme selbst anfragen. Beide Seiten brauchen eine Version mit dieser Funktion. Die Zentrale muss laufen und ihr Client-Port muss erreichbar sein.
+
+1. Auf dem Zielrechner `./install.sh` starten, mit einem fertigen Paket `sudo ./monitor install` oder unter Windows in einer administrativen PowerShell `.\monitor.exe install`. **2 Client** wählen und die IP oder den DNS-Namen aus der Zentrale eingeben, z. B. `10.40.0.10`. Der Standardport ist 9443.
+2. In der angemeldeten Webverwaltung **Server → Neue Clientanfragen zulassen** einschalten. Der Schalter ist normalerweise aus. Die Freigabe gilt für einen Rechner und endet spätestens nach fünf Minuten, einschließlich beider Bestätigungen.
+3. Am Client den ZIP-Pfad leer lassen und Enter drücken. Quellen, Dienstkonto und Installationsordner wählen. Die Voreinstellung `native` umfasst Systemanmeldungen und die Diensteliste. Für eigene JSON-Anwendungen den Server vorher mit seinen Anwendungen einrichten und den nächsten Abschnitt verwenden.
+4. Die Anfrage erscheint in der geöffneten Zentrale auch auf anderen Reitern. Rechnername, Alias, Betriebssystem, Quell-IP und Quellen prüfen. Der Client gibt die Angaben bis auf die von der Zentrale beobachtete IP selbst an. **Alle acht Ziffern mit dem Terminal vergleichen.** Unbekannte Anfragen und abweichende Nummern ablehnen. Bei Übereinstimmung **Annehmen** anklicken und im Terminal mit `j` bestätigen.
+5. Die Zentrale speichert den Server und sein öffentliches Clientzertifikat. Der private Schlüssel bleibt auf dem Client. Mit `native` erscheint eine einmalige Liste der laufenden Dienste. Erst den Dienst mit dem angezeigten Befehl starten, dann die Überwachung in der Zentrale einschalten und den ersten Kontakt prüfen. Zusätzliche Quellen bleiben bis zur jeweiligen Freigabe aus.
+
+Die Meldung erscheint in der Webverwaltung. Sie löst keine externe Alarmierung aus. Bei Abbruch vor der zweiten Bestätigung wird kein Server angelegt. Für einen neuen Versuch die Freigabe wieder öffnen. Ein bereits verwendeter Alias ist gesperrt. Bei einer Neuinstallation den bestehenden Server gezielt koppeln. Für einen anderen Rechner einen eigenen Namen wählen, etwa mit `./install.sh -request -server 10.40.0.10 -name keller`. Bei einem Hostnamen wie `localhost` schlägt der Installer automatisch einen Alias mit Zufallskennung vor.
+
+### Bereits angelegten Rechner koppeln
+
+Mit diesem Weg legt die Zentrale den Alias und die Quellen fest. Vor dem ersten Build auf langsameren Rechnern zunächst `./install.sh` starten und **2 Client** wählen. So bleibt die Wartezeit für Download und Build außerhalb der fünf Minuten.
 
 1. In der Zentrale unter **Server → Einrichten** am vorgesehenen Rechner **Kopplung starten** wählen. Pro Zentrale kann jeweils eine Kopplung für fünf Minuten offen sein.
 2. Im bereits geöffneten Installer die vollständige **Kopplungsadresse** aus der Zentrale einfügen. Alternativ den angezeigten Befehl für `./install.sh` oder Windows PowerShell kopieren. Der Befehl enthält die Adresse der Zentrale, ihren CA-Fingerabdruck, den Alias, eine zeitlich begrenzte Kennung und die ausgewählten Quellen. Bei einer fertigen Linux-Programmdatei `sudo ./monitor install` starten, **Client** wählen und die Kopplungsadresse einfügen.
@@ -41,7 +55,7 @@ Die Zentrale speichert das öffentliche Clientzertifikat. Bei **Client neu koppe
 
 ### Linux-Client für SSH, sudo und die Diensteliste
 
-Im Projektordner `./install.sh -sources native` aufrufen. **2 Client** wählen und die Kopplungsadresse einfügen. Für den ZIP-Weg die Serveradresse mit Port und danach den vollständigen Pfad zur ungeöffneten ZIP-Datei eingeben, etwa `/home/benutzer/identity-wache-1.zip`. Die Quellenauswahl ist damit erledigt. **1 Eigenes Dienstkonto** wählen und den vorgeschlagenen Ordner bestätigen. Nach erfolgreicher Registrierung den Dienst starten und prüfen.
+Im Projektordner `./install.sh -sources native` aufrufen. **2 Client** wählen, die Adresse der Zentrale eingeben und bei geöffneter Freigabe den ZIP-Pfad mit Enter überspringen. Für einen bestehenden Server die Kopplungsadresse einfügen. Für den ZIP-Weg die Serveradresse mit Port und danach den vollständigen Pfad zur ungeöffneten ZIP-Datei eingeben, etwa `/home/benutzer/identity-wache-1.zip`. Die Quellenauswahl ist damit erledigt. **1 Eigenes Dienstkonto** wählen und den vorgeschlagenen Ordner bestätigen. Nach erfolgreicher Registrierung den Dienst starten und prüfen.
 
 ```sh
 sudo systemctl daemon-reload
@@ -67,7 +81,7 @@ Wer ohne Client überwachen möchte, richtet nach Schritt 3 den [Direktzugriff p
 1. **Server** wählen. Die eigene feste LAN-IP oder einen DNS-Namen eingeben, zum Beispiel `10.40.0.10` oder `zentrale.wache.example:9443`. Der Name muss am Server auf eine eigene Netzwerkadresse zeigen. Clients müssen diese Adresse erreichen können. Genau dieser Name oder diese IP steht im neuen Zertifikat. Ohne Portangabe gilt TCP 9443.
 2. **Dienstkonto** und einen neuen Installationsordner wählen. Anschließend den ausgegebenen Startbefehl verwenden. Ohne Dienst im **neuen Ordner** `./monitor start` oder `.\monitor.exe start` ausführen. Die Konfiguration liegt neben dem installierten Programm in `installation.json`. Die Installation kontaktiert keine Clients und startet keine Überwachung.
 3. Am Server die [Webverwaltung](http://127.0.0.1:8787/) öffnen. Benutzername ist `admin`. Das zufällig erzeugte Passwort steht im Installationsordner unter `private/admin-password.txt`. Bei einem bereits belegten Port vor der Installation beispielsweise `monitor install -web 8789` aufrufen. Die Webverwaltung ist beim Assistenten nur lokal erreichbar.
-4. Unter **Server → Server hinzufügen** den Zielrechner mit passendem Betriebssystem anlegen. **Lokaler Sammler mit Zertifikat (Client)** wählen und die gewünschten Quellen markieren. Unter **Einrichten** die [Kopplung starten](#client-per-nummer-koppeln). Als Alternative unter **Alternativ mit Zertifikat-ZIP einrichten** die Serveradresse ablesen und **Zertifikat erstellen und herunterladen** wählen.
+4. Unter **Server → Neue Clientanfragen zulassen** die [direkte Aufnahme](#neuen-rechner-direkt-anmelden) ermöglichen. Alternativ unter **Server → Server hinzufügen** den Zielrechner mit passendem Betriebssystem anlegen. **Lokaler Sammler mit Zertifikat (Client)** wählen und die gewünschten Quellen markieren. Unter **Einrichten** die [Kopplung starten](#client-per-nummer-koppeln). Als Alternative unter **Alternativ mit Zertifikat-ZIP einrichten** die Serveradresse ablesen und **Zertifikat erstellen und herunterladen** wählen.
 5. [Alarmregeln](Alarmregeln.md) und [GroupAlarm](GroupAlarm.md) auf dem Server konfigurieren. Die beiden HTTPS-Trigger für Alarm und Messenger bleiben bei der Erstinstallation ausgeschaltet. Auf dem Server läuft die adaptive Analyse. Für den [Hybridbetrieb](Ereignis-Transformer.md#hybridbetrieb) vor dem Start die geprüften Dateien `private/model.json` und `private/training.txt` für das Dienstkonto lesbar bereitstellen. Jede Datei funktioniert auch einzeln.
 
 ## Dann die Clients verbinden

@@ -184,12 +184,18 @@ async function refresh() {
     if (busy || state !== previous || revision !== state?.config.revision) return;
     state = next;
     $('error').hidden = true;
+    if (document.body.classList.contains('lost')) requestError('');
     document.body.classList.remove('lost');
     $('connection').textContent = 'Zentrale verbunden';
     $('clock').textContent = 'Aktualisiert um ' + formatTime(Date.now()) + ' Uhr';
     render();
     const pending = previous?.pairing;
-    if (page === 'network' && pending?.name && pending.name === accessOpen &&
+    if (pending?.requests && !state.pairing?.requests && pending.revision === state.config.revision) {
+      toast(pending.approved ? 'Aufnahme ohne Bestätigung am Client beendet. Kein Server angelegt.'
+        : Date.parse(pending.expires) <= Date.now()
+          ? 'Die fünf Minuten für neue Clientanfragen sind abgelaufen.'
+          : 'Die Zentrale nimmt keine weiteren Clientanfragen an.');
+    } else if (page === 'network' && pending?.name && pending.name === accessOpen &&
         state.pairing && !state.pairing.name && pending.revision === state.config.revision) {
       toast(Date.parse(pending.expires) <= Date.now()
         ? 'Die Kopplung ist abgelaufen. Bitte erneut starten.'
@@ -202,6 +208,10 @@ async function refresh() {
     $('error').textContent = 'Daten konnten nicht aktualisiert werden. Die Anzeige kann veraltet sein.';
     $('connection').textContent = 'Keine Verbindung';
     document.body.classList.add('lost');
+    if (displayedRequest) {
+      $('acceptClient').disabled = true;
+      requestError('Verbindung zur Zentrale unterbrochen. Bitte vor der Freigabe erneut prüfen.');
+    }
   } finally {
     loading = false;
   }
@@ -571,12 +581,13 @@ function updateServicePanel(panel, h, outages) {
   const ssh = h.method === 'ssh';
   const enabled = h.services.some((s) => checked(h.name, s) && (ssh || systemServices.includes(s)));
   const status = panel.querySelector('.serviceStatus');
-  const names = enabled ? data?.names || [] : [];
+  const preview = data?.state === 'preview' || data?.state === 'preview_error';
+  const names = enabled || preview ? data?.names || [] : [];
   const stamp = (value) => (value ? ' · ' + new Date(value).toLocaleString('de-DE') : '');
   const demo = state.config.demo;
-  const problems = enabled && data && data.state !== 'ok' && data.state !== 'docker';
+  const problems = preview ? data.state === 'preview_error' : enabled && data && data.state !== 'ok' && data.state !== 'docker';
   let text;
-  if (data?.state === 'docker') text = data.message + stamp(data.time);
+  if (preview || data?.state === 'docker') text = data.message + stamp(data.time);
   else if (!h.collectors.includes('native')) text = 'Die ausgewählten Quellen müssen im lokalen Sammler zugelassen sein.';
   else if (!enabled)
     text = ssh
@@ -1677,6 +1688,7 @@ $('ruleForm').onsubmit = async (event) => {
 
 function render() {
   const c = state.config;
+  updateClientRequests();
   $('mode').hidden = page === 'providers' && !c.demo;
   const channels = [c.enabled ? 'Alarm' : '', c.messenger_enabled ? 'Messenger' : '']
     .filter(Boolean)
@@ -2222,24 +2234,192 @@ async function testSSH(name) {
   }
 }
 
+function pairingNumber(p) {
+  return p.id && typeof p.code === 'string' && /^\d{8}$/.test(p.code)
+    ? p.code.slice(0, 4) + ' ' + p.code.slice(4) : '';
+}
+
+let requestEvents, displayedRequest, acceptedClient;
+function watchClientRequests(enabled) {
+  if (!enabled) {
+    requestEvents?.close();
+    requestEvents = null;
+  } else if (!requestEvents && typeof EventSource === 'function') {
+    // The existing status poll also picks up changes if the stream is unavailable.
+    try {
+      requestEvents = new EventSource('/api/pairing/events');
+    } catch {
+      return;
+    }
+    const stream = requestEvents;
+    stream.onmessage = ({ data }) => {
+      if (stream === requestEvents && data === 'changed') refresh();
+    };
+    stream.onerror = () => {
+      stream.close();
+      if (requestEvents === stream) requestEvents = null;
+    };
+  }
+}
+window.addEventListener('pagehide', () => watchClientRequests(false));
+
+function requestError(message) {
+  $('requestError').textContent = message;
+  $('requestError').hidden = !message;
+}
+
+function presentClientRequest(p) {
+  const dialog = $('clientRequest');
+  if (dialog.open) dialog.close();
+  displayedRequest = p.id;
+  const sources = p.sources?.split(',') || [];
+  const facts = $('requestFacts');
+  facts.replaceChildren();
+  for (const [label, value] of [
+    ['Hostname', p.hostname],
+    ['Vorgeschlagener Alias', p.name],
+    ['Betriebssystem', p.platform === 'linux' ? 'Linux' : p.platform === 'windows' ? 'Windows' : 'Unbekannt'],
+    ['Quell-IP', p.peer],
+    ['Angefragte Quellen', sources.map((s) => s === 'native' ? 'Systemanmeldungen und Dienste (native)' : service(s)).join(', ')],
+    ['Gültig bis', formatTime(p.expires) + ' Uhr'],
+  ]) facts.append(node('dt', '', label), node('dd', '', value));
+  $('requestCode').textContent = pairingNumber(p);
+  $('requestCheck').textContent = p.conflict
+    ? 'Der Alias „' + p.name + '“ ist bereits vergeben. Lehne die Anfrage ab. Für denselben Rechner kannst du unter „Server → Einrichten“ die bestehende Kopplung erneuern. Für einen anderen Rechner wähle beim Installieren einen freien Alias mit -name.'
+    : 'Vergleiche alle acht Ziffern mit der Anzeige am Client. Nimm die Anfrage nur an, wenn beide Nummern übereinstimmen und du diesen Rechner erwartest.';
+  $('requestNext').hidden = !!p.conflict;
+  $('requestNext').textContent = 'Bestätige die Aufnahme anschließend im Terminal des Clients. ' +
+    (sources.includes('native') ? 'Dann sendet er einmalig die Liste der laufenden Dienste. ' : '') +
+    'Die Überwachung bleibt ausgeschaltet.';
+  requestError('');
+  $('rejectClient').onclick = () => changePairing('cancel', p.name, p.id, $('rejectClient'));
+  $('acceptClient').onclick = () => changePairing('confirm', p.name, p.id, $('acceptClient'));
+  dialog.showModal();
+}
+
+function showAcceptedClient(name) {
+  accessOpen = name;
+  const focus = () => $('clientPairing')?.focus();
+  if (page === 'network') {
+    accessList();
+    focus();
+  } else {
+    window.addEventListener('hashchange', focus, { once: true });
+    location.hash = 'network';
+  }
+}
+
+function updateClientRequests() {
+  const p = !state.config.demo && state.collector_address && state.pairing;
+  const listening = !!p?.requests && p.revision === state.config.revision;
+  const pending = listening && !!p.name && !!p.id;
+  const approved = pending && p.approved;
+  watchClientRequests(listening);
+  $('clientRequests').hidden = !p;
+  const sw = $('allowClients');
+  sw.checked = listening;
+  sw.disabled = !!p?.name || (!!p?.requests && !listening);
+  const help = approved ? 'Warte auf die Bestätigung am Client ' + p.hostname + '.'
+    : pending ? 'Eine Anfrage von ' + p.hostname + ' wartet auf deine Entscheidung.'
+    : listening ? 'Bis ' + formatTime(p.expires) + ' Uhr geöffnet. Am Zielrechner „Client“ wählen, ' +
+      state.collector_address + ' eingeben und das Feld für den ZIP-Pfad mit Enter überspringen.'
+    : p?.name ? 'Schließe zuerst die Kopplung für ' + p.name + ' ab.'
+    : 'Für fünf Minuten kann ein neuer Client die Aufnahme anfragen. Du prüfst die Nummer vor der Freigabe.';
+  if ($('requestHelp').textContent !== help) $('requestHelp').textContent = help;
+
+  const dialog = $('clientRequest');
+  if (pending && !approved) {
+    if (displayedRequest !== p.id) presentClientRequest(p);
+    $('acceptClient').disabled = !!p.conflict || !pairingNumber(p) || !p.hostname || !p.sources || !p.peer ||
+      !['linux', 'windows'].includes(p.platform) || document.body.classList.contains('lost');
+  } else if (displayedRequest) {
+    if (dialog.open) dialog.close();
+    displayedRequest = null;
+    $('requestFacts').replaceChildren();
+    $('requestCode').textContent = '';
+    $('acceptClient').onclick = $('rejectClient').onclick = null;
+  }
+
+  if (approved) acceptedClient = p.name;
+  const host = acceptedClient && state.hosts.find((h) => h.name === acceptedClient);
+  if (!approved && (!p || !host || active(host.name))) acceptedClient = null;
+  $('clientNotice').hidden = !pending && !acceptedClient;
+  const action = $('clientNoticeAction');
+  if ($('clientNotice').hidden) {
+    if (action.onclick) {
+      action.onclick = null;
+      $('clientNoticeTitle').textContent = $('clientNoticeHelp').textContent = '';
+    }
+    return;
+  }
+  $('dismissClientNotice').hidden = pending;
+  const title = approved ? 'Jetzt die Aufnahme im Terminal des Clients mit „j“ bestätigen'
+    : pending ? 'Neue Clientanfrage von ' + p.hostname : 'Clientanfrage für ' + host.name + ' angenommen';
+  const message = approved ? p.name + ' · Bestätigung bis ' + formatTime(p.expires) + ' Uhr. Erst dann wird der Server angelegt.'
+    : pending && p.conflict ? 'Der vorgeschlagene Alias ist bereits vergeben.'
+    : pending ? 'Vergleiche die Nummer bis ' + formatTime(p.expires) + ' Uhr.'
+    : host.running_services?.state === 'preview' ? 'Diensteliste empfangen. Die Überwachung ist ausgeschaltet.'
+    : host.running_services?.state === 'preview_error' ? host.running_services.message
+    : 'Der Server wurde angelegt. Die Überwachung bleibt ausgeschaltet.';
+  if ($('clientNoticeTitle').textContent !== title) $('clientNoticeTitle').textContent = title;
+  if ($('clientNoticeHelp').textContent !== message) $('clientNoticeHelp').textContent = message;
+  action.textContent = approved ? 'Aufnahme abbrechen' : pending ? 'Anfrage prüfen' : 'Server öffnen';
+  action.onclick = approved ? () => changePairing('cancel', p.name, p.id, action)
+    : pending ? () => dialog.showModal() : () => showAcceptedClient(host.name);
+}
+$('allowClients').onchange = () => {
+  const p = state.pairing;
+  const sw = $('allowClients');
+  sw.checked = !!p?.requests;
+  if (!p || p.name) return;
+  changePairing(p.requests ? 'cancel' : 'listen', '', p.id, sw);
+};
+$('reviewLater').onclick = () => $('clientRequest').close();
+$('dismissClientNotice').onclick = () => {
+  acceptedClient = null;
+  $('clientNotice').hidden = true;
+};
+
 async function changePairing(operation, name, id, button) {
-  if (busy || !button.isConnected || id !== state.pairing?.id) return;
+  const p = state.pairing;
+  if (busy || !button.isConnected || button.disabled || !p || state.config.demo || id !== p.id) return;
+  if (p.requests && (operation === 'open' || p.revision !== state.config.revision || name !== (p.name || ''))) return;
+  if (operation === 'confirm' && (p.conflict || p.approved || !pairingNumber(p) || p.revision !== state.config.revision)) return;
   busy = button.disabled = true;
   try {
+    const change = { operation, revision: state.config.revision };
+    if (operation !== 'listen') change.name = name;
+    if (operation === 'confirm' || operation === 'cancel') change.id = id;
     await request('/api/pairing', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Monitor': '1' },
-      body: JSON.stringify({ operation, name, id: operation === 'open' ? undefined : id, revision: state.config.revision }),
+      body: JSON.stringify(change),
     });
+    if (p.requests && operation === 'confirm') {
+      acceptedClient = name;
+    }
+    if (p.requests && operation === 'cancel') {
+      if (p.approved) acceptedClient = null;
+      state.pairing = {};
+      watchClientRequests(false);
+    }
+    if (p.requests && $('clientRequest').open) $('clientRequest').close();
     state = await request('/api/state');
     render();
+    if (p.requests) {
+      if (operation === 'cancel') toast(p.approved ? 'Aufnahme abgebrochen.' : name ? 'Clientanfrage abgelehnt.' : 'Neue Clientanfragen ausgeschaltet.');
+      else $('clientNoticeTitle').focus();
+      return;
+    }
     if (page === 'network' && accessOpen === name) $('clientPairing')?.focus({ preventScroll: true });
     if (operation === 'confirm') toast(name + ' gekoppelt. Dienst starten und Überwachung einschalten.');
     if (operation === 'cancel') toast('Kopplung abgebrochen.');
   } catch (err) {
-    toast(err.message);
+    if (p.requests && $('clientRequest').open) requestError(err.message);
+    else toast(err.message);
   } finally {
     busy = button.disabled = false;
+    if (button === $('allowClients')) updateClientRequests();
     refresh();
   }
 }
@@ -2299,10 +2479,19 @@ function updatePairing() {
   pairingSnapshots.set(panel, sig);
   const hadFocus = panel.contains(document.activeElement);
   panel.replaceChildren();
-  $('clientZip').hidden = p.name === h.name;
+  $('clientZip').hidden = !p.requests && p.name === h.name;
   const button = (operation, label, cls) =>
     actionButton(label, (e) => changePairing(operation, h.name, p.id, e.currentTarget), cls);
-  if (!p.name) {
+  if (p.requests) {
+    panel.append(
+      node('p', '', 'Schließe zuerst die Aufnahme neuer Clients ab, bevor du diesen Server erneut koppelst.'),
+      actionButton(p.approved ? 'Zur offenen Bestätigung' : p.name ? 'Anfrage prüfen' : 'Zur Freigabe für neue Clients', () => {
+        if (p.approved) $('clientNoticeTitle').focus();
+        else if (p.name) $('clientNoticeAction').click();
+        else $('allowClients').focus();
+      }),
+    );
+  } else if (!p.name) {
     panel.append(
       node('strong', '', h.enrolled ? 'Clientzertifikat registriert' : 'Client ohne ZIP-Datei koppeln'),
       node('p', '', h.enrolled
@@ -2328,10 +2517,10 @@ function updatePairing() {
     } else if (!p.code) {
       panel.append(node('strong', '', 'Warte auf den Client …'));
       pairingInstructions(panel, h, p.address);
-    } else if (p.id && typeof p.code === 'string' && /^\d{8}$/.test(p.code)) {
+    } else if (pairingNumber(p)) {
       panel.append(
         node('strong', '', 'Nummer mit dem Client vergleichen' + (p.peer ? ' · ' + p.peer : '')),
-        node('div', 'pairingCode', p.code.slice(0, 4) + ' ' + p.code.slice(4)),
+        node('div', 'pairingCode', pairingNumber(p)),
         node('p', '', 'Bestätige nur, wenn auf dem vorgesehenen Rechner dieselben acht Ziffern stehen. Bei Abweichungen die Kopplung abbrechen.'),
       );
       if (h.enrolled) panel.append(node('p', 'pairingWarning', 'Mit der Bestätigung wird das bisherige Zertifikat ungültig und die Überwachung dieses Servers pausiert.'));

@@ -378,12 +378,16 @@ func HandlerWithLearning(serverCA []byte, cfg *control.Control, logs *Logs, stat
 			mobileSettings(w, r, learning.Mobile)
 			return
 		}
-		if r.URL.Path == "/api/pairing" {
+		if r.URL.Path == "/api/pairing" || r.URL.Path == "/api/pairing/events" {
 			if !required || learning.Pairing == nil || cfg.View().Demo {
 				reject(w, 404, "Client-Kopplung nicht verfügbar")
 				return
 			}
-			pairClient(w, r, learning.Pairing, log)
+			if r.URL.Path == "/api/pairing/events" {
+				pairingEvents(w, r, learning.Pairing)
+			} else {
+				pairClient(w, r, learning.Pairing, log)
+			}
 			return
 		}
 		if r.URL.Path == "/api/incidents/feedback" || r.URL.Path == "/api/incidents/feedback/models" {
@@ -468,6 +472,52 @@ func HandlerWithLearning(serverCA []byte, cfg *control.Control, logs *Logs, stat
 	})
 }
 
+// The event stream carries no host data or codes. The authenticated dashboard
+// reloads the same snapshot used by its periodic refresh.
+func pairingEvents(w http.ResponseWriter, r *http.Request, hub *pairing.Hub) {
+	if r.Method != http.MethodGet {
+		reject(w, 405, "GET erforderlich")
+		return
+	}
+	if !sameOrigin(r) {
+		reject(w, 403, "Anfrage nicht zugelassen")
+		return
+	}
+	v, changed := hub.Watch()
+	if !v.Requests {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("X-Accel-Buffering", "no")
+	rc := http.NewResponseController(w)
+	rc.SetWriteDeadline(v.Expires.Add(5 * time.Second))
+	ping := time.NewTicker(15 * time.Second)
+	defer ping.Stop()
+	send := func(message string) bool {
+		_, err := io.WriteString(w, message+"\n\n")
+		return err == nil && rc.Flush() == nil
+	}
+	if !send(": connected") || v.Code != "" && !send("data: changed") {
+		return
+	}
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-ping.C:
+			if !send(": ping") {
+				return
+			}
+		case <-changed:
+			v, changed = hub.Watch()
+			if !send("data: changed") || !v.Requests {
+				return
+			}
+		}
+	}
+}
+
 func pairClient(w http.ResponseWriter, r *http.Request, hub *pairing.Hub, log *slog.Logger) {
 	if r.Method != http.MethodPost {
 		reject(w, 405, "POST erforderlich")
@@ -482,7 +532,9 @@ func pairClient(w http.ResponseWriter, r *http.Request, hub *pairing.Hub, log *s
 		return
 	}
 	var change pairing.Change
-	if policy.DecodeJSON(raw, &change) != nil || change.Name == "" {
+	if policy.DecodeJSON(raw, &change) != nil ||
+		(change.Name == "" && change.Operation != "listen" && change.Operation != "cancel") ||
+		(change.Operation == "listen" && change.Name != "") {
 		reject(w, 400, "Ungültige Kopplungsanfrage")
 		return
 	}

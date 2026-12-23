@@ -18,7 +18,7 @@ func TestUninstallLinuxClient(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	write := func(path, contents string) {
+	write := func(t *testing.T, path, contents string) {
 		t.Helper()
 		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 			t.Fatal(err)
@@ -43,24 +43,27 @@ func TestUninstallLinuxClient(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write(bin+"/uname", "#!/bin/sh\necho Linux\n")
-	write(bin+"/sudo", `#!/bin/sh
+	redirected := strings.ReplaceAll(string(script), "/opt/", `"$HOME"/opt/`)
+	redirected = strings.ReplaceAll(redirected, "/etc/systemd/system/", `"$HOME"/etc/systemd/system/`)
+	write(t, bin+"/install.sh", redirected)
+	write(t, bin+"/uname", "#!/bin/sh\necho Linux\n")
+	write(t, bin+"/sudo", `#!/bin/sh
 [ "$1" = -- ] || exit 1
 shift
 case "$1" in systemctl|mktemp|mv) exec "$@" ;; *) exit 1 ;; esac
 `)
-	write(bin+"/mktemp", `#!/bin/sh
-[ "$*" = "-d $HOME/opt/smart-psa-client-backup.XXXXXXXX" ] || exit 1
-exec real-mktemp "$@"
+	write(t, bin+"/mktemp", `#!/bin/sh
+[ "$*" = "-d $CLIENT-backup.XXXXXXXX" ] || exit 1
+backup=$(real-mktemp -d "$CLIENT-backup.XXXXXXXX") || exit 1
+echo "$backup" > "$HOME/backup"
+echo "$backup"
 `)
-	write(bin+"/mv", `#!/bin/sh
-if [ "$1" = -- ]; then shift; fi
-[ "$#" = 2 ] || exit 1
-case "$1" in "$UNIT"|"$CLIENT") ;; *) exit 1 ;; esac
-case "$2" in "$CLIENT"-backup.????????|"$CLIENT"-backup.????????/|"$CLIENT"-backup.????????/"${1##*/}") ;; *) exit 1 ;; esac
-exec real-mv "$@"
+	write(t, bin+"/mv", `#!/bin/sh
+read -r backup < "$HOME/backup" || exit 1
+[ "$1" = -- ] && [ "$3" = "$backup/" ] || exit 1
+case "$2" in "$UNIT"|"$CLIENT") exec real-mv "$2" "$backup/" ;; *) exit 1 ;; esac
 `)
-	write(bin+"/systemctl", `#!/bin/sh
+	write(t, bin+"/systemctl", `#!/bin/sh
 echo "$*" >> "$HOME/calls"
 case "$*" in
     "show -p FragmentPath --value smart-psa-client.service") echo "$UNIT" ;;
@@ -78,10 +81,11 @@ ExecStart="/opt/smart-psa-client/monitor" start
 `
 	for _, tc := range []struct {
 		name, unit, answer, stop, dropIns string
-		wantErr, removed                 bool
+		wantErr, removed                  bool
 	}{
 		{"missing unit", "", "ja", "", "", false, false},
 		{"declined", unit, "n", "", "", false, false},
+		{"default decline", unit, "", "", "", false, false},
 		{"foreign unit", strings.Replace(unit, "Smart PSA Systemüberwachung", "Other", 1), "j", "", "", true, false},
 		{"different path", strings.Replace(unit, "/monitor", "/other", 1), "j", "", "", true, false},
 		{"drop-in", unit, "j", "", "override.conf", true, false},
@@ -93,19 +97,16 @@ ExecStart="/opt/smart-psa-client/monitor" start
 			client := root + "/opt/smart-psa-client"
 			units := root + "/etc/systemd/system"
 			service := units + "/smart-psa-client.service"
-			redirect := func(s string) string {
-				s = strings.ReplaceAll(s, "/opt/", root+"/opt/")
-				return strings.ReplaceAll(s, "/etc/systemd/system/", units+"/")
-			}
-			write(root+"/install.sh", redirect(string(script)))
-			write(root+"/calls", "")
-			write(units+"/smart-psa-docker-events.service", "export")
-			write(units+"/smart-psa-server.service", "server")
+			wantUnit := strings.ReplaceAll(tc.unit, "/opt/", root+"/opt/")
+			write(t, root+"/calls", "")
+			write(t, units+"/smart-psa-docker-events.service", "export")
+			write(t, units+"/smart-psa-server.service", "server")
 			if tc.unit != "" {
-				write(service, redirect(tc.unit))
+				write(t, service, wantUnit)
 			}
-			for _, name := range []string{"monitor", "installation.json", "smart-psa.service", "private/identity/key.pem"} {
-				write(client+"/"+name, name)
+			files := []string{"monitor", "installation.json", "smart-psa.service", "private/identity/key.pem"}
+			for _, name := range files {
+				write(t, client+"/"+name, name)
 			}
 			read := func(path string) string {
 				t.Helper()
@@ -117,7 +118,7 @@ ExecStart="/opt/smart-psa-client/monitor" start
 			}
 			run := func(wantErr bool) {
 				t.Helper()
-				cmd := exec.Command(root+"/install.sh", "--uninstall")
+				cmd := exec.Command(bin+"/install.sh", "--uninstall")
 				cmd.Dir = root
 				cmd.Env = []string{"PATH=" + bin, "HOME=" + root, "CLIENT=" + client, "UNIT=" + service,
 					"STOP=" + tc.stop, "DROPINS=" + tc.dropIns}
@@ -152,8 +153,12 @@ ExecStart="/opt/smart-psa-client/monitor" start
 				client = backups[0] + "/smart-psa-client"
 				service = backups[0] + "/smart-psa-client.service"
 			}
-			if tc.unit != "" && read(service) != redirect(tc.unit) ||
-				read(client+"/private/identity/key.pem") != "private/identity/key.pem" ||
+			for _, name := range files {
+				if read(client+"/"+name) != name {
+					t.Errorf("client file changed: %s", name)
+				}
+			}
+			if tc.unit != "" && read(service) != wantUnit ||
 				read(units+"/smart-psa-docker-events.service") != "export" ||
 				read(units+"/smart-psa-server.service") != "server" {
 				t.Fatal("unexpected change to client data or unrelated services")
