@@ -1,0 +1,46 @@
+<!-- Copyright (c) 2026 Smart PSA GmbH -->
+<!-- SPDX-License-Identifier: MIT -->
+
+# Mindestanforderungen
+
+Die Zentrale verarbeitet Ereignisse und trainiert das Modell auf der CPU. Sie braucht weder GPU noch Python, Ollama, externe Modellgewichte oder eine Cloud-API. Mit fertiger Binärdatei entfällt die Go-Installation. Für den Build aus dem Quellcode gilt **Go 1.26.0 oder neuer**. Beim ersten Build werden die Go-Module aus `go.mod` benötigt.
+
+| Komponente | Technische Voraussetzungen |
+| --- | --- |
+| Zentrale | Passendes 64-Bit-Programm für Linux, Windows oder macOS, schreibbares privates Datenverzeichnis, synchronisierte Uhr und ein aktueller Browser mit JavaScript für die Verwaltung |
+| Docker-Variante | Linux-Container auf AMD64 oder ARM64, Docker mit BuildKit und Compose, eigenes persistentes Volume, feste private IPv4-Adresse des Hosts. TCP 8788 für HTTPS, 9443 für Sammler und 9643 für die optionale App |
+| ArgusWacht App | Android ab API 24 oder iOS ab 15, Kamera, WLAN mit Zugriff auf die Zentrale und erlaubte Mitteilungen. Die iOS-Standardversion benötigt die geöffnete App. [Freigaben für den Hintergrundbetrieb](../../mobile/README.md#plattformen) beachten. |
+| Linux als Ziel | OpenSSH mit Anmeldeereignissen im systemd-Systemjournal, `journalctl` mit JSON-Ausgabe, `--output-fields` und Cursor-Unterstützung, Leserechte für das Systemjournal |
+| Windows als Ziel | Windows Server 2016 oder neuer für den lokalen Sammler, `wevtutil.exe`, aktive Anmeldeüberwachung für Erfolg und Fehler sowie Leserechte auf das Sicherheitsprotokoll mit Ereignissen 4624 und 4625 |
+| Direktzugriff ohne Sammler | Zusätzlich SSH-Server mit Ed25519-Hostschlüssel und privater Adresse oder einzeln freigegebenem öffentlichem Ziel. Linux unterstützt Schlüssel- oder Passwortanmeldung und benötigt `/usr/bin/journalctl`. Windows verwendet Schlüsselanmeldung. Für Windows Server ab 2019 ist die integrierte [OpenSSH-Serverfunktion](https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh_install_firstuse) mit Standard-Shell `cmd.exe` vorgesehen. |
+| Nginx und Apache | Für jede ausgewählte Quelle lesbare `access.log` und `error.log` an den [festen Lesepfaden](Dienste.md#feste-lesepfade). Common oder Combined mit numerischer Quelladresse. Für Ausfallmeldungen über den Dienststatus die Systemdienste abfragen lassen. |
+| Weitere Quellen | Für Fail2Ban und IPBan die jeweilige lesbare Logdatei. Für Keycloak, Docker Events, Kubernetes-Audit und Anwendungen einen vertrauenswürdigen JSON-Zeilenstrom. Für MQTT ein lesbares Mosquitto-Protokoll oder Broker-Auditdaten. Die [festen Lesepfade](Dienste.md#feste-lesepfade) lassen sich über SSH oder einen lokalen Sammler auswerten. Eigene JSON-Anwendungen und alternative Broker-Auditströme benötigen einen lokalen Sammler. |
+| GroupAlarm (optional) | Berechtigung zum Einrichten von Flows, separater HTTP-Trigger je Versandweg und die passenden Empfänger bzw. ein Chatraum. Ohne Versand läuft die Auswertung vollständig lokal. |
+
+Bei einem Build mit Go 1.26 gelten für die Go-Laufzeit mindestens macOS 12, Windows Server 2016 beziehungsweise Linux-Kernel 3.2. Diese [Plattformgrenzen von Go](https://go.dev/wiki/MinimumRequirements) sagen nichts über die vorhandenen Logquellen oder die Sicherheitswartung des Betriebssystems aus. Für den Betrieb eine vom Hersteller gepflegte Version einsetzen.
+
+## Hardware und Speicherbedarf
+
+Als **Startgröße für einen kleinen Pilotbetrieb** sind zusätzlich zum Betriebssystem folgende freie Ressourcen vorgesehen. Eine belastbare Untergrenze bei vielen Servern oder hoher Ereignisrate wurde noch nicht gemessen.
+
+| Rolle | CPU | Freier Arbeitsspeicher | Freier Speicherplatz |
+| --- | --- | --- | --- |
+| Zentrale mit Beispielmodell | 1 vCPU | 512 MiB | 1 GiB für Programm und ersten Zustand, zusätzlich Platz für die Ereignishistorie |
+| Lokaler Sammler | 1 geteilter CPU-Kern | 128 MiB je laufender Quelle | 50 MiB für Programm, Zertifikate und Lesepositionen, zuzüglich Quellprotokolle |
+| Ziel mit Direktzugriff | Bereits vorhandener SSH-Dienst und Systemwerkzeuge | Kein zusätzlicher Monitor-Prozess auf dem Ziel | Platz für den öffentlichen Schlüssel und die Systemprotokolle |
+
+Der macOS-Build für Apple Silicon belegt mit eingebettetem SQLite rund 19 MiB, das [Beispielmodell](../../examples/transformer/model.json) rund 181 KiB. Für den Dauerbetrieb zusätzlichen Platz für die Ereignisdatenbank, Logrotation, Sicherungen und Versandbelege einplanen. Den tatsächlichen Zuwachs im Pilotbetrieb messen und die [Aufbewahrungsfristen](Sicherheitsvorfaelle.md#aufbewahrung-der-sicherheitsvorfälle) darauf abstimmen.
+
+## Erforderliche Verbindungen
+
+| Richtung | Standardport | Verwendung |
+| --- | --- | --- |
+| Browser → Zentrale | TCP 8787 | Lokal auf 127.0.0.1, im LAN nur mit `-web-ip` und HTTPS |
+| Browser → Docker-Host | TCP 8788 | [Webverwaltung mit Docker Compose](../docker.md) per HTTPS auf der privaten Host-IP |
+| Mobilgerät → Zentrale | TCP 9643 | [Lokale Alarmierung per App](../../mobile/README.md) per HTTPS, optional |
+| Sammler → Zentrale | TCP 9443 | Gegenseitige Zertifikatsprüfung mit TLS 1.3, nur bei lokaler Sammlung |
+| Zentrale → Zielserver | TCP 22, konfigurierbar | Nur für per SSH abgefragte Rechner |
+| Zentrale → Kontoverzeichnis | TCP 636 oder 443 | Optional für LDAPS oder Keycloak über HTTPS |
+| Zentrale → app.groupalarm.com | TCP 443 | HTTPS-POST bei aktivem Alarm- oder Messenger-Versand, alternativ das explizit freigegebene Relay |
+
+Nur die für den gewählten Betrieb benötigten Verbindungen freigeben. Bei ausschließlichem SSH-Zugriff kann der Sammlereingang von `serve` auf `127.0.0.1:9443` bleiben. Compose veröffentlicht die drei Ports an der angegebenen Host-IP. DNS-Namen müssen von der Zentrale aus auflösbar sein. Jeder Zielserver wird einzeln eingerichtet.

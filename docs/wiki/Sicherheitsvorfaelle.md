@@ -1,0 +1,52 @@
+<!-- Copyright (c) 2026 Smart PSA GmbH -->
+<!-- SPDX-License-Identifier: MIT -->
+
+# Sicherheitsvorfälle und Versandstatus
+
+**Ereignisse** zeigt bis zu 300 Protokollmeldungen aus der letzten Stunde. Unter **Sicherheitsvorfälle** findest du die gespeicherten Entscheidungen der Zentrale. Die erste Ansicht enthält Warnungen und kritische Vorfälle. Wähle **Alle Ereignisse** für einzelne Fehlversuche, normale Anmeldungen und die Rückkehr einer ausgefallenen Quelle. Server und Konto müssen genau zum gespeicherten Eintrag passen. Zeiten werden im Browser in Ortszeit angezeigt. Die Liste ist nach Eingang sortiert und zeigt 50 Einträge je Seite.
+
+Öffne einen Eintrag, um Regel, Begründung, Versand und die zehn Minuten davor und danach zu prüfen. Bei einer bestätigten gemeinsamen Kennung umfasst der Verlauf auch andere Server und Konten. Maßgeblich ist die Zuordnung zum Zeitpunkt des Ereignisses. Ohne Verknüpfung gilt die Auswahl für denselben Server und, soweit vorhanden, denselben Kontonamen. Über **Zeitraum in der Liste öffnen** erreichst du alle Treffer.
+
+| Anzeige je Meldeweg | Bedeutung |
+| --- | --- |
+| Vorschau | Die Regel hat diesen Kanal ausgewählt. Der Versand war ausgeschaltet. |
+| Angenommen | Der HTTP-Endpunkt hat mit 2xx geantwortet. Ausführung des Flows und Zustellung in GroupAlarm separat prüfen. |
+| Ungeklärt | Der Versand ist noch offen oder die Bestätigung fehlt. Mit der Vorgangs-ID den Flow-Verlauf und den lokalen Beleg prüfen. |
+
+Der Zähler für offene Vorgänge zählt jeden Eintrag einmal, auch wenn beide Kanäle offen sind. Bei einem Fehler im Verbindungsaufbau versucht die Zentrale den Aufbau einmal nach 250 Millisekunden erneut, innerhalb des gemeinsamen Zeitlimits von sechs Sekunden. Bei unklarer Übertragung, ausbleibender Antwort oder einem HTTP-Fehler erfolgt keine automatische Wiederholung.
+
+Die Zentrale gleicht Belege in `state/alerts` beim Start und täglich ab. Sie übernimmt auch offene Belege früherer Versionen. Bei bestätigter HTTP-Annahme kann die Administration den zugehörigen Beleg von `.pending.json` in `.accepted.json` umbenennen. Zuerst den Kanal und die Vorgangs-ID abgleichen. Einen Beleg niemals als angenommen markieren, solange die Annahme ungeklärt ist. Allein durch den Neustart wird kein alter Versand ausgelöst.
+
+## Risikowert und manuelle Bewertung
+
+Unter **Sicherheitsvorfälle** stehen Quell-IP, Risikostufe und Punkte direkt beim Eintrag. Der Wert von 0 bis 100 hilft beim Sortieren nach Dringlichkeit. Er sagt nichts darüber aus, mit welcher Wahrscheinlichkeit ein Angriff vorliegt. Für die Benachrichtigung zählt weiterhin die auslösende [Alarmregel](Alarmregeln.md).
+
+- Die Regelentscheidung setzt den Grundwert auf 0, 30, 60 oder 80 Punkte für geringes, mittleres, hohes oder kritisches Risiko.
+- Fehlanmeldungen und fehlgeschlagene sudo-Versuche im jeweiligen Regelkontext zählen je einen weiteren Punkt, bis zu zehn je Serie. Ein Erfolg nach Brute-Force-Verdacht zählt fünf weitere Punkte.
+- Jedes Modell, das die aktuelle Aktion als selten einstuft, trägt fünf Punkte bei. Die Summe bleibt innerhalb der von den Regeln festgelegten Stufe. Die Obergrenzen liegen bei 29, 59, 79 und 100 Punkten. Die Detailansicht zeigt die angerechneten Beiträge.
+- Frühere Einträge behalten ihre ursprüngliche Bewertung. Die Zentrale berechnet für sie keine nachträglichen Modellwerte.
+
+Öffne einen Vorgang, wähle unter **Manuelle Bewertung** ein Urteil und klicke auf **Bewertung speichern**. Zur Auswahl stehen **Berechtigter Zugriff**, **Bestätigter Sicherheitsvorfall**, **Fehlalarm**, **Geplante Wartung** und **Ungeklärt**. **Unbewertet** bezeichnet einen Eintrag ohne Rückmeldung. Für eine Prüfung aller Einträge nach ihrem Urteil die Auswahl auf **Alle Ereignisse** stellen und nach **Bewertung** filtern.
+
+Die Zentrale speichert das letzte Urteil mit Zeit und Versionsnummer in derselben lokalen Datenbank. Wenn zwei Personen gleichzeitig entscheiden, muss die zweite Person den neueren Stand prüfen und die Änderung bestätigen. Das Urteil erteilt keine Freigabe und ändert weder Lernprofile noch Modellgewichte, bestehende Alarme oder den künftigen Versand. Es wird zusammen mit dem Ereignis gelöscht. Die Zähler beziehen sich auf alle gespeicherten Einträge, einschließlich Wiederholungen.
+
+**Modellvergleich** zeigt, wie häufig jedes Modell die letzte Aktion eines bewerteten Vorgangs ungewöhnlich fand. Berücksichtigt werden die bis zu 1.000 zuletzt bearbeiteten Bewertungen und daraus nur die beim Eingang im Hybridmodus analysierten Ereignisse. Einzelmodelle ohne ausreichenden Kontext werden für die jeweilige Auswertung ausgelassen. Die gespeicherten Urteile können aus verschiedenen Modellversionen stammen. Die Stichprobe ist von der Auswahl durch die Administration abhängig. Sie erlaubt keine Aussage zur allgemeinen Erkennungsrate. Die Detailansicht hilft, Beispiele für eine getrennte lokale Prüfung auszuwählen.
+
+## Aufbewahrung der Sicherheitsvorfälle
+
+Bei `serve` und auf einem installierten Server entsteht im lokalen Datenverzeichnis `state/incidents.sqlite`. Sammler und Demo benötigen keine Ereignisdatenbank. Der Verlauf beginnt mit der aktualisierten Version. Ereignisse aus einem früheren Arbeitsspeicher lassen sich nachträglich nicht einlesen.
+
+Die Datenbank enthält unter anderem Zeitstempel, Quelladressen, Konten, Dienste, Aktionen, Bereiche, Regelentscheidungen, Folgen von Ereignistypen, Modellwerte und manuelle Bewertungen im Klartext. Zur Verknüpfung der Historie speichert sie einen Vergleichswert der bestätigten Kennung. Rohprotokolle, Passwörter und Trigger-URLs gehören nicht ins Archiv. Das Datenverzeichnis auf das Dienstkonto beschränken, unter Unix mit `0700` für das Verzeichnis und `0600` für die Datenbank. Unter Windows die NTFS-Berechtigungen entsprechend setzen. Für eine Dateisicherung die Zentrale geordnet beenden und den gesamten Zustand sichern. Die Dateien `-wal` und `-shm` gehören zur laufenden Datenbank.
+
+Webanfragen werden in kurzen Zeitfenstern gezählt. Nur Meldungen ab einer Regelschwelle und Statusmeldungen gelangen ins Archiv. Nginx- und Apache-Einträge enthalten weder Besucher-IP noch Kontoname oder URL. Ein separat erfasstes Anmeldeereignis, etwa aus Keycloak, kann weiterhin eine Quelladresse enthalten. [Datenwege je Quelle](../datenschutz.md)
+
+Optional lassen sich die Fristen in `state/retention.json` ändern. Die folgenden Werte sind die Voreinstellungen in Tagen. Alle vier Felder sind erforderlich. Erlaubt sind ganze Zahlen von 1 bis 3650. Änderungen gelten ab dem nächsten Start.
+
+```json
+{"normal": 30, "warning": 90, "incident": 365, "receipts": 365}
+```
+
+- `normal` gilt für geringes Risiko, `warning` für mittleres und hohes Risiko, `incident` für kritische Ereignisse. Die Zentrale bereinigt nach lokaler Eingangszeit beim Start und alle 15 Minuten. Der Versandweg ändert die Frist nicht.
+- `receipts` gilt für angenommene Versandbelege nach Dateialter, auch für Belege älterer Versionen. Offene Belege und Einträge mit offenem Versand bleiben bis zur Klärung erhalten. Fristen vor dem ersten Start prüfen und ausreichend Speicherplatz einplanen.
+- Für den Wiederanlauf liest die Zentrale höchstens die letzte Stunde des zusätzlichen Kontexts, etwa Sitzungsmerkmale und Kontozuordnungen. Älterer Kontext wird bei der nächsten Bereinigung entfernt. Die jeweiligen Regelzeitfenster bleiben unverändert. Wiederhergestellte Daten trainieren keine Profile und lösen selbst keinen Versand aus.
+- Ist die Datenbank nicht beschreibbar, bestätigt die Zentrale dem Sammler die Verarbeitung eines neuen Ereignisses nicht. Die Leseposition bleibt stehen. Freien Speicher, Dateirechte und Protokoll der Zentrale prüfen.
