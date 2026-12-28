@@ -523,7 +523,8 @@ case "$name" in
         case "$1" in
             version) echo "go version go1.26.12 linux/amd64" ;;
             mod) exit 0 ;;
-            build) [ "$5" = -o ] && ln "$ROOT/stub-monitor" "$6" ;;
+            run) [ "$5" = ./tools/clientupdates ] && [ "$6" = -print-version ] && echo v0.1.0-rc.12 ;;
+            build) [ "$5" = "-ldflags=-X main.versionFile=v0.1.0-rc.12" ] && [ "$6" = -o ] && ln "$ROOT/stub-monitor" "$7" ;;
             *) exit 1 ;;
         esac ;;
     install)

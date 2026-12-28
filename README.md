@@ -24,6 +24,8 @@ Für eine neue Zentrale legt `./install.sh -owner leitung` den Inhabernamen fest
 
 **Bestehende Linux-Installationen** behalten beim Update ihre bisherigen Namen. Ab `v0.1.0-rc.7` könnt ihr [Dienste, Konten und Ordner auf ArgusWacht umstellen](docs/wiki/Linux-Migration.md). Aktualisiert zuerst die Zentrale und dann die Clients. Plant für die freiwillige Umstellung ein Wartungsfenster ein.
 
+Nach einem Merge in `main` vergibt die [Release-Action](docs/wiki/Rollout.md#veröffentlichung-über-github) die nächste RC-Nummer automatisch. Die Datei `VERSION` legt während einer RC-Serie die Untergrenze fest. Für eine stabile Veröffentlichung wird die genaue Version dort ausdrücklich eingetragen.
+
 Unter **Server → Server-Updates** können Inhaber und Administratoren [neue Versionen der Zentrale freigeben](docs/wiki/Updates.md). Die Zentrale prüft beim Start und alle sechs Stunden die [GitHub-Releases](https://github.com/Smart-PSA-GmbH/ArgusWacht/releases).
 
 Ab `v0.1.0-rc.6` lädt die Zentrale für gekoppelte Linux- und Windows-Clients die signierten Programme zur eigenen Version automatisch von GitHub. Unter **Server → Client-Updates** gebt ihr [jedes Update pro Rechner frei](docs/wiki/Updates.md#client-aktualisieren). Die Clients brauchen dafür keinen Internetzugang. Wenn ihr eigene Pakete in `state/updates` bereitstellt, bleibt die [lokale Verteilung](docs/wiki/Rollout.md#eigene-client-pakete) aktiv.

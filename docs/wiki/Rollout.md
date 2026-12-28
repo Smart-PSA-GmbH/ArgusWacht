@@ -7,7 +7,11 @@ Ein Release-Kandidat (RC) dient der Abnahme auf den vorgesehenen Geräten. Zunä
 
 ## Veröffentlichung über GitHub
 
-Nach dem Merge in `main` liest die Action **Publish signed server and client release** die Datei [VERSION](../../VERSION). Für eine neue Veröffentlichung die Nummer im selben Pull Request erhöhen, etwa von `v0.1.0-rc.6` auf `v0.1.0-rc.7` oder zur stabilen Version `v0.1.0`. Ein vorhandener Tag bleibt unverändert. Bei einem Fehler das Protokoll prüfen und die Action für den betroffenen Stand erneut starten, sofern der Tag noch frei ist.
+Nach einem Merge in `main` vergibt die Action [Publish signed server and client release](../../.github/workflows/release.yml) die nächste RC-Nummer automatisch. Für gewöhnliche Pull Requests bleibt [VERSION](../../VERSION) unverändert. Die Action läuft bei jedem Push auf `main` und kann dort auch manuell gestartet werden.
+
+- **RC-Serie.** `v0.1.0-rc.8` in `VERSION` legt die Untergrenze der Serie `v0.1.0` fest. Liegt der höchste vorhandene Tag dieser Serie bei `v0.1.0-rc.7`, erhält der nächste Stand `v0.1.0-rc.8`. Nach `v0.1.0-rc.9` folgt `v0.1.0-rc.10`. Die Action schreibt dafür keinen zusätzlichen Commit.
+- **Wiederholung.** Bei einem Fehler das Protokoll prüfen und den fehlgeschlagenen Lauf für denselben Commit erneut starten. Für einen bereits veröffentlichten Stand entsteht dabei kein zweites Release. Ein vorhandener Tag für denselben Commit lässt sich weiterverwenden. Bei einem verbliebenen Entwurf oder einer unvollständigen Veröffentlichung hält die Action zur manuellen Prüfung an. Bestehende Tags unverändert lassen.
+- **Stabile Version.** Für die Freigabe gezielt die genaue Version ohne RC-Zusatz in `VERSION` eintragen, etwa `v0.1.0`. Für die nächste RC-Serie wieder eine Untergrenze setzen, etwa `v0.1.1-rc.1`.
 
 Die Action prüft den Quellcode und veröffentlicht native Archive, die Compose-Vorlage, Prüfsummen, ein Manifest, fünf signierte Serverprogramme und drei signierte Clientprogramme unter [Releases](https://github.com/Smart-PSA-GmbH/ArgusWacht/releases). Versionen mit `-rc.N` erscheinen als Vorabversion. Für die manuelle Installation das Archiv der eigenen Plattform wählen. Die Dateien `arguswacht-server-…` und die gleichnamigen JSON-Dateien nutzt die [Webverwaltung der Zentrale](Updates.md#zentrale-über-die-weboberfläche-aktualisieren). Docker-Images und mobile Apps haben eigene Build-Schritte.
 
@@ -15,7 +19,7 @@ Der Workflow signiert die Programme mit zwei getrennten Ed25519-Schlüsseln. Die
 
 ## Passendes Paket wählen
 
-Die Dateinamen der Installationsarchive beginnen mit `arguswacht-<Version>-`. Jede neue Kandidatenversion erhält eine eigene Nummer in `VERSION`.
+Die Dateinamen der Installationsarchive beginnen mit `arguswacht-<Version>-`. Im offiziellen Release stimmen der Git-Tag, die Programmversion, die Datei `VERSION` im Archiv und die Version in `manifest.json` überein. Im Quellverzeichnis kann weiterhin die niedrigere Untergrenze der RC-Serie stehen.
 
 | Ziel | Paket | Rollen |
 | --- | --- | --- |
@@ -100,7 +104,7 @@ Ab `v0.1.0-rc.6` genügt im Regelfall die aktualisierte Zentrale mit Benutzerver
 | Linux ARM64 | `arguswacht-client-linux-arm64` | `arguswacht-client-linux-arm64.json` |
 | Windows AMD64 | `arguswacht-client-windows-amd64.exe` | `arguswacht-client-windows-amd64.exe.json` |
 
-Die Windows-Datei ist direkt ausführbar. Das Clientprogramm ist auf derselben Plattform bytegleich mit dem Serverprogramm. Für den Client gilt eine eigene Signatur. Die Build-Nummer entspricht dem Commit-Zeitpunkt in Unix-Sekunden.
+Die Windows-Datei ist direkt ausführbar. Das Clientprogramm ist auf derselben Plattform bytegleich mit dem Serverprogramm. Für den Client gilt eine eigene Signatur. Die zugehörige Build-Nummer steht als `client_build` in `manifest.json`.
 
 Die Zentrale prüft die signierten Angaben mit dem eingebetteten öffentlichen Schlüssel aus `internal/updates/client.pub`. Nach dem Download prüft sie die Länge und die SHA-256-Prüfsumme. Geprüfte Pakete liegen unter `state/official-client-updates/` und werden nach einem Neustart vor der Wiederverwendung erneut geprüft. Bei einem Abruffehler versucht die Zentrale es im 15-Minuten-Takt oder nach **Stand prüfen** erneut.
 
@@ -110,7 +114,7 @@ Offizielle Angebote erfordern eine höhere Versionsnummer und einen neueren Buil
 
 Existiert beim Start der Zentrale der Pfad `state/updates`, nutzt sie ausschließlich die lokalen Pakete. Das gilt auch bei fehlenden Dateien oder Leserechten. Den Ordner nur für eine selbst verwaltete Verteilung anlegen. Ein Client speichert den ersten über die authentifizierte Verbindung erhaltenen öffentlichen Schlüssel und lehnt spätere Änderungen ab. Bei vorhandenen eigenen Schlüsseln das bisherige Verfahren beibehalten.
 
-Für eigene Pakete kann auch ein neuerer Build derselben Versionsnummer freigegeben werden. Den gewünschten Quellstand auf dem Build-Rechner prüfen. Das Skript baut genau diesen ausgecheckten Stand. Es führt keinen automatischen Branchwechsel oder Git-Pull aus. Für eine im eigenen Benutzerkonto installierte Zentrale zuerst den bisherigen Datenordner identifizieren und [eine vollständige Sicherung anlegen](#update-und-rückkehr-zur-vorherigen-version).
+Für eigene Pakete kann auch ein neuerer Build derselben Versionsnummer freigegeben werden. Den gewünschten Quellstand auf dem Build-Rechner prüfen. `install.sh` und `tools/clientupdates` übernehmen einen passenden, lokal vorhandenen Release-Tag direkt am ausgecheckten Commit (`HEAD`). Fehlt ein solcher Tag, verwenden sie `VERSION`. Mit `git tag --points-at HEAD` könnt ihr vor dem Build prüfen, welche Tags auf diesen Commit zeigen. Für eine im eigenen Benutzerkonto installierte Zentrale zuerst den bisherigen Datenordner identifizieren und [eine vollständige Sicherung anlegen](#update-und-rückkehr-zur-vorherigen-version).
 
 **Zentrale im eigenen Benutzerkonto.** `--update-central` ist für ein Programm vorgesehen, das ihr selbst aus dem angegebenen Ordner startet. Der Befehl erzeugt eigene Client-Pakete und aktiviert damit die lokale Verteilung. Für eine Zentrale im eigenen Benutzerkonto unter macOS zum Beispiel im Projektordner ausführen.
 
@@ -161,4 +165,6 @@ Im sauberen Git-Arbeitsverzeichnis mit Go, Bash, Docker Buildx und Unterstützun
 ./tools/release/build.sh --mobile
 ```
 
-Die Ausgabe liegt unter `bin/releases/<Version>/`. Ein vorhandenes Paket bleibt erhalten. Für Wiederholungen einen anderen Ordner über `ARGUSWACHT_RELEASE_OUT` außerhalb des Git-Bestands wählen. Der Build prüft Module, Go-Code, Tests und Prüfsummen. Er veröffentlicht keine Images, Git-Tags oder Releases. Das manuell startbare GitHub-Actions-Verfahren **Build release candidate** erzeugt die nativen Pakete und Docker-Artefakte für eine getrennte Prüfung. Die Apps werden lokal gebaut.
+Die Ausgabe liegt unter `bin/releases/<Version>/`. Ein vorhandenes Paket bleibt erhalten. Für Wiederholungen einen anderen Ordner über `ARGUSWACHT_RELEASE_OUT` außerhalb des Git-Bestands wählen. Der Build prüft Module, Go-Code, Tests und Prüfsummen. Er veröffentlicht keine Images, Git-Tags oder Releases.
+
+Für eine getrennte Prüfung erzeugt die manuell startbare Action [Build release candidate](../../.github/workflows/release-candidate.yml) native Pakete und Docker-Artefakte. Die Apps werden lokal gebaut. Sowohl `build.sh` als auch diese manuelle Action verwenden genau die RC-Nummer aus `VERSION`. Die automatische Vergabe auf `main` bleibt davon unabhängig.

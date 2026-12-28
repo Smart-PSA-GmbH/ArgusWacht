@@ -8,19 +8,67 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"feuerwache.local/monitor/internal/updates"
 )
 
+func TestSourceVersion(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("PATH", dir)
+	t.Setenv("GIT_DIR", "/another/checkout")
+	check := func(base, want string) {
+		t.Helper()
+		if err := os.WriteFile("VERSION", []byte(base+"\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		got, err := sourceVersion()
+		if got != want || (err != nil) != (want == "") {
+			t.Fatalf("base %q: got %q, %v, want %q", base, got, err, want)
+		}
+	}
+	const base = "v0.1.0-rc.7"
+	check("v0.1.0-rc.0", "")
+	if err := os.Mkdir(".git", 0700); err != nil {
+		t.Fatal(err)
+	}
+	check(base, base) // Git unavailable.
+	if runtime.GOOS == "windows" {
+		return
+	}
+	const git = `#!/bin/sh
+set -eu
+test "${GIT_DIR:-}" = ""
+test "$GIT_ALLOW_PROTOCOL" = ""
+test "$GIT_NO_LAZY_FETCH" = 1
+test "$*" = '--git-dir=.git for-each-ref --points-at=HEAD --format=%(refname:lstrip=2) refs/tags/'
+printf '%s\n' v0.1.0-rc.6 v0.1.0-rc.10 v0.1.0-rc.9 v0.1.0-rc.011 v0.1.0-rc.11+dev v0.1.0 v0.2.0-rc.42
+`
+	if err := os.WriteFile("git", []byte(git), 0700); err != nil {
+		t.Fatal(err)
+	}
+	check(base, "v0.1.0-rc.10")
+	check("v0.1.0-rc.12", "v0.1.0-rc.12")
+	check("v0.1.0", "v0.1.0")
+	if err := os.Remove(".git"); err != nil {
+		t.Fatal(err)
+	}
+	check(base, base) // Source archive inside another repository.
+}
+
 func TestPrepareSignedUpdates(t *testing.T) {
 	root := t.TempDir()
 	out := filepath.Join(root, "state", "updates")
 	key := filepath.Join(root, "keys", "test.key")
-	compile := func(target, path string, build int64) error {
+	const version = "v0.1.0-rc.3"
+	compile := func(target, path, v string, build int64) error {
+		if v != version {
+			t.Fatalf("built %s with wrong version %q", target, v)
+		}
 		return os.WriteFile(path, []byte(target), 0600)
 	}
-	const version = "v0.1.0-rc.3"
 	if err := prepare(out, key, version, 123, compile); err != nil {
 		t.Fatal(err)
 	}
@@ -32,7 +80,7 @@ func TestPrepareSignedUpdates(t *testing.T) {
 	check := func(build int64) {
 		t.Helper()
 		r, err := updates.LoadRelease(out, "linux", "arm64", pub)
-		if err != nil || r.Build != build || updates.VerifyBinary(path, r) != nil {
+		if err != nil || r.Version != version || r.Build != build || updates.VerifyBinary(path, r) != nil {
 			t.Fatal("wrong catalog", err)
 		}
 		if r, err := updates.LoadRelease(out, "windows", "amd64", pub); err != nil || r.Build != build {
@@ -43,7 +91,7 @@ func TestPrepareSignedUpdates(t *testing.T) {
 	if err := prepare(out, key, version, 123, compile); err == nil {
 		t.Fatal("non-increasing build accepted")
 	}
-	if err := prepare(out, key, version, 124, func(string, string, int64) error { return errors.New("build failed") }); err == nil {
+	if err := prepare(out, key, version, 124, func(string, string, string, int64) error { return errors.New("build failed") }); err == nil {
 		t.Fatal("missing build failure")
 	}
 	check(123)

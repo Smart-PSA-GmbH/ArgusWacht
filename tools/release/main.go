@@ -84,11 +84,11 @@ func nativeNames(target string) (string, string) {
 	return "monitor", ".tar.gz"
 }
 
-func build(target, revision, dir string, common []file, clientBuild int64) error {
+func build(target, revision, v, dir string, common []file, clientBuild int64) error {
 	fmt.Println("Building", target)
 	exe, _ := nativeNames(target)
 	path := filepath.Join(dir, exe)
-	flags := "-ldflags=-s -w -X main.revision=" + revision
+	flags := "-ldflags=-s -w -X main.revision=" + revision + " -X main.versionFile=" + v
 	platform, arch, _ := strings.Cut(target, "-")
 	if clientBuild > 0 && updates.ValidTarget(platform, arch) {
 		flags += fmt.Sprintf(" -X main.clientBuild=%d", clientBuild)
@@ -125,7 +125,7 @@ func prepare(root string, images map[string]string, serverAssets bool) error {
 			return errors.New("provide signing seeds only for -sign-server")
 		}
 	}
-	v, err := version()
+	v, err := packageVersion(serverAssets)
 	if err != nil {
 		return err
 	}
@@ -196,7 +196,7 @@ func prepare(root string, images map[string]string, serverAssets bool) error {
 		return err
 	}
 	for _, target := range targets {
-		if err := build(target, rev, dir, common, clientBuild); err != nil {
+		if err := build(target, rev, v, dir, common, clientBuild); err != nil {
 			return err
 		}
 	}
@@ -276,9 +276,19 @@ func main() {
 	arm := flag.String("docker-arm64", "", "optional Linux ARM64 Docker image tar")
 	assets := flag.Bool("server-assets", false, "also keep native binaries for signing")
 	sign := flag.Bool("sign-server", false, "sign server and client assets without running build tools")
+	plan := flag.Bool("plan", false, "write the release plan for a full Git checkout to GitHub Actions outputs")
 	flag.Parse()
 	if flag.NArg() != 0 {
 		log.Fatal("unexpected arguments")
+	}
+	if *plan {
+		if *sign || *assets || *amd != "" || *arm != "" {
+			log.Fatal("-plan cannot be combined with build or signing options")
+		}
+		if err := planRelease(os.Stdout); err != nil {
+			log.Fatal(err)
+		}
+		return
 	}
 	if *sign {
 		if *assets || *amd != "" || *arm != "" {

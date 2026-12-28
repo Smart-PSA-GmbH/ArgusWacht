@@ -69,8 +69,13 @@ test "$GOTOOLCHAIN" = local
 case "$1" in
     version) echo "go version go1.26.3 linux/amd64" ;;
     mod) echo "mod $2" ;;
+    run)
+        test -f main.go
+        test "$*" = "run -mod=readonly -trimpath -buildvcs=false ./tools/clientupdates -print-version"
+        echo v0.1.0-rc.12 ;;
     build)
         if [ "$PAYLOAD" = fail ]; then exit 8; fi
+        test "$5" = "-ldflags=-X main.versionFile=v0.1.0-rc.12"
         while [ "$1" != -o ]; do shift; done
         cp "$HOME/monitor" "$2" ;;
     *) exit 1 ;;

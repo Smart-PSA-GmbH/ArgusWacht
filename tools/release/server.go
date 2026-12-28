@@ -169,7 +169,7 @@ func signAssets(root string, verify func(serverupdate.Release, string, string) e
 	if !bytes.Equal(clientKey.Public().(ed25519.PublicKey), publisher) || bytes.Equal(key.Public().(ed25519.PublicKey), publisher) {
 		return errors.New("expected a separate client signing key matching the official publisher")
 	}
-	v, err := version()
+	v, err := packageVersion(true)
 	if err != nil {
 		return err
 	}

@@ -12,8 +12,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: server-release-${{ github.sha }}
-  cancel-in-progress: false
+  group: server-release-${{ github.ref }}
+  queue: max
 
 jobs:
   publish:
@@ -27,44 +27,62 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Check release version
-        id: version
-        shell: bash
-        run: |
-          version=$(cat VERSION)
-          [[ "$version" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-rc\.[1-9][0-9]*)?$ ]]
-          [[ ${#version} -le 80 ]]
-          existing=$(git ls-remote --tags origin "refs/tags/$version")
-          if [[ -n "$existing" ]]; then
-            echo "Tag $version exists. Keeping the published assets unchanged."
-            exit 0
-          fi
-          client_build=$(git show -s --format=%ct "$GITHUB_SHA")
-          [[ "$client_build" =~ ^[1-9][0-9]*$ ]]
-          echo "ARGUSWACHT_CLIENT_BUILD=$client_build" >> "$GITHUB_ENV"
-          echo "VERSION=$version" >> "$GITHUB_ENV"
-          echo "publish=true" >> "$GITHUB_OUTPUT"
+          fetch-depth: 0
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        if: steps.version.outputs.publish == 'true'
         with:
           go-version: '1.26.x'
           cache: false
-      - name: Verify and package the merged revision
-        if: steps.version.outputs.publish == 'true'
+      - name: Plan release from the merged revision and existing tags
+        id: plan
         env:
           GOTOOLCHAIN: local
         run: |
           go mod download
           go mod verify
+          go build -mod=readonly -o "$RUNNER_TEMP/package" ./tools/release
+          "$RUNNER_TEMP/package" -plan >> "$GITHUB_OUTPUT"
+      - name: Check publication status
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.plan.outputs.version }}
+          EXISTING: ${{ steps.plan.outputs.existing }}
+          CLIENT_BUILD: ${{ steps.plan.outputs.client_build }}
+        shell: bash
+        run: |
+          if [[ "$EXISTING" == true ]]; then
+            state=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
+              jq -r --arg version "$VERSION" '.[] | select(.tag_name == $version) |
+                if .draft then "draft"
+                elif ([.assets[] | select(.state == "uploaded" and .size > 0)] | length) < 24 then "incomplete"
+                else "published" end')
+            if [[ "$state" == published ]]; then
+              echo "$VERSION already published for $GITHUB_SHA." | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            if [[ -n "$state" ]]; then
+              echo "::error::Check the $state release for $VERSION before retrying. No assets were changed."
+              exit 1
+            fi
+          fi
+          echo "Building $VERSION from $GITHUB_SHA (client build $CLIENT_BUILD)." | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "ARGUSWACHT_CLIENT_BUILD=$CLIENT_BUILD" >> "$GITHUB_ENV"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "publish=true" >> "$GITHUB_OUTPUT"
+      - name: Verify and package the merged revision
+        if: steps.version.outputs.publish == 'true'
+        env:
+          GOTOOLCHAIN: local
+        run: |
           go vet ./...
           go test ./...
           test -z "$(git status --porcelain)"
-          go build -mod=readonly -o "$RUNNER_TEMP/package" ./tools/release
-          "$RUNNER_TEMP/package" -server-assets
+          ARGUSWACHT_RELEASE_VERSION="$VERSION" "$RUNNER_TEMP/package" -server-assets
           "bin/releases/$VERSION/arguswacht-server-linux-amd64" version | grep -Fx "ArgusWacht $VERSION (linux/amd64, $GITHUB_SHA)"
       - name: Sign and verify server and client binaries
         if: steps.version.outputs.publish == 'true'
         env:
+          ARGUSWACHT_RELEASE_VERSION: ${{ steps.plan.outputs.version }}
           ARGUSWACHT_SERVER_SIGNING_SEED: ${{ secrets.ARGUSWACHT_SERVER_SIGNING_SEED }}
           ARGUSWACHT_CLIENT_SIGNING_SEED: ${{ secrets.ARGUSWACHT_CLIENT_SIGNING_SEED }}
         run: '"$RUNNER_TEMP/package" -sign-server'
@@ -72,6 +90,7 @@ jobs:
         if: steps.version.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          EXISTING: ${{ steps.plan.outputs.existing }}
         shell: bash
         run: |
           cd "bin/releases/$VERSION"
@@ -86,5 +105,10 @@ jobs:
           if [[ "$VERSION" == *-rc.* ]]; then
             flags+=(--prerelease)
           fi
-          gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+          if [[ "$EXISTING" == false ]]; then
+            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$VERSION" -f sha="$GITHUB_SHA" --silent
+          fi
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$VERSION" --jq .sha)" = "$GITHUB_SHA"
+          gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" --verify-tag --target "$GITHUB_SHA" \
             --title "ArgusWacht $VERSION" --generate-notes "${flags[@]}" ./*
+          echo "Published [$VERSION]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$VERSION)." >> "$GITHUB_STEP_SUMMARY"

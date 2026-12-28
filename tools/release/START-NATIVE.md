@@ -3,7 +3,7 @@
 
 # ArgusWacht für den Pilotbetrieb
 
-Die Datei `VERSION` nennt den Release-Kandidaten. Vor der Installation den Hash des Originalarchivs anhand der separat bezogenen `SHA256SUMS` prüfen. Unter Windows hilft `Get-FileHash -Algorithm SHA256`, unter Linux `sha256sum`, auf dem Mac `shasum -a 256`. Ein Prüfsummenvergleich ersetzt keine Prüfung der Herkunft.
+Die Datei `VERSION` im Archiv nennt die genaue Programmversion. Bei einem offiziellen Release entspricht sie dem Git-Tag. Vor der Installation den Hash des Originalarchivs anhand der separat bezogenen `SHA256SUMS` prüfen. Unter Windows hilft `Get-FileHash -Algorithm SHA256`, unter Linux `sha256sum`, auf dem Mac `shasum -a 256`. Ein Prüfsummenvergleich ersetzt keine Prüfung der Herkunft.
 
 ## Erste Einrichtung
 

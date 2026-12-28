@@ -55,7 +55,15 @@ Im Beispiel liegt das Projekt unter `~/ArgusWacht`. Im eigenen Benutzerkonto auf
 ```sh
 cd ~/ArgusWacht
 git switch main
-git pull --ff-only
+git pull --ff-only --tags
+git tag --points-at HEAD
+```
+
+Für die [automatisch vergebene RC-Nummer](Rollout.md#veröffentlichung-über-github) braucht `install.sh` den passenden Release-Tag direkt am aktuellen Commit. Fehlt er, verwendet das Skript die Nummer aus `VERSION`. Läuft die Veröffentlichung noch, wartet ihren Abschluss ab, holt die Tags mit `git fetch --tags origin` und prüft erneut mit `git tag --points-at HEAD`.
+
+Wenn der gewünschte Tag angezeigt wird, das Programm aktualisieren.
+
+```sh
 ./install.sh --update-server
 ```
 

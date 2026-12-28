@@ -28,6 +28,38 @@ import (
 
 var targets = []string{"linux-amd64", "linux-arm64", "windows-amd64"}
 
+// A release tag can advance the RC number without changing VERSION in main.
+// Never use tags from a parent checkout, a different release series or a remote.
+func sourceVersion() (string, error) {
+	raw, err := os.ReadFile("VERSION")
+	if err != nil {
+		return "", err
+	}
+	v := strings.TrimSpace(string(raw))
+	if !updates.ValidVersion(v) {
+		return "", errors.New("VERSION prüfen")
+	}
+	base, _, rc := strings.Cut(v, "-rc.")
+	if !rc {
+		return v, nil
+	}
+	if info, err := os.Lstat(".git"); err != nil || !info.IsDir() && !info.Mode().IsRegular() {
+		return v, nil
+	}
+	cmd := exec.Command("git", "--git-dir=.git", "for-each-ref", "--points-at=HEAD", "--format=%(refname:lstrip=2)", "refs/tags/")
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "GIT_ALLOW_PROTOCOL=", "GIT_NO_LAZY_FETCH=1"}
+	tags, err := cmd.Output()
+	if err != nil {
+		return v, nil
+	}
+	for _, tag := range strings.Split(string(tags), "\n") {
+		if strings.HasPrefix(tag, base+"-rc.") && updates.CanUpgrade(v, tag) {
+			v = tag
+		}
+	}
+	return v, nil
+}
+
 func publisher(path string, initial bool) (ed25519.PrivateKey, error) {
 	info, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) && initial {
@@ -57,15 +89,16 @@ func publisher(path string, initial bool) (ed25519.PrivateKey, error) {
 	return ed25519.NewKeyFromSeed(seed), nil
 }
 
-func compile(target, output string, build int64) error {
+func compile(target, output, version string, build int64) error {
 	platform, arch, _ := strings.Cut(target, "-")
-	cmd := exec.Command("go", "build", "-mod=readonly", "-trimpath", "-buildvcs=false", "-ldflags=-s -w -X main.clientBuild="+strconv.FormatInt(build, 10), "-o", output, ".")
+	flags := "-ldflags=-s -w -X main.versionFile=" + version + " -X main.clientBuild=" + strconv.FormatInt(build, 10)
+	cmd := exec.Command("go", "build", "-mod=readonly", "-trimpath", "-buildvcs=false", flags, "-o", output, ".")
 	cmd.Env = append(os.Environ(), "GOOS="+platform, "GOARCH="+arch, "CGO_ENABLED=0", "GOWORK=off", "GOFLAGS=", "GOAMD64=v1", "GOARM64=v8.0")
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	return cmd.Run()
 }
 
-func prepare(out, key, version string, build int64, compileTarget func(string, string, int64) error) error {
+func prepare(out, key, version string, build int64, compileTarget func(string, string, string, int64) error) error {
 	if !updates.ValidVersion(version) {
 		return errors.New("VERSION prüfen")
 	}
@@ -116,7 +149,7 @@ func prepare(out, key, version string, build int64, compileTarget func(string, s
 		platform, arch, _ := strings.Cut(target, "-")
 		path := updates.BinaryPath(dir, platform, arch)
 		fmt.Println("Erstelle und signiere", target, version, build)
-		if err := compileTarget(target, path, build); err != nil {
+		if err := compileTarget(target, path, version, build); err != nil {
 			return err
 		}
 		if err := os.Chmod(path, 0600); err != nil {
@@ -215,13 +248,26 @@ func serverState(root string) (string, error) {
 }
 
 func run() error {
+	printVersion := flag.Bool("print-version", false, "Lokale Quellversion für den Installer ausgeben")
+	expected := flag.String("expect-version", "", "Erwartete Quellversion der bereits gebauten Zentrale")
 	out := flag.String("out", "", "Neuer oder bisheriger Ordner für signierte Client-Pakete")
 	central := flag.String("central", "", "Programmordner einer bestehenden Zentrale im Benutzerkonto")
 	program := flag.String("program", "", "Neu gebautes Programm der Zentrale")
 	key := flag.String("key", "", "Privater Signaturschlüssel des Build-Rechners")
 	flag.Parse()
-	if flag.NArg() != 0 || (*out == "") == (*central == "") || (*program == "") != (*central == "") {
+	v, err := sourceVersion()
+	if err != nil {
+		return err
+	}
+	if *printVersion && flag.NFlag() == 1 && flag.NArg() == 0 {
+		fmt.Println(v)
+		return nil
+	}
+	if *printVersion || flag.NArg() != 0 || (*out == "") == (*central == "") || (*program == "") != (*central == "") {
 		return errors.New("Entweder -out oder -central und -program angeben")
+	}
+	if *expected != "" && v != *expected {
+		return errors.New("Quellversion während des Builds geändert. Installation bitte erneut ausführen")
 	}
 	if *key == "" {
 		config, err := os.UserConfigDir()
@@ -237,11 +283,7 @@ func run() error {
 		}
 		*out = filepath.Join(state, "updates")
 	}
-	v, err := os.ReadFile("VERSION")
-	if err != nil {
-		return err
-	}
-	if err := prepare(filepath.Clean(*out), *key, strings.TrimSpace(string(v)), time.Now().UTC().Unix(), compile); err != nil {
+	if err := prepare(filepath.Clean(*out), *key, v, time.Now().UTC().Unix(), compile); err != nil {
 		return err
 	}
 	if *central != "" {

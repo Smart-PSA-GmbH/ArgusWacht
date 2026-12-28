@@ -27,7 +27,7 @@ import (
 	"feuerwache.local/monitor/internal/updates"
 )
 
-const testVersion = "v1.2.3"
+const testVersion = "v1.2.3-rc.10"
 const testBuild = 1760000000
 
 func put(t *testing.T, path string, raw []byte) {
@@ -167,6 +167,8 @@ func TestClientBuildRequiresCommitTimestamp(t *testing.T) {
 
 func TestSignAllServerAndClientAssets(t *testing.T) {
 	dir, key, pub := unsignedBuild(t, true)
+	put(t, "VERSION", []byte("v1.2.3-rc.8"))
+	t.Setenv(releaseVersionEnv, testVersion)
 	// Neither executable lookup nor Git access is needed for signing.
 	t.Setenv("PATH", t.TempDir())
 	calls := 0

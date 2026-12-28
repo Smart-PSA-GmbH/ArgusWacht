@@ -276,6 +276,7 @@ if ! go_suitable "$compiler"; then
         install_go
     fi
     go_suitable "$compiler" || fail "Go ab $minimum erforderlich. Installation unter $base/$package prüfen."
+    export PATH="${compiler%/*}:$PATH"
 fi
 "$compiler" version
 printf 'Prüfe Go-Module und baue ArgusWacht für %s/%s. Der erste Build kann einige Minuten dauern.\n' "$GOOS" "$GOARCH"
@@ -283,13 +284,14 @@ printf 'Prüfe Go-Module und baue ArgusWacht für %s/%s. Der erste Build kann ei
     cd "$source_dir"
     "$compiler" mod download
     "$compiler" mod verify
-    "$compiler" build -mod=readonly -trimpath -buildvcs=false -o "$work/monitor" .
+    "$compiler" run -mod=readonly -trimpath -buildvcs=false ./tools/clientupdates -print-version > "$work/version"
+    "$compiler" build -mod=readonly -trimpath -buildvcs=false -ldflags="-X main.versionFile=$(<"$work/version")" -o "$work/monitor" .
 )
 "$work/monitor" version
 if [[ $update == central ]]; then
     cd "$source_dir"
-    compiler_dir=$(dirname "$(command -v "$compiler")")
-    PATH="$compiler_dir:$PATH" "$compiler" run -mod=readonly ./tools/clientupdates -central "$central" -program "$work/monitor"
+    "$compiler" run -mod=readonly -trimpath -buildvcs=false ./tools/clientupdates \
+        -central "$central" -program "$work/monitor" -expect-version "$(<"$work/version")"
     printf 'Zentrale neu starten mit "%s/monitor". Client-Updates anschließend unter Server freigeben.\n' "$central"
 elif [[ $update == server ]]; then
     as_admin "$work/monitor" update-server "$@"
