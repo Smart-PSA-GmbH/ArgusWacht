@@ -88,13 +88,31 @@ func (h *Hub) active(s *http.Server) bool {
 
 func (h *Hub) enroll(s *http.Server, w http.ResponseWriter, code string) {
 	h.mu.Lock()
-	if !h.active(s) || len(code) != 43 || !h.now().Before(h.invite.expires) || subtle.ConstantTimeCompare([]byte(digest(code)), []byte(h.invite.hash)) != 1 {
+	if !h.active(s) || len(code) != 43 {
 		h.mu.Unlock()
 		w.WriteHeader(401)
 		return
 	}
+	id, name, status := h.matchInvite(digest(code))
+	if status != 0 {
+		h.mu.Unlock()
+		w.WriteHeader(status)
+		return
+	}
+	if len(h.cfg.Devices) >= maxDevices || slices.ContainsFunc(h.cfg.Devices, func(d device) bool {
+		return d.ID == id || d.Name == name
+	}) {
+		h.mu.Unlock()
+		w.WriteHeader(http.StatusConflict)
+		return
+	}
 	token := secret()
-	d := device{ID: secret()[:22], Name: h.invite.name, Hash: digest(token)}
+	d := device{ID: id, Name: name, Hash: digest(token)}
+	if id == "" {
+		d.ID = secret()[:22]
+	} else {
+		d.Hash = linkedHash + d.Hash
+	}
 	next := h.cfg
 	next.Devices = append(slices.Clone(next.Devices), d)
 	next.Revision++
@@ -103,7 +121,11 @@ func (h *Hub) enroll(s *http.Server, w http.ResponseWriter, code string) {
 		w.WriteHeader(503)
 		return
 	}
-	h.invite = invitation{}
+	if id == "" {
+		h.invite = invitation{}
+	} else {
+		delete(h.appInvites, id)
+	}
 	h.seen[d.ID] = h.now()
 	h.mu.Unlock()
 	reply(w, map[string]string{"id": d.ID, "token": token})
@@ -115,7 +137,13 @@ func (h *Hub) authorized(s *http.Server, hash string) (string, int) {
 		return "", http.StatusServiceUnavailable
 	}
 	for _, d := range h.cfg.Devices {
-		if subtle.ConstantTimeCompare([]byte(d.Hash), []byte(hash)) == 1 {
+		stored, linked := strings.CutPrefix(d.Hash, linkedHash)
+		if subtle.ConstantTimeCompare([]byte(stored), []byte(hash)) == 1 {
+			if linked {
+				if status := h.checkApp(d.ID); status != 0 {
+					return "", status
+				}
+			}
 			h.seen[d.ID] = h.now()
 			return d.ID, 0
 		}
@@ -137,11 +165,17 @@ func (h *Hub) poll(s *http.Server, w http.ResponseWriter, r *http.Request, hash 
 		changed := h.changed
 		alarms := []Alarm{}
 		now := h.now()
-		for _, p := range h.cfg.Queue {
-			if !expired(p, now) && slices.Contains(p.For, id) {
+		// Prioritize critical alarms before applying the batch limit. Keep
+		// FIFO order within each priority and chronological storage for expiry.
+	batch:
+		for _, notices := range []bool{false, true} {
+			for _, p := range h.cfg.Queue {
+				if p.notice() != notices || expired(p, now) || !slices.Contains(p.For, id) {
+					continue
+				}
 				alarms = append(alarms, p.Alert)
 				if len(alarms) == 20 {
-					break
+					break batch
 				}
 			}
 		}

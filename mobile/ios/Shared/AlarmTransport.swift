@@ -30,8 +30,14 @@ struct AlarmHub: Codable, Equatable {
     value.utf8.count == 43 && value.range(of: "[^A-Za-z0-9_-]", options: .regularExpression) == nil
   }
 
+  static func validLinkedID(_ value: String) -> Bool {
+    value.utf8.count == 26 && value.range(of: "[^A-Z2-7]", options: .regularExpression) == nil
+  }
+
   static func pair(_ args: [String: String]) async throws -> AlarmHub {
     let ssid = args["ssid"] ?? ""
+    let expectedID = args["deviceId"]
+    if let expectedID, !validLinkedID(expectedID) { throw AlarmError.invalidPairing }
     guard let origin = args["url"], validOrigin(origin), let pin = args["pin"],
           pin.utf8.count == 64, pin.range(of: "[^a-f0-9]", options: .regularExpression) == nil,
           let code = args["code"], validSecret(code), ssid.utf8.count <= 32 else {
@@ -42,10 +48,13 @@ struct AlarmHub: Codable, Equatable {
     let data = try await client.request("/v1/pair", body: ["code": code])
     struct Pairing: Decodable { let id: String, token: String }
     let response = try JSONDecoder().decode(Pairing.self, from: data)
-    guard (1...128).contains(response.id.utf8.count),
-          response.id.range(of: "[^A-Za-z0-9_-]", options: .regularExpression) == nil,
-          validSecret(response.token) else {
-      throw AlarmError.invalidPairing
+    guard validSecret(response.token) else { throw AlarmError.invalidPairing }
+    if let expectedID {
+      guard response.id.utf8.elementsEqual(expectedID.utf8) else { throw AlarmError.invalidPairing }
+    } else {
+      guard response.id.utf8.count == 22,
+            response.id.range(of: "[^A-Za-z0-9_-]", options: .regularExpression) == nil
+      else { throw AlarmError.invalidPairing }
     }
     return AlarmHub(url: origin, pin: pin, ssid: ssid, id: response.id,
                     token: response.token, enabled: true)
@@ -53,7 +62,14 @@ struct AlarmHub: Codable, Equatable {
 }
 
 enum NoticeKind: String {
-  case rejected, unconfirmed, test, criticalTest = "test_critical"
+  case local, localNotice = "local_notice", rejected, unconfirmed, test, criticalTest = "test_critical"
+
+  var critical: Bool {
+    switch self {
+    case .localNotice, .test: return false
+    case .local, .rejected, .unconfirmed, .criticalTest: return true
+    }
+  }
 }
 
 struct LANAlarm: Codable {

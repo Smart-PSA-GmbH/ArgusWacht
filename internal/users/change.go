@@ -17,6 +17,16 @@ var (
 )
 
 func (s *Store) update(fn func(*sql.Tx) error) error {
+	return s.transaction(func(tx *sql.Tx) error {
+		if err := fn(tx); err != nil {
+			return err
+		}
+		s.pruneAppDevices(tx)
+		return nil
+	})
+}
+
+func (s *Store) transaction(fn func(*sql.Tx) error) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return ErrStorage

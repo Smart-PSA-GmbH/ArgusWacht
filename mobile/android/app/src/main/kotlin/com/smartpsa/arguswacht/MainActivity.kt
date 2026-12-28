@@ -25,6 +25,16 @@ class MainActivity : FlutterActivity() {
         Alerts.createChannels(this)
         channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.smartpsa.arguswacht/lan")
         channel?.setMethodCallHandler(::handle)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.smartpsa.arguswacht/personal")
+            .setMethodCallHandler { call, result ->
+                worker.execute {
+                    try {
+                        result.success(PersonalVault.access(applicationContext, call.method, call.arguments))
+                    } catch (_: Exception) {
+                        result.error("storage", "Persönlicher Zugang nicht verfügbar.", null)
+                    }
+                }
+            }
     }
 
     @Suppress("DEPRECATION")
@@ -59,7 +69,7 @@ class MainActivity : FlutterActivity() {
             }
             return
         }
-        if (call.method !in setOf("status", "pair", "start", "stop", "forget", "test")) {
+        if (call.method !in setOf("status", "pair", "start", "stop", "forget", "forgetLinked", "test")) {
             result.notImplemented()
             return
         }
@@ -92,9 +102,13 @@ class MainActivity : FlutterActivity() {
 
     private fun run(call: MethodCall, result: MethodChannel.Result, starting: Boolean) {
         val testing = call.method == "test"
-        val critical = !testing || call.argument<Boolean>("critical") == true
-        if ((starting || testing) && !Alerts.allowed(this, critical)) {
-            val channel = if (critical) "Kritische IT-Alarme" else "Normale Testmeldungen"
+        val critical = testing && call.argument<Boolean>("critical") == true
+        if (starting && !Alerts.canReceive(this)) {
+            result.error("notifications", "Erlaube in Android die Mitteilungen für mindestens einen Empfangskanal.", null)
+            return
+        }
+        if (testing && !Alerts.allowed(this, critical)) {
+            val channel = if (critical) "Kritische IT-Alarme" else "Normale IT-Hinweise"
             result.error("notifications", "Bitte Benachrichtigungen und den Kanal „$channel“ in Android erlauben.", null)
             return
         }
@@ -102,6 +116,7 @@ class MainActivity : FlutterActivity() {
         if (call.method == "stop" || call.method == "forget") AlarmReceiverService.stop(context)
         worker.execute {
             try {
+                var readOnly = false
                 when (call.method) {
                     "pair" -> {
                         if (ReceiverVault.login(context) != null) {
@@ -110,25 +125,30 @@ class MainActivity : FlutterActivity() {
                         }
                         val endpoint = Endpoint(call.argument<String>("url").orEmpty(), call.argument<String>("pin").orEmpty())
                         val code = call.argument<String>("code").orEmpty()
-                        val login = WifiRoute(context).use { wifi -> LanApi(endpoint, wifi::open).pair(code) }
+                        val expectedId = if (call.hasArgument("deviceId")) call.argument<String>("deviceId").orEmpty() else null
+                        val login = WifiRoute(context).use { wifi -> LanApi(endpoint, wifi::open).pair(code, expectedId) }
                         ReceiverVault.save(context, login)
                     }
                     "start" -> if (ReceiverVault.login(context) == null) {
-                        failure(result, "unpaired", "Bitte zuerst einen QR-Code der Zentrale scannen.")
+                        failure(result, "unpaired", "Der lokale Alarmempfang ist noch nicht eingerichtet.")
                         return@execute
                     }
                     "forget" -> AlarmReceiverService.forget(context)
+                    "forgetLinked" -> {
+                        val deviceId = (call.arguments as? Map<*, *>)?.get("deviceId") as? String
+                        readOnly = !AlarmReceiverService.forgetLinked(context, deviceId)
+                    }
                 }
                 if (starting && !isDestroyed) AlarmReceiverService.start(context)
-                val status = AlarmReceiverService.status(context)
+                val status = AlarmReceiverService.status(context, readOnly)
                 if (testing) Alerts.scheduleTest(context, critical)
                 runOnUiThread { result.success(status) }
             } catch (_: PairDenied) {
-                failure(result, "pairing", "Die Zentrale hat die Kopplung abgelehnt. Bitte einen neuen QR-Code erstellen.")
+                failure(result, "pairing", "Die Zentrale konnte den Alarmempfang für dieses Gerät nicht einrichten.")
             } catch (_: SSLException) {
-                failure(result, "tls", "Das Zertifikat der Zentrale konnte nicht bestätigt werden. Bitte QR-Code prüfen.")
+                failure(result, "tls", "Das Zertifikat der Zentrale konnte nicht bestätigt werden.")
             } catch (_: IllegalArgumentException) {
-                failure(result, "invalid", "Ungültiger QR-Code für die lokale Zentrale.")
+                failure(result, "invalid", "Die Angaben zur lokalen Alarmierung sind ungültig.")
             } catch (_: java.io.IOException) {
                 failure(result, "connection", "Verbindung fehlgeschlagen. Bitte WLAN und Zentrale prüfen.")
             } catch (_: Exception) {

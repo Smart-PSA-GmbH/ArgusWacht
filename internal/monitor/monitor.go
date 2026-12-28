@@ -37,21 +37,20 @@ type Registry interface {
 
 type Settings interface {
 	Enabled(host, service string) bool
-	Delivery() (func(context.Context, flow.Alert) error, time.Duration)
-	Messenger() func(context.Context, flow.Alert) error
+	NotificationDelivery() (alarm, messenger func(context.Context, flow.Alert) error, cooldown time.Duration, mode string)
 }
 
 type Directory interface {
 	Lookup(host, service, scope, user string) (status, principal string)
 }
 
-type AlarmFallback interface {
-	Failed(id, host, service, rule string, rejected bool) error
+type LocalNotifier interface {
+	Enqueue(id, host, service, rule string, critical bool) (string, error)
 }
 
 type Monitor struct {
-	// Fallback must be set before the first event is processed.
-	Fallback      AlarmFallback
+	// Local must be set before the first event is processed.
+	Local         LocalNotifier
 	archive       *incidents.Store
 	restoreNeeded bool
 	store         *behavior.Store
@@ -170,9 +169,8 @@ func (m *Monitor) Process(ctx context.Context, name string, e event.Record) erro
 	if e.SSHKey != "" {
 		log = log.With("ssh_key", e.SSHKey)
 	}
-	send, cooldown := m.cfg.Delivery()
-	messenger := m.cfg.Messenger()
-	d, err := m.record(h, e, id, result, display, cooldown, send != nil, messenger != nil, log)
+	targets, cooldown := m.targets()
+	d, err := m.record(h, e, id, result, display, cooldown, targets.alarm != nil, targets.messenger != nil, log)
 	if err != nil {
 		return err
 	}
@@ -224,24 +222,22 @@ func (m *Monitor) Process(ctx context.Context, name string, e event.Record) erro
 		}
 		log.Warn(d.reason, "incident_id", id)
 	}
-	return m.notify(ctx, h, e, id, d, send, messenger)
+	return m.notify(ctx, h, e, id, d, targets)
 }
 
-func (m *Monitor) notify(ctx context.Context, h policy.Host, e event.Record, id string, d decision, send, messenger func(context.Context, flow.Alert) error) error {
+func (m *Monitor) notify(ctx context.Context, h policy.Host, e event.Record, id string, d decision, targets notificationTargets) error {
 	if d.route == "local" {
 		return nil
 	}
 	name := h.Name
 	alert := flow.Alert{IncidentID: id, Timestamp: e.Time.UTC().Format(time.RFC3339), Host: h.Name, Platform: h.Platform, Service: e.Service, Action: e.Action, Reason: d.code}
-	notify := func(channel channels, deliver func(context.Context, flow.Alert) error) error {
+	build := func(channel channels) flow.Alert {
 		a := alert
 		reason := d.reason
 		if d.modelOnly&channel != 0 {
 			a.Reason, reason = "unusual_sequence", behavior.SequenceReason
 		}
-		preview := "GroupAlarm-Vorschau ohne Versand"
 		if channel == messengerChannels {
-			preview = "GroupAlarm-Messenger-Vorschau ohne Versand"
 			a.Type = flow.WarningType
 			a.Message = fmt.Sprintf("IT-Warnung auf %s. %s. %s. Bitte Vorgang %s prüfen.", name, description(e), reason, id)
 		} else {
@@ -256,19 +252,10 @@ func (m *Monitor) notify(ctx context.Context, h policy.Host, e event.Record, id 
 			a.Message = fmt.Sprintf("IT-Alarm auf %s. %s %s. %s. Vorgang %s.", h.Name, description(e), outcome, reason, id)
 			a = a.Button()
 		}
-		if deliver == nil {
-			m.log.Info(preview, "host", name, "service", e.Service, "payload", a.Payload())
-			return nil
-		}
-		return m.deliver(ctx, a, deliver, d.route == "both", !event.IsWeb(e.Service) && d.risk() == "critical")
+		return a
 	}
-	var deliveryErr error
-	if d.route == "alarm" || d.route == "both" {
-		deliveryErr = notify(alarmChannels, send)
-	}
-	if d.route == "messenger" || d.route == "both" {
-		deliveryErr = errors.Join(deliveryErr, notify(messengerChannels, messenger))
-	}
+	critical := !event.IsWeb(e.Service) && d.risk() == "critical"
+	deliveryErr := m.dispatch(ctx, targets, d.route, critical, build)
 	if deliveryErr != nil {
 		m.forget(name, id)
 	}

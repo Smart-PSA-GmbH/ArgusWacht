@@ -48,7 +48,7 @@ Ab `v0.1.0-rc.5` legt ihr nach der Terminalinstallation bei der [ersten Anmeldun
 | Aufgabe | Anleitung |
 | --- | --- |
 | Fehlversuche, Kontoübernahmen und Ausfälle beurteilen | [Alarmregeln und Schwellen](Alarmregeln.md) · [Ausfallzeiten](Alarmregeln.md#serverausfälle-und-gestoppte-dienste) |
-| Warnungen an einen Chat und kritische Alarme an die IT-Bereitschaft senden | [GroupAlarm-Flows einrichten](GroupAlarm.md) |
+| Lokale Meldungen und kritische Alarme einrichten, optional GroupAlarm nutzen | [Benachrichtigung](GroupAlarm.md) |
 | Ein Gerät im WLAN koppeln und den Empfang testen | [Android und iPhone](../../mobile/README.md) · [Testnachrichten](../../mobile/README.md#mitteilungen-testen) |
 | Quell-IP, zeitlichen Verlauf oder Versandbeleg prüfen | [Sicherheitsvorfälle](Sicherheitsvorfaelle.md) |
 | Verbindungsfehler beheben und Daten sichern | [Betrieb und Fehlersuche](Betrieb.md) · [Aufbewahrungsfristen](Sicherheitsvorfaelle.md#aufbewahrung-der-sicherheitsvorfälle) |

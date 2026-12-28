@@ -33,7 +33,7 @@ struct NotificationAccess {
                        trigger: UNNotificationTrigger?) -> UNNotificationRequest {
     let content = UNMutableNotificationContent()
     #if CRITICAL_ALERTS
-    let useCritical = allowed && critical && kind != .test
+    let useCritical = allowed && critical && kind.critical
     #else
     let useCritical = false
     #endif
@@ -46,6 +46,12 @@ struct NotificationAccess {
       } else {
         content.body = source + (useCritical ? " mit kritischem Ton." : " mit Standardton.")
       }
+    case .local:
+      content.title = "Kritischer IT-Alarm"
+      content.body = "Alarm der Zentrale. Details in ArgusWacht."
+    case .localNotice:
+      content.title = "IT-Hinweis"
+      content.body = "Mitteilung der Zentrale. Details in ArgusWacht."
     case .unconfirmed, .rejected:
       content.title = "Kritischer IT-Alarm"
       content.body = kind == .unconfirmed

@@ -493,7 +493,7 @@ func runCommand(ctx context.Context, args []string, out io.Writer, installed *in
 			log.Error("Lokale App-Alarmierung nicht verfügbar", "error", mobileErr)
 		} else {
 			defer mobile.Close()
-			m.Fallback = mobile
+			m.Local = mobile
 			learning.Mobile = mobile
 		}
 		servers[0].Handler, contact = link.HandlerWithHost(ctx, cfg, m.Process, log, status, outages.Contact, m.SourceStatus)
@@ -506,6 +506,12 @@ func runCommand(ctx context.Context, args []string, out io.Writer, installed *in
 		}
 		servers[0].Handler = collectorRoutes(servers[0].Handler, cfg, learning.Spectrum, learning.Updates)
 	}
+	if extra != nil {
+		learning.AppAccess = console.NewAppAccess(learning.Users, extraHost, extra.TLSConfig.Certificates[0].Certificate[0])
+	} else if webTLS != nil {
+		learning.AppAccess = console.NewAppAccess(learning.Users, lanHost, webTLS.Certificates[0].Certificate[0])
+	}
+	learning.AppAccess.BindAlarms(learning.Mobile)
 	web.Handler = console.HandlerWithLearning(serverCA, cfg, &logs, status, "", log, learning, collectorAddress, lanHost)
 	if extra != nil {
 		extra.Handler = console.HandlerWithLearning(serverCA, cfg, &logs, status, "", log, learning, collectorAddress, extraHost)

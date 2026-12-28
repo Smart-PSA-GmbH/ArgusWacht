@@ -79,6 +79,9 @@ func TestWebLogToArchiveAndDispatch(t *testing.T) {
 		t.Run(service, func(t *testing.T) {
 			f := newWebFixture(t, policy.Rules{"web_denied": {Route: "both", Threshold: 3}})
 			db := f.attach(t)
+			f.cfg.mode = "both"
+			local := new(localCapture)
+			f.m.Local = local
 			var cursor, body string
 			const ip = "192.0.2.123"
 			poll := func() {
@@ -112,6 +115,9 @@ func TestWebLogToArchiveAndDispatch(t *testing.T) {
 				t.Fatalf("expected one warning, got %+v %v", page, err)
 			}
 			entry := page.Items[0]
+			if entry.LocalAlarm != "queued" || len(local.ids) != 1 || entry.ID != local.ids[0] || local.critical[0] {
+				t.Fatalf("expected one normal web notification: %+v", local)
+			}
 			if entry.Scope != "portal" || entry.Service != service || entry.IP != "" || entry.Account != "" || entry.Linked || entry.Alarm != "accepted" || entry.Messenger != "accepted" {
 				t.Fatal(entry)
 			}

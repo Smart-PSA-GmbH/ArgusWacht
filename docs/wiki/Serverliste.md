@@ -38,7 +38,7 @@ Nach dem ersten Lauf die Variable mit `unset MONITOR_ADMIN_PASSWORD` entfernen. 
 
 Die Verwaltung ist standardmäßig an `127.0.0.1` gebunden. Die [Übersicht](http://127.0.0.1:8787/) direkt auf der Zentrale öffnen und im Browser anmelden. Die erste Inbetriebnahme beginnt im Vorschaumodus. Skripte können weiterhin HTTP Basic mit einem Konto der passenden Rolle verwenden.
 
-Die lokale API liefert mit `GET /api/state` die Einstellungen, den Verbindungsstatus und bis zu 300 Meldungen aus der letzten Stunde. Die vollständigen Trigger-URLs lädt nur die GroupAlarm-Seite über `GET /api/groupalarm` mit dem Header `X-Monitor: 1` vom selben Ursprung. Die Liste `config.rules` enthält alle wirksamen Alarmregeln. Änderungen unter `rules` werden je Regelcode zusammengeführt. Für `POST /api/settings` und `POST /api/servers` sind JSON, der Header `X-Monitor: 1` und die aktuelle `revision` aus `config` erforderlich. Bei HTTP 409 den aktuellen Stand neu laden.
+Die lokale API liefert mit `GET /api/state` die Einstellungen, den Verbindungsstatus und bis zu 300 Meldungen aus der letzten Stunde. Die Webverwaltung lädt die vollständigen Trigger-URLs unter **Benachrichtigung → + GroupAlarm** über `GET /api/groupalarm` mit dem Header `X-Monitor: 1` vom selben Ursprung. Die Liste `config.rules` enthält alle wirksamen Alarmregeln. Änderungen unter `rules` werden je Regelcode zusammengeführt. Für `POST /api/settings` und `POST /api/servers` sind JSON, der Header `X-Monitor: 1` und die aktuelle `revision` aus `config` erforderlich. Bei HTTP 409 den aktuellen Stand neu laden.
 
 ## Verwaltung im LAN für die manuelle Einrichtung
 

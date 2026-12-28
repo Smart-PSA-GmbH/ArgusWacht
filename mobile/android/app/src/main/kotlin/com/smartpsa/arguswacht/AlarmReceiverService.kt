@@ -36,22 +36,37 @@ class AlarmReceiverService : Service() {
             context.stopService(Intent(context, AlarmReceiverService::class.java))
         }
 
-        fun status(context: Context): Map<String, Any> {
+        fun status(context: Context, readOnly: Boolean = false): Map<String, Any> {
             val login = ReceiverVault.login(context)
             val active = login != null && enabled && running
-            val allowed = Alerts.allowed(context)
-            return mapOf(
+            val normalAllowed = Alerts.allowed(context, critical = false)
+            val criticalAllowed = Alerts.allowed(context, critical = true)
+            val allowed = normalAllowed || criticalAllowed
+            val result = mutableMapOf<String, Any>(
                 "paired" to (login != null),
                 "enabled" to (login != null && enabled),
                 "connected" to (active && connected && System.currentTimeMillis() - lastContact in 0..45_000L),
                 "notifications" to allowed,
+                "normalNotifications" to normalAllowed,
+                "criticalNotifications" to criticalAllowed,
                 "background" to (active && allowed),
                 "critical" to Alerts.audible(context),
                 "url" to (login?.endpoint?.url ?: ""),
                 "ssid" to "",
                 "lastContact" to (if (login == null) 0L else lastContact),
-                "alarms" to ReceiverVault.history(context),
+                "alarms" to ReceiverVault.history(context, readOnly),
             )
+            login?.deviceId?.let { result["deviceId"] = it }
+            return result
+        }
+
+        // Hold the same monitor as save/forget through both the ID check and service stop.
+        fun forgetLinked(context: Context, deviceId: String?): Boolean = synchronized(ReceiverVault) {
+            if (deviceId == null || !linkedDeviceId.matches(deviceId) ||
+                ReceiverVault.login(context)?.deviceId != deviceId) return@synchronized false
+            stop(context)
+            forget(context)
+            true
         }
 
         fun forget(context: Context) {
@@ -69,7 +84,7 @@ class AlarmReceiverService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         Alerts.createChannels(this)
-        if (intent?.action == STOP || (intent != null && !enabled) || !Alerts.allowed(this)) {
+        if (intent?.action == STOP || (intent != null && !enabled) || !Alerts.canReceive(this)) {
             enabled = false
             stopSelf()
             return START_NOT_STICKY
@@ -111,13 +126,13 @@ class AlarmReceiverService : Service() {
             val api = LanApi(login.endpoint, wifi::open)
             var backoff = 1000L
             var wait = false
-            while (!stopped && enabled && Alerts.allowed(this)) {
+            while (!stopped && enabled && Alerts.canReceive(this)) {
                 try {
                     ReceiverVault.history(this)
                     val batch = api.alarms(login, wait)
                     connection(true)
-                    // A blocked test channel must not prevent delivery of
-                    // real alarms in the same response or receive a receipt.
+                    // Deliver each channel independently. A blocked notification
+                    // must not receive a receipt or block the other channel.
                     val delivered = batch.filter { alarm ->
                         if (stopped || !enabled) return
                         ReceiverVault.deliver(this, login, alarm)

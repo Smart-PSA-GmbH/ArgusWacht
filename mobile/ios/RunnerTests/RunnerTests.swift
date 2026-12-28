@@ -93,6 +93,21 @@ final class RunnerTests: XCTestCase {
       if kind == .criticalTest { XCTAssertEqual(request.content.interruptionLevel, .critical) }
       #endif
     }
+    for kind in [NoticeKind.local, .localNotice] {
+      let record = alarm(status: kind.rawValue)
+      XCTAssertTrue(record.valid)
+      XCTAssertEqual(kind.critical, kind == .local)
+      let request = access.incoming(id: record.id, kind: kind)
+      XCTAssertNil(request.trigger)
+      XCTAssertFalse(request.content.title.hasPrefix("TEST"))
+      XCTAssertTrue(request.content.body.contains("Zentrale"))
+      XCTAssertFalse(request.content.body.contains("GroupAlarm"))
+      XCTAssertNotNil(request.content.sound)
+      if kind == .localNotice { XCTAssertEqual(request.content.interruptionLevel, .active) }
+      #if CRITICAL_ALERTS
+      if kind == .local { XCTAssertEqual(request.content.interruptionLevel, .critical) }
+      #endif
+    }
     for kind in [NoticeKind.rejected, .unconfirmed] {
       let request = access.incoming(id: "alarm", kind: kind)
       XCTAssertNil(request.trigger)

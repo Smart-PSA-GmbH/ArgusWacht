@@ -12,7 +12,7 @@ Die Überwachung ändert keine Webserver-Konfiguration und braucht keinen neuen 
 1. **Protokolle vorbereiten.** Für jede gewünschte Quelle müssen `access.log` und `error.log` als reguläre Dateien im selben Ordner lesbar sein. Das Lesekonto benötigt auch beim Wechsel der Dateien Leserechte. Keine symbolischen Links einsetzen. Bei Rotation die vorherige Datei zunächst unkomprimiert als `.1` bereithalten. Uhrzeit synchronisieren. Zeitangaben ohne Zeitzone im Fehlerprotokoll interpretiert die auswertende Maschine in ihrer Ortszeit.
 2. **Leseweg wählen.** Für den lokalen Client die Quelle in der Zentrale und in der lokalen Liste erlauben. Bei der Clientinstallation z. B. `-sources native,nginx` angeben. `auto` schließt beide Webquellen aus. Für einen schon eingerichteten Sammler die Quellenliste im Startbefehl oder in `installation.json` ergänzen, Leserechte prüfen und den Sammler neu starten. Für SSH genügt das berechtigte Lesekonto. Die Zentrale und die beteiligten Clients auf denselben Stand bringen.
 3. **Server aufklappen.** Unter **Übersicht** oder **Server → Einrichten** erscheinen erkannte und optionale Quellen. Für SSH zuerst **Leserechte prüfen** wählen. Dann Nginx oder Apache einschalten. Die erste Abfrage setzt beide Lesepositionen ans Dateiende. Eine erneute Freigabe nach dem Ausschalten überspringt die Pause. Bei Verbindungsverlust und unveränderter Freigabe können Einträge nachgeliefert werden.
-4. **Schwellen prüfen.** Unter **Alarmregeln → Webserver** an die gewöhnliche Last anpassen. Zum Testen eine isolierte Installation mit abgeschaltetem Versand oder die Webdemo verwenden. Schalter und Versandwege gelten in einer laufenden Zentrale sofort.
+4. **Schwellen prüfen.** Unter **Alarmregeln → Webserver** an die gewöhnliche Last anpassen. Zum Testen eine isolierte Installation mit den betreffenden Regeln auf **Nur protokollieren** oder die Webdemo verwenden. Schalter und Versandwege gelten in einer laufenden Zentrale sofort.
 
 | Quelle | Linux | Windows |
 | --- | --- | --- |
@@ -53,9 +53,9 @@ ArgusWacht wertet nur die protokollierte Adresse aus. Es liest keine weitergerei
 
 ## Voreinstellungen
 
-Die Zentrale zählt je Server, Webdienst, Website-Alias und Kalenderminute. Eine Minute beginnt bei Sekunde 00. Auch bei zwei aktivierten Webservern bleiben ihre Zähler getrennt. Für jede Regel sind die Wege lokal, Messenger, Alarm und beide Kanäle wählbar.
+Die Zentrale zählt je Server, Webdienst, Website-Alias und Kalenderminute. Eine Minute beginnt bei Sekunde 00. Auch bei zwei aktivierten Webservern bleiben ihre Zähler getrennt. Für jede Regel sind **Nur protokollieren**, **Messenger**, **Alarm** und **Alarm + Messenger** wählbar. Unter [Benachrichtigung](wiki/GroupAlarm.md) legt ihr den Versandweg für App und GroupAlarm fest.
 
-| Signal | Schwelle | Versand |
+| Signal | Schwelle | Voreingestellte Regel |
 | --- | --- | --- |
 | HTTP 401 und 403 zusammen | 10 je Quelladresse | Messenger |
 | HTTP 404 | 30 je Quelladresse | Messenger |
@@ -63,10 +63,10 @@ Die Zentrale zählt je Server, Webdienst, Website-Alias und Kalenderminute. Eine
 | Anfragen nach sensiblen Dateien oder auffällige Eingabemuster | Je Regel 1 je Quelladresse | Messenger |
 | HTTP 5xx und ausgewählte Fehlermeldungen | 10 Einträge | Messenger |
 | Anzahl aller erkannten Anfragen | 1.000 | Messenger |
-| Start- oder Stopphinweis im Fehlerprotokoll | Dienstmeldung | Lokal |
+| Start- oder Stopphinweis im Fehlerprotokoll | Dienstmeldung | Nur protokollieren |
 | Zuvor laufender Webdienst fehlt | Erste erfolgreiche Dienstabfrage ohne den Dienst | Messenger |
 | Webdienst fehlt weiterhin | Erneute Bestätigung ab 5 Minuten nach der ersten Meldung | Alarm |
-| Webdienst läuft wieder | Erste Bestätigung nach Ausfall | Lokal |
+| Webdienst läuft wieder | Erste Bestätigung nach Ausfall | Nur protokollieren |
 | Erfolgreiche Anmeldung nach auffälligen Webanfragen | Gleiche Adresse innerhalb von zehn Minuten, adaptive Auswertung beider Dienste | Messenger |
 
 Jede erkannte Zugriffszeile zählt zum Gesamtaufkommen. Zusätzlich zählt höchstens eine Kategorie. Auffällige Eingabe- und Dateimuster haben Vorrang vor Statuscodes. Ausgewählte Proxy-, Upstream- und schwere Fehler im Fehlerprotokoll werden dienstweit ohne Website-Zuordnung gezählt. Ein technischer Fehler kann mehrere Einträge verursachen. Die Schwelle für das Anfrageaufkommen ist ein fester Grenzwert. Das Verfahren erkennt einzelne Muster, es validiert keinen Angriffserfolg. Ein 403 erhöht keinen SSH- oder Keycloak-Fehlversuchszähler.

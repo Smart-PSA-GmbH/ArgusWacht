@@ -51,15 +51,15 @@ Die Nachmessungen laufen automatisch. Bei einem Empfänger am Client müssen Zen
 
 Das lokale KI-Modell gruppiert typische Pegelmuster mit Online-k-Means. Bei TETRA vergleicht es Uplink und Downlink getrennt. Es ergänzt die Begründung etwa um Hinweise auf breit verteilte Pegelanstiege. Die Freigabe einer Meldung hängt vom Messwert und seiner Dauer ab. Bei **Dauerbelegung** lernt das Modell nur aus Durchläufen unter der Schwelle. Nach einem Wechsel von Empfänger, Antenne oder Standort über **Referenz neu lernen** ein neues Profil aufbauen. Das löscht auch den laufenden Meldestatus des Bands. Ein Neustart erhält die gelernte Referenz und unterbricht die Zeitmessung.
 
-| Befund | Vorgabe bei freigeschaltetem Versand |
+| Befund | Voreingestellte Regel |
 | --- | --- |
 | Dieselbe Auffälligkeit in mindestens drei aufeinanderfolgenden Durchläufen über mindestens 60 Sekunden | Einmal Messenger |
 | Auffälligkeit seit insgesamt 300 Sekunden und Warnung bereits erfasst | Einmal Alarm beim nächsten passenden Durchlauf |
-| Mindestens drei unauffällige Messungen über mindestens fünf Sekunden | Entwarnung im lokalen Archiv |
+| Mindestens drei unauffällige Messungen über mindestens fünf Sekunden | Nur protokollieren (Entwarnung) |
 | Über 45 Sekunden ohne vollständige Messung, etwa nach Abziehen des Empfängers | Eigene Messenger-Meldung zum Messausfall |
-| Erster vollständiger Durchlauf nach Messausfall | Lokale Rückmeldung zur Messung |
+| Erster vollständiger Durchlauf nach Messausfall | Nur protokollieren (Messung wieder verfügbar) |
 
-Beide Fristen laufen ab der ersten Auffälligkeit. Die Warnzeit ist von 5 bis 86.400 Sekunden wählbar. Der Alarm muss später und spätestens nach sieben Tagen erfolgen. Messfehler und längere Lücken unterbrechen die Zeitmessung. Pro Band verwaltet die Zentrale jeweils einen laufenden Vorfall. Unter [Alarmregeln](Alarmregeln.md) lässt sich für jede der fünf Funkregeln der Versandweg festlegen. In [GroupAlarm](GroupAlarm.md) müssen Messenger und Alarm einzeln eingerichtet und aktiviert sein. Ausgeschaltete Kanäle bleiben in der Vorschau.
+Beide Fristen laufen ab der ersten Auffälligkeit. Die Warnzeit ist von 5 bis 86.400 Sekunden wählbar. Der Alarm muss später und spätestens nach sieben Tagen erfolgen. Messfehler und längere Lücken unterbrechen die Zeitmessung. Pro Band verwaltet die Zentrale jeweils einen laufenden Vorfall. Unter [Alarmregeln](Alarmregeln.md) legt ihr für jede der fünf Funkregeln fest, ob und wie die Zentrale melden soll. Unter [Benachrichtigung](GroupAlarm.md) wählt ihr den Versandweg. Bei unveränderten Regeln und **Nur App** erhält das gekoppelte Gerät zunächst eine normale Mitteilung und bei kritischer Eskalation einen Alarm. Für den externen Versand lassen sich Messenger- und Alarm-Flow getrennt aktivieren.
 
 ## Befunde vor Ort prüfen
 

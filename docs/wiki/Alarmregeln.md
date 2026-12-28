@@ -3,16 +3,20 @@
 
 # Alarmregeln
 
-In der Webverwaltung unter **Alarmregeln** sind die vordefinierten Regeln nach Themen gruppiert. Für jede Regel einen Versandweg auswählen und **Regeln speichern**. Die Änderungen gelten für künftige Ereignisse auf allen Servern. **Vorgabe** stellt die ursprüngliche Auswahl und gegebenenfalls die Schwelle der jeweiligen Regel wieder her. Auch diese Änderung speichern.
+Unter **Alarmregeln** legt ihr für jede Regel fest, ob ArgusWacht einen Vorfall melden soll. Mit **Regeln speichern** gelten die Änderungen für künftige Ereignisse auf allen Servern. **Vorgabe** stellt die ursprüngliche Auswahl und gegebenenfalls die Schwelle der jeweiligen Regel wieder her. Auch diese Änderung speichern.
 
-- **Nur lokal** hält das Ereignis im Protokoll fest.
-- **Messenger** und **Alarm** wählen den jeweiligen HTTP-Flow.
-- **Alarm + Messenger** führt beide Wege mit derselben Vorgangs-ID und getrennten Belegen aus. Für jeden ausgeschalteten Kanal zeigt die Zentrale nur eine Vorschau.
-- Die Risikobewertung bleibt vom Versandweg unabhängig. Bei mehreren Befunden zu einem Ereignis bestimmt die Hauptregel den Versand. Ein freigegebener Modellhinweis kann im adaptiven Modus einen weiteren Versandweg ergänzen. Das gilt auch im manuellen Modus für eine sonst erlaubte SSH-Anmeldung mit Benutzerschlüssel.
+- **Nur protokollieren** hält das Ereignis ohne App-Mitteilung oder externen Versand fest.
+- **Messenger** sieht eine Meldung an den Messenger-Flow vor.
+- **Alarm** sieht einen Aufruf des Alarm-Flows vor.
+- **Alarm + Messenger** wählt beide Flows mit derselben Vorgangs-ID und getrennten Versandbelegen.
+
+Unter [Benachrichtigung](GroupAlarm.md#versandweg-wählen) bestimmt ihr, wohin die Meldungen gehen. Mit **Nur App** erhalten gekoppelte Geräte bei allen drei meldepflichtigen Einstellungen eine lokale Mitteilung. Im Backup-Betrieb genügt ein fehlender oder fehlgeschlagener gewählter Flow, damit die Zentrale die Meldung einmal lokal bereitstellt. Alternativ könnt ihr parallel über die App und GroupAlarm oder ausschließlich über GroupAlarm benachrichtigen.
+
+Die Risikobewertung bleibt von der Auswahl unabhängig. Die App behandelt nur als **Kritisch** eingestufte Ereignisse als kritische Alarme. Bei mehreren Befunden bestimmt die Hauptregel den Versand. Ein freigegebener Modellhinweis kann im adaptiven Modus einen weiteren Versandweg ergänzen. Das gilt auch im manuellen Modus für eine sonst erlaubte SSH-Anmeldung mit Benutzerschlüssel.
 
 ## Wenn das Modell zusätzlich eine ungewöhnliche Ereignisfolge erkennt
 
-Eine ungeprüfte Änderung von Berechtigungen soll zum Beispiel einen Alarm auslösen. Erkennt das Modell zugleich eine ungewöhnliche Ereignisfolge, bleibt die Berechtigungsänderung die Hauptregel. Der Alarm nennt diesen Grund auch dann, wenn für **Ungewöhnliche Ereignisfolge** nur eine lokale Aufzeichnung eingestellt ist. Ist für den Modellhinweis der Messenger ausgewählt, meldet er die ungewöhnliche Folge unter derselben Vorgangs-ID. Wählen beide Regeln denselben Kanal, verschickt die Zentrale dort nur die Meldung der Hauptregel.
+Eine ungeprüfte Änderung von Berechtigungen soll zum Beispiel einen Alarm auslösen. Erkennt das Modell zugleich eine ungewöhnliche Ereignisfolge, bleibt die Berechtigungsänderung die Hauptregel. Der Alarm nennt diesen Grund auch dann, wenn für **Ungewöhnliche Ereignisfolge** nur eine lokale Aufzeichnung eingestellt ist. Ist für den Modellhinweis der Messenger ausgewählt, kommt dieser Weg unter derselben Vorgangs-ID hinzu. Wählen beide Regeln denselben Kanal, verschickt die Zentrale dort nur die Meldung der Hauptregel. Die App erhält pro Vorfall höchstens eine Mitteilung.
 
 Das gilt im adaptiven Modus auch für ungeprüfte administrative Aktionen in Keycloak, sensible Kubernetes-Ressourcen, MQTT-Abonnements mit Platzhaltern, SSH-Anmeldungen mit Benutzerschlüssel und Abweichungen, die bereits ohne Modell die eingestellte Empfindlichkeitsschwelle erreichen. Ein einzelnes neues Quellnetz bleibt unter dieser Schwelle. Kritische Befunde, Fehlanmeldungen und vorrangige Regeln wie der Zugriff mit deaktiviertem Konto behalten ihren eigenen Meldeweg.
 
@@ -20,26 +24,26 @@ Die Versandsperrzeit der Hauptregel gilt unabhängig vom zusätzlichen Modellhin
 
 ## Voreinstellungen
 
-Die folgenden Beispiele gelten bei unveränderten Vorgaben. Unter [GroupAlarm](GroupAlarm.md) muss der jeweilige Versandweg zusätzlich aktiviert sein. Die [Versandbelege](Sicherheitsvorfaelle.md) zeigen das Ergebnis je Kanal.
+Die Beispiele zeigen die voreingestellten Regeln. Unter [Sicherheitsvorfälle](Sicherheitsvorfaelle.md) lässt sich das Ergebnis für App und GroupAlarm getrennt prüfen.
 
-| Risiko | Beispiel | Versand bei aktiviertem Flow |
+| Risiko | Beispiel | Voreinstellung |
 | --- | --- | --- |
-| Gering | Einzelner Wechsel des Quellnetzes ohne weitere Auffälligkeit | Nur lokales Protokoll |
+| Gering | Einzelner Wechsel des Quellnetzes ohne weitere Auffälligkeit | Nur protokollieren |
 | Mittel | Drei fehlgeschlagene Anmeldungen innerhalb von zehn Minuten, auch ohne anschließenden Erfolg | Messenger |
 | Mittel oder hoch | Neues Gerät zu ungewohnter Zeit, unbekanntes MQTT-Abo mit Platzhalter, deaktiviert gemeldetes Konto oder Erfolg nach drei Fehlanmeldungen | Messenger |
-| Kritisch | Zehn Fehlanmeldungen innerhalb von zehn Minuten auf demselben Konto von derselben IP | IT-Alarm wegen Brute-Force-Verdachts |
-| Kritisch | Erfolgreiche Anmeldung innerhalb von zehn Minuten nach dem Brute-Force-Verdacht | Zweiter IT-Alarm wegen möglicher Kontoübernahme |
+| Kritisch | Zehn Fehlanmeldungen innerhalb von zehn Minuten auf demselben Konto von derselben IP | Alarm wegen Brute-Force-Verdachts |
+| Kritisch | Erfolgreiche Anmeldung innerhalb von zehn Minuten nach dem Brute-Force-Verdacht | Zweiter Alarm wegen möglicher Kontoübernahme |
 | Hoch | Drei fehlgeschlagene sudo-Passworteingaben nach einer SSH-Anmeldung unter Linux | Messenger |
-| Kritisch | Drei Fehlanmeldungen, erfolgreiche Anmeldung und anschließend eine privilegierte Aktion wie eine Rollenzuweisung | IT-Alarm |
-| Kritisch | Dieselbe verknüpfte Identität greift erfolgreich auf zwei weitere Server und anschließend auf Kubernetes-Secrets zu | IT-Alarm |
+| Kritisch | Drei Fehlanmeldungen, erfolgreiche Anmeldung und anschließend eine privilegierte Aktion wie eine Rollenzuweisung | Alarm |
+| Kritisch | Dieselbe verknüpfte Identität greift erfolgreich auf zwei weitere Server und anschließend auf Kubernetes-Secrets zu | Alarm |
 
 ## Funkspektrum
 
-Für jedes [Funkband](Funkspektrum.md) sind die Zeiten für Warnung und Alarm einzeln einstellbar. Bei anhaltender Auffälligkeit folgt in der Voreinstellung nach einer Minute eine Messenger-Nachricht und nach insgesamt fünf Minuten ein Alarm. Fehlen über 45 Sekunden lang vollständige Messungen, meldet die Zentrale den Messausfall separat per Messenger. Entwarnung und Rückkehr der Messung bleiben standardmäßig lokal.
+Für jedes [Funkband](Funkspektrum.md) sind die Zeiten für Warnung und Alarm einzeln einstellbar. Bei anhaltender Auffälligkeit folgt in der Voreinstellung nach einer Minute eine Warnung (Regel **Messenger**) und nach insgesamt fünf Minuten ein Alarm. Fehlen über 45 Sekunden lang vollständige Messungen, meldet die Zentrale den Messausfall separat über die Regel **Messenger**. Entwarnung und Rückkehr der Messung werden standardmäßig nur protokolliert.
 
 ## Öffentliche Statusseiten
 
-Für jede aktivierte Quelle unter [Anbieterstatus](Anbieterstatus.md) warnt die Zentrale einmal per Messenger. Bestätigt die Statusseite nach mindestens fünf Minuten die Störung, folgt ein kritischer Alarm. Wartung oder eine nicht auswertbare Antwort unterbrechen die Wartezeit. Die Entwarnung bleibt standardmäßig lokal. Alle drei Versandwege sowie die Wartezeit sind einstellbar. Über **Regeln je Anbieter festlegen** lässt sich eine einzelne Quelle abweichend konfigurieren, etwa [Alamos nur bei einem Ausfall](Anbieterstatus.md#beispiel-für-alamos).
+Für jede aktivierte Quelle unter [Anbieterstatus](Anbieterstatus.md) meldet die Zentrale die erste Störung über die Regel **Messenger**. Bestätigt die Statusseite nach mindestens fünf Minuten die Störung, folgt ein kritischer Alarm. Wartung oder eine nicht auswertbare Antwort unterbrechen die Wartezeit. Die Entwarnung wird standardmäßig nur protokolliert. Ihr könnt die drei Regeln und die Wartezeit anpassen. Über **Regeln je Anbieter festlegen** lässt sich eine einzelne Quelle abweichend konfigurieren, etwa [Alamos nur bei einem Ausfall](Anbieterstatus.md#beispiel-für-alamos).
 
 ## Fehlanmeldungen und dienstübergreifende Folgen
 
@@ -51,15 +55,15 @@ Die **Empfindlichkeit** beeinflusst, welche Kombinationen ungewohnter Merkmale e
 
 ## Serverausfälle und gestoppte Dienste
 
-Unter **Alarmregeln** gibt es drei Gruppen für Ausfälle. Jede Gruppe hat eigene Zeiten und Versandwege. Diese Einstellungen gelten für alle überwachten Server. Für den echten Versand unter **GroupAlarm** beide HTTP-Flows einrichten und einschalten.
+Unter **Alarmregeln** gibt es drei Gruppen für Ausfälle. Jede Gruppe hat eigene Zeiten und Versandwege. Diese Einstellungen gelten für alle überwachten Server. Bei unveränderten Regeln und **Nur App** erhält das gekoppelte Gerät zunächst eine normale Mitteilung und bei bestätigter Eskalation einen kritischen Alarm.
 
-| Gruppe | Erste Meldung im Messenger | Alarm in GroupAlarm |
+| Gruppe | Erste Meldung (Messenger) | Kritische Eskalation (Alarm) |
 | --- | --- | --- |
 | Ausfälle · Server | 90 Sekunden ohne bestätigten Kontakt | Nach weiteren 5 Minuten ohne Kontakt |
 | Ausfälle · Dienste | Sobald ein zuvor laufender Dienst in der Diensteliste fehlt | Nach weiteren 5 Minuten, sobald eine aktuelle Abfrage den Ausfall bestätigt |
 | Ausfälle · Webserver | Wie bei Diensten, für die aktivierten Quellen Nginx und Apache | Nach weiteren 5 Minuten mit Bestätigung |
 
-Die erste Frist ist für Server von 60 bis 3.600 Sekunden einstellbar, für Dienste von 0 bis 3.600 Sekunden. Die zweite Frist läuft ab der ersten Meldestufe und beträgt 1 bis 1.440 Minuten. Für jede Stufe und für die Rückkehr stehen **Nur lokal**, **Messenger**, **Alarm** und beide Wege zur Wahl. Die Rückkehr wird standardmäßig nur lokal vermerkt. Eine bestätigte Rückkehr vor der zweiten Stufe beendet die Eskalation. Jede Stufe wird pro durchgehendem Ausfall einmal erfasst. Bereits gespeicherte Einstellungen für Webserver bleiben erhalten.
+Die erste Frist ist für Server von 60 bis 3.600 Sekunden einstellbar, für Dienste von 0 bis 3.600 Sekunden. Die zweite Frist läuft ab der ersten Meldestufe und beträgt 1 bis 1.440 Minuten. Für jede Stufe und für die Rückkehr stehen **Nur protokollieren**, **Messenger**, **Alarm** und **Alarm + Messenger** zur Wahl. Die Rückkehr wird standardmäßig nur protokolliert. Eine bestätigte Rückkehr vor der zweiten Stufe beendet die Eskalation. Jede Stufe wird pro durchgehendem Ausfall einmal erfasst. Bereits gespeicherte Einstellungen für Webserver bleiben erhalten.
 
 **Serverkontakt.** Die Zentrale wertet bestätigte Antworten über SSH oder Meldungen des angemeldeten Clients aus. Beim Einschalten und nach einem Neustart hat der Server zunächst die eingestellte Kontaktfrist. Ein Verbindungsabbruch kann auch am Netzwerk oder an einem gestoppten Client liegen. Solange der Kontakt fehlt, erzeugt die Zentrale keine zusätzlichen Alarme für einzelne Dienste. Ein Lesefehler allein bedeutet keinen Serverausfall.
 
@@ -69,7 +73,7 @@ Unter **Übersicht** den Server aufklappen, um die laufenden Ausfälle und den f
 
 ## Ausfall und Rückkehr einer Quelle
 
-Unter **Alarmregeln → Selbstüberwachung** lassen sich „Überwachungsquelle ausgefallen“ und „Überwachungsquelle wieder erreichbar“ getrennt einstellen. Beide Regeln sind anfangs nur lokal aktiv. Für eine Benachrichtigung den gewünschten Meldeweg wählen und unter **GroupAlarm** den zugehörigen Versand einschalten.
+Unter **Alarmregeln → Selbstüberwachung** lassen sich „Überwachungsquelle ausgefallen“ und „Überwachungsquelle wieder erreichbar“ getrennt einstellen. Beide Regeln stehen anfangs auf **Nur protokollieren**. Für eine Meldung die gewünschte Regel ändern und den [Versandweg](GroupAlarm.md#versandweg-wählen) prüfen.
 
 Die Zentrale prüft jede eingeschaltete Quelle einzeln. Meldet ein Sammler einen Lesefehler, erkennt die Zentrale den Ausfall beim Statuswechsel zu `error`. Nach 90 Sekunden ohne Kontakt gilt eine Quelle als `missing`, wenn sie seit der Aktivierung noch nie erreichbar war, sonst als `offline`. Der reguläre Prüftakt beträgt 15 Sekunden. Bei SSH zählt eine erfolgreiche Protokollabfrage als Kontakt.
 

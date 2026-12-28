@@ -49,7 +49,7 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="User-activated Wi-Fi standby for fire station IT alarms. Maintains a local connection to the paired on-site server so urgent incidents unconfirmed by GroupAlarm can reach staff when the internet and cloud push services are unavailable. A persistent notification shows the connection and lets the user pause reception." />
+                android:value="User-activated Wi-Fi standby for fire station IT alarms. Maintains a local connection to the paired on-site server for local delivery of IT notices and critical alarms, including when the internet and cloud push services are unavailable. A persistent notification shows the connection and lets the user pause reception." />
         </service>
         <meta-data android:name="flutterEmbedding" android:value="2" />
     </application>

@@ -84,6 +84,9 @@ func (m *Monitor) recordHealth(ctx context.Context, h policy.Host, source, statu
 	n := m.healthNotice(h, source, status, code, reason, at, rules)
 	if m.archive != nil {
 		if err := m.archive.Add(n.item, nil); err != nil {
+			if seen, _ := m.archive.Exists(n.item.ID); seen {
+				return
+			}
 			m.log.Error("Statuswechsel konnte nicht archiviert werden", "error", err)
 		}
 	}
@@ -91,8 +94,8 @@ func (m *Monitor) recordHealth(ctx context.Context, h policy.Host, source, statu
 }
 
 type healthNotice struct {
-	item            incidents.Event
-	send, messenger func(context.Context, flow.Alert) error
+	item    incidents.Event
+	targets notificationTargets
 }
 
 func (m *Monitor) healthNotice(h policy.Host, source, status, code, reason string, at time.Time, rules policy.Rules) healthNotice {
@@ -100,8 +103,7 @@ func (m *Monitor) healthNotice(h policy.Host, source, status, code, reason strin
 	at = at.UTC()
 	key := fmt.Sprintf("health\x00%s\x00%s\x00%s\x00%s", targetID(h), source, code, at.Format(time.RFC3339Nano))
 	id := fmt.Sprintf("%x", sha256.Sum256([]byte(key)))[:24]
-	send, _ := m.cfg.Delivery()
-	messenger := m.cfg.Messenger()
+	targets, _ := m.targets()
 	item := incidents.Event{ID: id, At: at, Host: h.Name, Service: source, Action: status, Result: status, Rule: code, Reason: reason, Route: route, Risk: "high"}
 	if status == "online" {
 		item.Risk = "low"
@@ -109,8 +111,8 @@ func (m *Monitor) healthNotice(h policy.Host, source, status, code, reason strin
 		item.Risk = "critical"
 	}
 	item.Analysis = decision{}.analysis(item.Risk)
-	deliveryState(&item, send != nil, messenger != nil)
-	return healthNotice{item, send, messenger}
+	deliveryState(&item, targets.alarm != nil, targets.messenger != nil)
+	return healthNotice{item, targets}
 }
 
 func (m *Monitor) dispatchHealth(ctx context.Context, h policy.Host, n healthNotice) {
@@ -141,21 +143,16 @@ func (m *Monitor) dispatchHealth(ctx context.Context, h policy.Host, n healthNot
 		Timestamp: item.At.Format(time.RFC3339), Action: item.Action, Reason: item.Rule,
 		Message: fmt.Sprintf("Systemüberwachung auf %s, %s. %s Vorgang %s.", item.Host, subject, item.Reason, item.ID),
 	}
-	notify := func(channel string, alert flow.Alert, send func(context.Context, flow.Alert) error) {
-		if send == nil {
-			log.Info("GroupAlarm-Vorschau ohne Versand", "channel", channel, "payload", alert.Payload())
-			return
+	build := func(channel channels) flow.Alert {
+		if channel == alarmChannels {
+			return a.Button()
 		}
-		if err := m.deliver(ctx, alert, send, item.Route == "both", item.Risk == "critical"); err != nil {
-			log.Error("Versand der Statusmeldung fehlgeschlagen", "channel", channel, "error", err)
-		}
+		warning := a
+		warning.Type = flow.WarningType
+		return warning
 	}
-	if item.Route == "alarm" || item.Route == "both" {
-		notify("Alarm", a.Button(), n.send)
-	}
-	if item.Route == "messenger" || item.Route == "both" {
-		a.Type = flow.WarningType
-		notify("Messenger", a, n.messenger)
+	if err := m.dispatch(ctx, n.targets, item.Route, item.Risk == "critical", build); err != nil {
+		log.Error("Versand der Statusmeldung fehlgeschlagen", "error", err)
 	}
 }
 

@@ -37,15 +37,22 @@ var testHosts = policy.Hosts{
 var logger = slog.New(slog.NewJSONHandler(io.Discard, nil))
 
 type fakeSettings struct {
+	mode      string
 	messenger func(context.Context, flow.Alert) error
 	disabled  string
 	send      func(context.Context, flow.Alert) error
 }
 
-func (s *fakeSettings) Enabled(host, service string) bool                  { return host+"/"+service != s.disabled }
-func (s *fakeSettings) Messenger() func(context.Context, flow.Alert) error { return s.messenger }
-func (s *fakeSettings) Delivery() (func(context.Context, flow.Alert) error, time.Duration) {
-	return s.send, 300 * time.Second
+func (s *fakeSettings) Enabled(host, service string) bool { return host+"/"+service != s.disabled }
+func (s *fakeSettings) NotificationDelivery() (alarm, messenger func(context.Context, flow.Alert) error, cooldown time.Duration, mode string) {
+	mode = s.mode
+	if mode == "" {
+		mode = "fallback"
+		if s.send == nil && s.messenger == nil {
+			mode = "app"
+		}
+	}
+	return s.send, s.messenger, 300 * time.Second, mode
 }
 
 func example(id int) event.Record {

@@ -47,6 +47,7 @@ internal object ReceiverVault {
             .put("url", login.endpoint.url)
             .put("pin", login.endpoint.pin)
             .put("token", login.token)
+            .put("deviceId", login.deviceId)
             .put("posted", JSONObject(ids))
             .toString().toByteArray()
         val cipher = Cipher.getInstance(GCM)
@@ -80,12 +81,14 @@ internal object ReceiverVault {
         val history = snapshot.getJSONObject("posted")
         posted = history.keys().asSequence().associateWith { history.getLong(it) }
         val endpoint = Endpoint(snapshot.getString("url"), snapshot.getString("pin"))
-        return Login(endpoint, snapshot.getString("token")).also { current = it }
+        // Old snapshots did not record an ID. Keep them independent of any personal login.
+        val deviceId = if (snapshot.has("deviceId")) snapshot.getString("deviceId") else null
+        return Login(endpoint, snapshot.getString("token"), deviceId).also { current = it }
     }
 
     @Synchronized
     fun save(context: Context, login: Login) {
-        check(current == null)
+        check(this.login(context) == null)
         write(context, login, emptyMap())
         current = login
     }
@@ -102,8 +105,9 @@ internal object ReceiverVault {
     }
 
     @Synchronized
-    fun history(context: Context): List<Alarm> {
+    fun history(context: Context, readOnly: Boolean = false): List<Alarm> {
         val now = System.currentTimeMillis()
+        if (readOnly) return recent.filter { now - it.first in 0 until RETENTION_MS }.map { it.second }
         recent.removeAll { now - it.first !in 0 until RETENTION_MS }
         val active = posted.filterValues { now - it in 0 until RETENTION_MS }
         val login = current

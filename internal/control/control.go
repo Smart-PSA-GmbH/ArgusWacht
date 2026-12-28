@@ -25,12 +25,16 @@ import (
 	"feuerwache.local/monitor/internal/policy"
 )
 
-var ErrConflict = errors.New("Einstellungen wurden zwischenzeitlich geändert, bitte neu laden")
+var (
+	ErrConflict     = errors.New("Einstellungen wurden zwischenzeitlich geändert, bitte neu laden")
+	errDeliveryMode = errors.New("Versandmodus und aktivierte GroupAlarm-Versandwege prüfen")
+)
 
 type View struct {
 	Rules                 []policy.Rule `json:"rules"`
 	Revision              int           `json:"revision"`
 	Disabled              []string      `json:"disabled"`
+	DeliveryMode          string        `json:"delivery_mode"`
 	Enabled               bool          `json:"enabled"`
 	EndpointSet           bool          `json:"endpoint_set"`
 	EndpointHost          string        `json:"endpoint_host"`
@@ -67,11 +71,25 @@ type Patch struct {
 	ConfirmMessenger  bool         `json:"confirm_messenger,omitempty"`
 	Revision          int          `json:"revision"`
 	Disabled          *[]string    `json:"disabled,omitempty"`
+	DeliveryMode      *string      `json:"delivery_mode,omitempty"`
 	Enabled           *bool        `json:"enabled,omitempty"`
 	Endpoint          *string      `json:"endpoint,omitempty"`
 	MessengerEnabled  *bool        `json:"messenger_enabled,omitempty"`
 	MessengerEndpoint *string      `json:"messenger_endpoint,omitempty"`
 	Cooldown          *int         `json:"cooldown,omitempty"`
+}
+
+// Defaults depend on the enabled flows. Only explicit deviations are stored,
+// so unchanged configurations remain readable by earlier releases.
+type deliveryOverride string
+
+func (d *deliveryOverride) UnmarshalJSON(data []byte) error {
+	var value string
+	if json.Unmarshal(data, &value) != nil || (value != "both" && value != "groupalarm") {
+		return errDeliveryMode
+	}
+	*d = deliveryOverride(value)
+	return nil
 }
 
 type settings struct {
@@ -82,11 +100,22 @@ type settings struct {
 	WebStarts          map[string]int               `json:"web_starts,omitempty"`
 	Revision           int                          `json:"revision"`
 	Disabled           []string                     `json:"disabled"`
+	DeliveryMode       deliveryOverride             `json:"delivery_mode,omitempty"`
 	Enabled            bool                         `json:"enabled"`
 	Endpoint           string                       `json:"endpoint"`
 	MessengerEnabled   bool                         `json:"messenger_enabled"`
 	MessengerEndpoint  string                       `json:"messenger_endpoint"`
 	Cooldown           int                          `json:"cooldown"`
+}
+
+func (s settings) deliveryMode() string {
+	if !s.Enabled && !s.MessengerEnabled {
+		return "app"
+	}
+	if s.DeliveryMode == "" {
+		return "fallback"
+	}
+	return string(s.DeliveryMode)
 }
 
 type Control struct {
@@ -151,6 +180,9 @@ func Open(path string, hosts policy.Hosts, allowedOrigin string, demo bool) (*Co
 	if err != nil || policy.DecodeJSON(raw, &saved) != nil {
 		return nil, errors.New("ungültige Einstellungsdatei")
 	}
+	if saved.DeliveryMode != "" && !saved.Enabled && !saved.MessengerEnabled {
+		return nil, errDeliveryMode
+	}
 	saved.Rules, err = c.current.Rules.With(saved.Rules)
 	if err != nil {
 		return nil, err
@@ -158,6 +190,7 @@ func Open(path string, hosts policy.Hosts, allowedOrigin string, demo bool) (*Co
 	if demo {
 		saved.Enabled = false
 		saved.MessengerEnabled = false
+		saved.DeliveryMode = ""
 	}
 	if err := c.apply(saved, false); err != nil {
 		return nil, err
@@ -187,24 +220,33 @@ func (c *Control) enabled(host, service string) bool {
 	return service == "" || (c.known[key] && !off)
 }
 
-func (c *Control) Delivery() (func(context.Context, flow.Alert) error, time.Duration) {
+// NotificationDelivery snapshots both HTTP senders and their routing policy
+// under one lock, so a concurrent change cannot mix two settings revisions.
+func (c *Control) NotificationDelivery() (alarm, messenger func(context.Context, flow.Alert) error, cooldown time.Duration, mode string) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	delay := time.Duration(c.current.Cooldown) * time.Second
-	if c.demo || !c.current.Enabled {
-		return nil, delay
+	cooldown = time.Duration(c.current.Cooldown) * time.Second
+	if c.demo {
+		return nil, nil, cooldown, "app"
 	}
-	return c.client.Send, delay
+	if c.current.Enabled {
+		alarm = c.client.Send
+	}
+	if c.current.MessengerEnabled {
+		messenger = c.messenger.Send
+	}
+	return alarm, messenger, cooldown, c.current.deliveryMode()
+}
+
+func (c *Control) Delivery() (func(context.Context, flow.Alert) error, time.Duration) {
+	alarm, _, cooldown, _ := c.NotificationDelivery()
+	return alarm, cooldown
 }
 
 // Messenger is independent of alarm delivery and uses the same cooldown.
 func (c *Control) Messenger() func(context.Context, flow.Alert) error {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-	if c.demo || !c.current.MessengerEnabled {
-		return nil
-	}
-	return c.messenger.Send
+	_, messenger, _, _ := c.NotificationDelivery()
+	return messenger
 }
 
 // Only validated URLs reach the stored settings. Paths and queries can
@@ -222,7 +264,8 @@ func (c *Control) View() View {
 	defer c.mu.RUnlock()
 	s := c.current
 	return View{
-		Revision: s.Revision, Disabled: slices.Clone(s.Disabled), Enabled: s.Enabled && !c.demo,
+		Revision: s.Revision, Disabled: slices.Clone(s.Disabled), DeliveryMode: s.deliveryMode(),
+		Enabled:     s.Enabled && !c.demo,
 		EndpointSet: s.Endpoint != "", EndpointHost: endpointHost(s.Endpoint),
 		MessengerEnabled:     s.MessengerEnabled && !c.demo,
 		MessengerEndpointSet: s.MessengerEndpoint != "", MessengerEndpointHost: endpointHost(s.MessengerEndpoint),
@@ -266,6 +309,22 @@ func (c *Control) Update(p Patch) error {
 	}
 	if err := updateDestination(&next.MessengerEndpoint, &next.MessengerEnabled, p.MessengerEndpoint, p.MessengerEnabled, p.ConfirmMessenger); err != nil {
 		return err
+	}
+	if !next.Enabled && !next.MessengerEnabled {
+		next.DeliveryMode = ""
+	}
+	if p.DeliveryMode != nil {
+		switch *p.DeliveryMode {
+		case "app", "fallback":
+			next.DeliveryMode = ""
+		case "both", "groupalarm":
+			next.DeliveryMode = deliveryOverride(*p.DeliveryMode)
+		default:
+			return errDeliveryMode
+		}
+		if next.deliveryMode() != *p.DeliveryMode {
+			return errDeliveryMode
+		}
 	}
 	if p.Cooldown != nil {
 		next.Cooldown = *p.Cooldown

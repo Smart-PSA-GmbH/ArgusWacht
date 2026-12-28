@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: MIT
 
 import 'dart:convert';
+
 import 'package:flutter/services.dart';
 
-/// The QR contains only a short-lived claim. The native receiver keeps the
-/// resulting device credential and never returns it to the Flutter UI.
+/// The alarm ticket comes from the authenticated API or an older standalone
+/// QR. Only the native receiver holds the resulting alarm credential.
 final class Invitation {
   const Invitation._(this.url, this.pin, this._code);
   final String url;
@@ -56,6 +57,25 @@ final class Invitation {
   };
 }
 
+enum LocalAlarmKind {
+  local,
+  localNotice,
+  rejected,
+  unconfirmed,
+  test,
+  criticalTest;
+
+  static LocalAlarmKind parse(Object? status) => switch (status) {
+    'local' => LocalAlarmKind.local,
+    'local_notice' => LocalAlarmKind.localNotice,
+    'rejected' => LocalAlarmKind.rejected,
+    'unconfirmed' => LocalAlarmKind.unconfirmed,
+    'test' => LocalAlarmKind.test,
+    'test_critical' => LocalAlarmKind.criticalTest,
+    _ => throw const FormatException('Unbekannter Alarmstatus'),
+  };
+}
+
 class LocalAlarm {
   LocalAlarm(Map data)
     : id = data['id'] as String,
@@ -63,11 +83,10 @@ class LocalAlarm {
       host = data['host'] as String,
       service = data['service'] as String,
       time = DateTime.parse(data['time'] as String).toLocal(),
-      rejected = data['status'] == 'rejected',
-      test = data['status'] == 'test' || data['status'] == 'test_critical';
+      kind = LocalAlarmKind.parse(data['status']);
   final String id, title, host, service;
   final DateTime time;
-  final bool rejected, test;
+  final LocalAlarmKind kind;
 }
 
 class ReceiverStatus {
@@ -76,8 +95,13 @@ class ReceiverStatus {
       enabled = data['enabled'] == true,
       connected = data['connected'] == true,
       notifications = data['notifications'] == true,
+      normalNotifications =
+          (data['normalNotifications'] ?? data['notifications']) == true,
+      criticalNotifications =
+          (data['criticalNotifications'] ?? data['notifications']) == true,
       background = data['background'] == true,
       critical = data['critical'] == true,
+      deviceId = data['deviceId'] as String? ?? '',
       url = data['url'] as String? ?? '',
       ssid = data['ssid'] as String? ?? '',
       lastContact = data['lastContact'] as int? ?? 0,
@@ -86,9 +110,14 @@ class ReceiverStatus {
           .map(LocalAlarm.new)
           .toList();
   final bool paired, enabled, connected, notifications, background, critical;
-  final String url, ssid;
+  final bool normalNotifications, criticalNotifications;
+  final String deviceId, url, ssid;
   final int lastContact;
   final List<LocalAlarm> alarms;
+
+  // Older independent receivers have a 22-character ID or no ID at all.
+  bool linkedElsewhere(String? personalId) =>
+      paired && deviceId.length == 26 && deviceId != personalId;
 }
 
 class Receiver {

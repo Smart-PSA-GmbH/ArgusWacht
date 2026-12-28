@@ -31,6 +31,18 @@ Beim [manuellen Start mit `serve`](Server.md#zentrale-manuell-starten) wie bishe
 
 Die Anmeldung im Browser eröffnet eine lokale Sitzung für bis zu zwölf Stunden. An gemeinsam genutzten Rechnern anschließend **Abmelden** wählen. Bestehende Skripte können weiterhin HTTP Basic mit einem lokalen Konto verwenden. Im LAN die HTTPS-Adresse der [installierten Linux-Zentrale](Installation.md#browserzugriff-im-lan) oder der [manuell gestarteten Zentrale](Serverliste.md#verwaltung-im-lan-für-die-manuelle-einrichtung) nutzen.
 
+## App verbinden
+
+Ein persönlicher QR-Code meldet euer Gerät an und richtet bei entsprechender Berechtigung auch den [lokalen Alarmempfang](GroupAlarm.md) ein. Die App muss die HTTPS-Adresse der Zentrale im WLAN erreichen können.
+
+1. Für den Alarmempfang zuerst unter **Benachrichtigung → Lokale Alarmierung per App** die private IPv4-Adresse auswählen und die Alarmierung einschalten. Das ist einmal pro Zentrale nötig.
+2. Im eigenen Konto **Benutzer** (Owner) oder **Mein Konto** öffnen. Unter **App verbinden → QR-Code anzeigen** einen persönlichen Code erzeugen. Er gilt einmalig für zwei Minuten. Teilt ihn mit niemandem.
+3. In der [App](../../mobile/README.md) **QR-Code scannen** wählen. Adresse und Zertifikatsfingerabdruck vergleichen, Gerätenamen prüfen und **Anmelden** wählen. Für lokale Alarme die Mitteilungen erlauben.
+
+Mit **Nur lesen** könnt ihr die Übersicht aufrufen. Owner und Administratoren können zusätzlich lokale Alarme empfangen. Falls die Alarmierung später eingeschaltet wird, genügt in der angemeldeten App **Empfang → Alarmempfang einrichten**.
+
+Der App-Zugang gilt bis zu 30 Tage. **Abmelden** in der App oder **Widerrufen** im Benutzerkonto beendet auch den damit verbundenen Alarmempfang. Eigenständig gekoppelte ältere Empfänger verwaltet ihr unter **Benachrichtigung → Lokale Alarmierung per App**.
+
 ## Rechte vergeben
 
 Als Inhaber **Benutzer → Benutzer hinzufügen** wählen. Ein Name beginnt mit einem Buchstaben von A bis Z, a bis z oder einer Ziffer. Danach sind auch Punkt, Bindestrich und Unterstrich erlaubt. Maximal 64 Zeichen verwenden. Die Schreibweisen `Leitung` und `leitung` bezeichnen dasselbe Konto.

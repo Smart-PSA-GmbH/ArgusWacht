@@ -7,13 +7,21 @@
 
 Öffne einen Eintrag, um Regel, Begründung, Versand und die zehn Minuten davor und danach zu prüfen. Bei einer bestätigten gemeinsamen Kennung umfasst der Verlauf auch andere Server und Konten. Maßgeblich ist die Zuordnung zum Zeitpunkt des Ereignisses. Ohne Verknüpfung gilt die Auswahl für denselben Server und, soweit vorhanden, denselben Kontonamen. Über **Zeitraum in der Liste öffnen** erreichst du alle Treffer.
 
-| Anzeige je Meldeweg | Bedeutung |
+Die Zentrale zeigt das Ergebnis für die App getrennt von den beiden GroupAlarm-Flows. Prüfe zuerst, welcher [Versandweg](GroupAlarm.md#versandweg-wählen) für den Vorfall galt. Im Backup-Betrieb bleibt die App bei bestätigter Annahme aller benötigten Flows still. Bei **App + GroupAlarm** ist eine zusätzliche App-Meldung beabsichtigt.
+
+| App | Bedeutung |
+| --- | --- |
+| Für App bereitgestellt | Die Zentrale hat die Meldung für die gekoppelten Geräte zum Abruf gespeichert. Der Status allein belegt weder den Empfang am Gerät noch die Kenntnisnahme durch eine Person. |
+| Kein Gerät | Für die lokale Meldung stand kein gekoppeltes Gerät zur Verfügung. Unter **Benachrichtigung → Lokale Alarmierung per App** die Empfängerliste prüfen. |
+| Fehlgeschlagen | Die Zentrale konnte die Meldung nicht für die App bereitstellen. Unter **Ereignisse** nach dem zugehörigen Fehler suchen und die lokale Alarmierung prüfen. |
+
+| GroupAlarm je Flow | Bedeutung |
 | --- | --- |
 | Vorschau | Die Regel hat diesen Kanal ausgewählt. Der Versand war ausgeschaltet. |
 | Angenommen | Der HTTP-Endpunkt hat mit 2xx geantwortet. Ausführung des Flows und Zustellung in GroupAlarm separat prüfen. |
 | Ungeklärt | Der Versand ist noch offen oder die Bestätigung fehlt. Mit der Vorgangs-ID den Flow-Verlauf und den lokalen Beleg prüfen. |
 
-Der Zähler für offene Vorgänge zählt jeden Eintrag einmal, auch wenn beide Kanäle offen sind. Bei einem Fehler im Verbindungsaufbau versucht die Zentrale den Aufbau einmal nach 250 Millisekunden erneut, innerhalb des gemeinsamen Zeitlimits von sechs Sekunden. Bei unklarer Übertragung, ausbleibender Antwort oder einem HTTP-Fehler erfolgt keine automatische Wiederholung.
+Der Zähler für offene Vorgänge zählt jeden Eintrag einmal, auch wenn beide GroupAlarm-Flows offen sind. Bei einem Fehler im Verbindungsaufbau versucht die Zentrale den Aufbau einmal nach 250 Millisekunden erneut, innerhalb des gemeinsamen Zeitlimits von sechs Sekunden. Bei unklarer Übertragung, ausbleibender Antwort oder einem HTTP-Fehler erfolgt keine automatische Wiederholung.
 
 Die Zentrale gleicht Belege in `state/alerts` beim Start und täglich ab. Sie übernimmt auch offene Belege früherer Versionen. Bei bestätigter HTTP-Annahme kann die Administration den zugehörigen Beleg von `.pending.json` in `.accepted.json` umbenennen. Zuerst den Kanal und die Vorgangs-ID abgleichen. Einen Beleg niemals als angenommen markieren, solange die Annahme ungeklärt ist. Allein durch den Neustart wird kein alter Versand ausgelöst.
 

@@ -7,6 +7,7 @@ import 'dart:convert';
 import 'package:arguswacht/main.dart';
 import 'package:arguswacht/receiver.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const url = 'https://192.168.178.100:9643';
@@ -27,9 +28,11 @@ class FakeReceiver extends Receiver {
 
   String? scanned = invitation;
   bool paired;
+  String deviceId = "";
   bool enabled = true;
   bool online = true;
   bool allowed = true;
+  bool? normalAllowed, criticalAllowed;
   List<Map<String, String>> alarms;
   final actions = <String>[];
   Map<String, Object>? claim;
@@ -41,9 +44,12 @@ class FakeReceiver extends Receiver {
 
   ReceiverStatus get snapshot => ReceiverStatus({
     'paired': paired,
+    'deviceId': deviceId,
     'enabled': paired && enabled,
     'connected': paired && enabled && online,
     'notifications': allowed,
+    if (normalAllowed != null) 'normalNotifications': normalAllowed,
+    if (criticalAllowed != null) 'criticalNotifications': criticalAllowed,
     'background': enabled,
     'critical': true,
     'url': paired ? url : '',
@@ -122,6 +128,18 @@ void secretsHidden() {
 }
 
 void main() {
+  const vault = MethodChannel('com.smartpsa.arguswacht/personal');
+  setUp(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(vault, (call) async {
+          if (call.method == 'read') return null;
+          fail('Unexpected vault command');
+        });
+  });
+  tearDown(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(vault, null);
+  });
   testWidgets(
     'device sound test works without credentials, honors cancel and the chosen priority',
     (tester) async {
@@ -162,6 +180,72 @@ void main() {
       findsNothing,
     );
   });
+
+  testWidgets(
+    'real local notices and alarms never imply a GroupAlarm failure',
+    (tester) async {
+      final receiver = FakeReceiver(
+        paired: true,
+        alarms: [
+          {...alarm, 'status': 'local'},
+          {
+            ...alarm,
+            'id': 'b' * 24,
+            'status': 'local_notice',
+            'title': 'Neue Anmeldung',
+          },
+        ],
+      );
+      await mount(tester, receiver);
+      final tiles = find.byType(AlarmTile);
+      expect(tiles, findsNWidgets(2));
+      expect(
+        find.descendant(
+          of: tiles.first,
+          matching: find.text('Kritischer IT-Alarm der Zentrale.'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: tiles.last,
+          matching: find.text('IT-Hinweis der Zentrale.'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: tiles, matching: find.textContaining('GroupAlarm')),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: tiles, matching: find.textContaining('Test')),
+        findsNothing,
+      );
+    },
+  );
+
+  testWidgets(
+    'a blocked notification channel leaves the other channel connected',
+    (tester) async {
+      final receiver = FakeReceiver(paired: true)..normalAllowed = false;
+      await mount(tester, receiver);
+      expect(find.text('Zentrale verbunden'), findsOneWidget);
+      expect(
+        find.textContaining('„Normale IT-Hinweise“ ist in Android gesperrt'),
+        findsOneWidget,
+      );
+      receiver.normalAllowed = true;
+      receiver.criticalAllowed = false;
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pump();
+      expect(find.text('Zentrale verbunden'), findsOneWidget);
+      expect(
+        find.textContaining('„Kritische IT-Alarme“ ist in Android gesperrt'),
+        findsOneWidget,
+      );
+      expect(receiver.actions, isEmpty);
+    },
+  );
 
   testWidgets('camera cancellation and invalid QR never pair the device', (
     tester,
@@ -263,7 +347,10 @@ void main() {
       final receiver = FakeReceiver(paired: true)..online = false;
       await mount(tester, receiver);
       expect(find.text('Keine Verbindung'), findsOneWidget);
-      expect(find.text('Keine lokalen Alarme empfangen.'), findsOneWidget);
+      expect(
+        find.text('Keine lokalen Benachrichtigungen empfangen.'),
+        findsOneWidget,
+      );
       receiver.online = true;
       receiver.allowed = false;
       await tester.pump(const Duration(seconds: 2));
@@ -271,6 +358,21 @@ void main() {
       expect(find.text('Mitteilungen gesperrt'), findsOneWidget);
       expect(find.byType(AlarmTile), findsNothing);
       expect(receiver.actions, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'guest does not see another personal receiver or its alarm history',
+    (tester) async {
+      final receiver = FakeReceiver(paired: true, alarms: [alarm])
+        ..deviceId = 'A' * 26;
+      await mount(tester, receiver);
+      expect(find.textContaining('anderen Anmeldung'), findsOneWidget);
+      expect(find.byType(AlarmTile), findsNothing);
+      expect(find.text(url), findsNothing);
+      expect(find.text('QR-Code scannen'), findsOneWidget);
+      expect(receiver.actions, isEmpty);
+      await tester.pumpWidget(const SizedBox.shrink());
     },
   );
 

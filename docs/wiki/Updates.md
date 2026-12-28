@@ -3,6 +3,8 @@
 
 # ArgusWacht aktualisieren
 
+**Bei App-Empfang zuerst alle Handys aktualisieren.** Ältere App-Versionen können das neue Meldungsformat der Zentrale nicht verarbeiten. Vor der Umstellung prüfen, welche Geräte unter [Benachrichtigung → Lokale Alarmierung per App](GroupAlarm.md) gekoppelt sind. Nach dem Server-Update auf jedem Gerät eine [normale und eine kritische Testmeldung](../../mobile/README.md#mitteilungen-testen) prüfen.
+
 **Ältere Linux-Dienste** behalten beim Update ihre bisherigen Namen und Ordner. Wenn ihr diese ebenfalls ändern möchtet, aktualisiert zuerst die Zentrale und anschließend die betroffenen Clients auf mindestens `v0.1.0-rc.7`. Danach könnt ihr die [Linux-Dienste im Wartungsfenster auf ArgusWacht umstellen](Linux-Migration.md).
 
 ## Zentrale über die Weboberfläche aktualisieren

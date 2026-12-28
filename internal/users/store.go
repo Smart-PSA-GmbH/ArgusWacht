@@ -44,7 +44,8 @@ type Change struct {
 }
 
 type Store struct {
-	db *sql.DB
+	db          *sql.DB
+	devicesPath string
 }
 
 const database = "users.sqlite"
@@ -114,7 +115,7 @@ func open(dir, owner, initialPassword string, pending bool) (*Store, error) {
 	if err != nil {
 		return nil, ErrStorage
 	}
-	s := &Store{db: db}
+	s := &Store{db: db, devicesPath: filepath.Join(dir, "app-devices.json")}
 	if !s.valid() {
 		db.Close()
 		return nil, ErrStorage

@@ -160,13 +160,12 @@ func (m *Monitor) recentWeb(e event.Record, now time.Time) bool {
 }
 
 func (m *Monitor) processWeb(ctx context.Context, h policy.Host, e event.Record, id string) error {
-	send, cooldown := m.cfg.Delivery()
-	messenger := m.cfg.Messenger()
+	targets, cooldown := m.targets()
 	var rules policy.Rules
 	if config, ok := m.cfg.(interface{ Rules() policy.Rules }); ok {
 		rules = config.Rules()
 	}
-	d, err := m.recordWeb(h, e, id, rules.Get(e.Action), cooldown, send != nil, messenger != nil)
+	d, err := m.recordWeb(h, e, id, rules.Get(e.Action), cooldown, targets.alarm != nil, targets.messenger != nil)
 	if err != nil || d.code == "" {
 		return err
 	}
@@ -177,7 +176,7 @@ func (m *Monitor) processWeb(ctx context.Context, h policy.Host, e event.Record,
 		log.Info(d.reason)
 	}
 	// The alert only needs a fixed service, action and time.
-	return m.notify(ctx, h, event.Record{Service: e.Service, Action: e.Action, Time: e.Time}, id, d, send, messenger)
+	return m.notify(ctx, h, event.Record{Service: e.Service, Action: e.Action, Time: e.Time}, id, d, targets)
 }
 
 func (m *Monitor) recordWeb(h policy.Host, e event.Record, id string, setting policy.RuleSetting, cooldown time.Duration, alarm, messenger bool) (decision, error) {

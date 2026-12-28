@@ -36,7 +36,9 @@ internal object Alerts {
     fun createChannels(context: Context) {
         if (Build.VERSION.SDK_INT < 26) return
         val status = NotificationChannel(SERVICE, "WLAN-Empfang", NotificationManager.IMPORTANCE_LOW)
-        val normal = NotificationChannel(NORMAL, "Normale Testmeldungen", NotificationManager.IMPORTANCE_DEFAULT)
+        val normal = NotificationChannel(NORMAL, "Normale IT-Hinweise", NotificationManager.IMPORTANCE_DEFAULT)
+        normal.description = "Hinweise der Zentrale und normale Testmeldungen"
+        normal.lockscreenVisibility = Notification.VISIBILITY_PRIVATE
         val alarms = NotificationChannel(CRITICAL, "Kritische IT-Alarme", NotificationManager.IMPORTANCE_HIGH)
         alarms.lockscreenVisibility = Notification.VISIBILITY_PRIVATE
         alarms.description = "Kritische IT-Alarme und kritische Testmeldungen"
@@ -50,7 +52,10 @@ internal object Alerts {
 
     private fun channel(critical: Boolean) = if (critical) CRITICAL else NORMAL
 
-    fun allowed(context: Context, critical: Boolean = true): Boolean {
+    fun canReceive(context: Context): Boolean =
+        allowed(context, critical = true) || allowed(context, critical = false)
+
+    fun allowed(context: Context, critical: Boolean): Boolean {
         if (Build.VERSION.SDK_INT >= 33 &&
             context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false
         val nm = manager(context)
@@ -59,7 +64,7 @@ internal object Alerts {
     }
 
     fun audible(context: Context): Boolean {
-        if (!allowed(context)) return false
+        if (!allowed(context, critical = true)) return false
         val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         if (audio.getStreamVolume(AudioManager.STREAM_ALARM) == 0) return false
         if (Build.VERSION.SDK_INT < 26) return true
@@ -92,7 +97,7 @@ internal object Alerts {
     }
 
     fun update(context: Context, connected: Boolean) {
-        if (allowed(context)) manager(context).notify(SERVICE_ID, foreground(context, connected))
+        if (canReceive(context)) manager(context).notify(SERVICE_ID, foreground(context, connected))
     }
 
     fun post(context: Context, alarm: Alarm): Boolean =

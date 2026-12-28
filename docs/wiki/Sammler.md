@@ -13,7 +13,7 @@ Beim [Hinzufügen des Servers](Server.md) die Option **Lokaler Sammler mit Zerti
 
 ### Ein Prozess pro Server
 
-Auf jedem Server läuft ein lokaler Sammler mit einem eigenen Zertifikat. Die Zentrale überwacht die Lebenszeichen, wertet Ereignisse über mehrere Rechner hinweg aus und übernimmt die GroupAlarm-Flows. Jeder Sammler verbindet sich ausschließlich ausgehend zur Zentrale. Er benötigt keine SSH-Anmeldedaten anderer Rechner. Es gibt eine zentrale Auswertung ohne automatischen Wechsel auf eine Ersatz-Zentrale.
+Auf jedem Server läuft ein lokaler Sammler mit einem eigenen Zertifikat. Die Zentrale überwacht die Lebenszeichen, wertet Ereignisse über mehrere Rechner hinweg aus und steuert die [Benachrichtigung](GroupAlarm.md) per App und optional über GroupAlarm. Jeder Sammler verbindet sich ausschließlich ausgehend zur Zentrale. Er benötigt keine SSH-Anmeldedaten anderer Rechner. Es gibt eine zentrale Auswertung ohne automatischen Wechsel auf eine Ersatz-Zentrale.
 
 1. In der Zentrale pro Rechner **Lokaler Sammler mit Zertifikat** auswählen, Systemanmeldungen und die gewünschten Quellen ankreuzen. Den Client unter **Einrichten** koppeln. Für die folgenden manuellen Befehle das Zertifikat-ZIP verwenden und nur das zu diesem Rechner gehörende Verzeichnis `identity` übertragen.
 2. Auf dem jeweiligen Rechner unter einem Lesekonto starten. Die Option `-sources` begrenzt die lokal zulässigen Quellen. Für Dateiquellen gelten die [festen Lesepfade](Dienste.md#feste-lesepfade). Eine Datenquelle pro Server nur einmal betreiben.

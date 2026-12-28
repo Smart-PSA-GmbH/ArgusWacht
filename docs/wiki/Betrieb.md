@@ -13,8 +13,10 @@
 | SSH-Anmeldung erfolgreich, Systemprotokoll nicht lesbar | Leserechte des Dienstkontos für das Systemjournal oder das Windows-Sicherheitsprotokoll prüfen. Bei ausgeschalteter Überwachung **SSH-Zugang testen** verwenden. |
 | Docker läuft, aber Ereignisse fehlen | In der Übersicht den Schalter, die [Exportdatei und den Exportdienst](Dienste.md#docker-mit-einem-lesekonto) prüfen. Die Diensteliste allein bestätigt keinen laufenden Export. |
 | Nur ein Teil der Quellen ist erreichbar | Unter **Server → Einrichten** den Status jeder Quelle mit den [lokal erlaubten Quellen](Sammler.md) und [Lesepfaden](Dienste.md#feste-lesepfade) abgleichen. |
-| Alarm erscheint nur als Vorschau | [Regel](Alarmregeln.md) und [Versandschalter](GroupAlarm.md) des betroffenen Kanals kontrollieren. Für den Test keine produktiven Empfänger verwenden. |
-| Kein lokaler Alarm auf dem Handy | Zuerst [Versandstatus](Sicherheitsvorfaelle.md) und Risikostufe prüfen. Dann Kopplung, WLAN und TCP 9643 mit einer [Testnachricht aus der Zentrale](../../mobile/README.md#mitteilungen-testen) prüfen. |
+| GroupAlarm zeigt nur eine Vorschau | [Regel](Alarmregeln.md) und Schalter des zugehörigen Flows unter [Benachrichtigung → + GroupAlarm](GroupAlarm.md) prüfen. Die App kann trotzdem eine Meldung erhalten. Für einen stillen Test die betreffenden Regeln auf **Nur protokollieren** stellen. |
+| Keine Mitteilung auf dem Handy | [App-Status und GroupAlarm-Belege](Sicherheitsvorfaelle.md) prüfen. Bei **Nur GroupAlarm**, bei vollständig bestätigtem Versand im Backup-Betrieb und bei **Nur protokollieren** bleibt die App still. Sonst App-Version, Kopplung, WLAN, TCP 9643 und Mitteilungsrechte mit einer [Testnachricht aus der Zentrale](../../mobile/README.md#mitteilungen-testen) prüfen. |
+| App-Meldung trotz angenommenem GroupAlarm-Alarm | Bei **App + GroupAlarm** ist das vorgesehen. Im Backup-Betrieb kann bei **Alarm + Messenger** ein ausgeschalteter oder fehlgeschlagener Messenger-Flow die App-Meldung auslösen. Beide Belege prüfen. |
+| Nur normale Mitteilung trotz Regel **Alarm** | Die App unterscheidet nach der Risikostufe. Bei einem tatsächlich kritischen Vorfall die Geräteberechtigungen und die [Voraussetzungen der Plattform](../../mobile/README.md#plattformen) prüfen. |
 
 ## Linux-Zentrale startet immer wieder
 

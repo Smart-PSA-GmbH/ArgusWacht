@@ -78,7 +78,7 @@
 		<true/>
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>ArgusWacht empfängt kritische IT-Alarme der Zentrale direkt im lokalen Netz.</string>
+	<string>ArgusWacht ruft die persönliche Übersicht ab und empfängt IT-Hinweise und kritische Alarme der Zentrale im lokalen Netz.</string>
 	<key>AlarmAccessGroup</key>
 	<string>$(AppIdentifierPrefix)de.smartpsa.arguswacht</string>
 </dict>

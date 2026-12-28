@@ -22,7 +22,10 @@ func TestSpectrumEndToEnd(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var alarms, messages []flow.Alert
 		cfg := &fakeSettings{send: captureAlerts(&alarms), messenger: captureAlerts(&messages)}
+		cfg.mode = "both"
 		m := archivedMonitor(t, t.TempDir(), testHosts, cfg)
+		local := new(localCapture)
+		m.Local = local
 		radio, err := spectrum.Open(t.TempDir(), false, nil, logger)
 		if err != nil {
 			t.Fatal(err)
@@ -90,6 +93,11 @@ func TestSpectrumEndToEnd(t *testing.T) {
 		}
 		cancel()
 		synctest.Wait()
+		if len(local.ids) != 3 || local.critical[0] || !local.critical[1] || local.critical[2] ||
+			local.ids[0] != messages[0].IncidentID || local.ids[1] != alarms[0].IncidentID || local.ids[2] != messages[1].IncidentID ||
+			p.Items[0].LocalAlarm != "" || p.Items[1].LocalAlarm != "queued" || p.Items[2].LocalAlarm != "queued" {
+			t.Fatalf("unexpected local spectrum sequence: %+v", local)
+		}
 	})
 }
 

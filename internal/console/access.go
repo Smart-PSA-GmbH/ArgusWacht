@@ -311,6 +311,10 @@ func (a *accessControl) authorize(w http.ResponseWriter, r *http.Request) (users
 		}
 		return actor, false
 	}
+	return a.authorizeActor(w, r, actor)
+}
+
+func (a *accessControl) authorizeActor(w http.ResponseWriter, r *http.Request, actor users.User) (users.User, bool) {
 	if r.URL.Path == "/api/users" {
 		a.accounts(w, r, actor)
 		return actor, false

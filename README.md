@@ -62,8 +62,8 @@ Die Größenangaben sind Startwerte. Die [vollständigen Anforderungen](docs/wik
 
 1. Beim [ersten Start](docs/wiki/Installation.md#einrichtung-im-browser) **Zentrale** wählen und vor der Aktivierung [Datenquellen und Löschfristen prüfen](docs/datenschutz.md).
 2. Die [Anfrage des Clients annehmen oder einen Zielserver manuell einrichten](docs/wiki/Server.md). In der **Übersicht** die gewünschten [Dienste einschalten](docs/wiki/Dienste.md) und den ersten erfolgreichen Abruf prüfen.
-3. [Alarmregeln](docs/wiki/Alarmregeln.md) in der Vorschau prüfen. Bei Bedarf [GroupAlarm](docs/wiki/GroupAlarm.md) für Messenger und Alarm getrennt aktivieren.
-4. Optional ein [Android-Gerät oder iPhone per QR-Code koppeln](mobile/README.md). Die App kann kritische Alarme im WLAN empfangen, wenn GroupAlarm deren Annahme nicht bestätigt. Die iOS-Standardversion benötigt dafür die geöffnete App.
+3. Die [Alarmregeln](docs/wiki/Alarmregeln.md) prüfen. Unter [Benachrichtigung](docs/wiki/GroupAlarm.md) die lokale Alarmierung per App einschalten und die [App mit dem persönlichen QR-Code verbinden](mobile/README.md). Über das WLAN empfängt sie normale Mitteilungen und kritische Alarme. Die iOS-Standardversion benötigt dafür die geöffnete App.
+4. Bei Bedarf unter **+ GroupAlarm** den Messenger- oder Alarm-Flow aktivieren. Standardmäßig springt die App ein, wenn ein benötigter Flow fehlt oder die Annahme ausbleibt. Alternativ könnt ihr beide Wege parallel nutzen oder nur über GroupAlarm senden.
 5. Optional unter [Anbieterstatus](docs/wiki/Anbieterstatus.md) öffentliche Statusmeldungen für die genutzten Leitstellen- und Alarmierungsdienste einschalten.
 6. Unter [Funkspektrum](docs/wiki/Funkspektrum.md) eigene Bandpläne für Meshsticks an der Zentrale oder an Clients vorbereiten und Warnzeiten für Dauerbelegung oder auffällige Pegel festlegen.
 

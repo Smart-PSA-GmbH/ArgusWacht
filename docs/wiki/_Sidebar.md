@@ -30,7 +30,7 @@
 **Alarmierung**
 
 - [Alarmregeln und Ausfälle](Alarmregeln.md)
-- [GroupAlarm](GroupAlarm.md)
+- [Benachrichtigung](GroupAlarm.md)
 - [Android und iPhone](../../mobile/README.md)
 - [Sicherheitsvorfälle](Sicherheitsvorfaelle.md)
 

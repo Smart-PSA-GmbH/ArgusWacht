@@ -103,7 +103,7 @@ const titles = {
   events: 'Ereignisse',
   incidents: 'Sicherheitsvorfälle',
   rules: 'Alarmregeln',
-  groupalarm: 'GroupAlarm',
+  groupalarm: 'Benachrichtigung',
 };
 const opened = new Set();
 const pendingTests = new Set();
@@ -165,6 +165,7 @@ function route() {
     history.replaceState(null, '', '#overview');
   }
   $('users').hidden = page !== 'users';
+  personalAccess.sync();
   accounts.sync();
   $('pageTitle').textContent = titles[page];
   document.title = titles[page] + ' · ArgusWacht';
@@ -215,9 +216,12 @@ async function apiFetch(path, options = {}) {
     const change = method === 'POST' && path === '/api/users' && JSON.parse(options.body);
     const account = (method === 'POST' && path === '/api/logout') ||
       (change && change.operation === 'password' && change.username === state.user.username);
-    if (!read && !account) throw Error('Dein Konto hat nur Leserechte.');
+    const ownAccess = (method === 'GET' && ['/api/v1/tokens', '/api/v1/app/devices'].includes(path)) ||
+      (method === 'POST' && ['/api/v1/tokens', '/api/v1/app/invite', '/api/v1/app/revoke'].includes(path)) ||
+      (method === 'DELETE' && path.startsWith('/api/v1/tokens/'));
+    if (!read && !account && !ownAccess) throw Error('Dein Konto hat nur Leserechte.');
   }
-  if (options.method === 'POST') {
+  if (options.method === 'POST' || options.method === 'DELETE') {
     // WebKit can send Origin: null under no-referrer. Keep the path private.
     options = { ...options, mode: 'same-origin', redirect: 'error', referrerPolicy: 'origin' };
   }
@@ -284,6 +288,167 @@ async function refresh() {
     loading = false;
   }
 }
+const personalAccess = (() => {
+  const api = '/api/v1/', form = $('tokenForm');
+  let session, qrTimer, secretTimer;
+  function hideCode() {
+    clearTimeout(qrTimer);
+    $('appCodeImage').removeAttribute('src');
+    $('appStation').textContent = $('appFingerprint').textContent = '';
+    $('appCode').hidden = true;
+  }
+  function hideToken() {
+    clearTimeout(secretTimer);
+    $('tokenSecret').hidden = true;
+    $('tokenValue').textContent = '';
+    $('tokenAdd').disabled = false;
+  }
+  function reset() {
+    session?.abort();
+    session = null;
+    hideCode();
+    hideToken();
+    form.reset();
+    for (const id of ['appDeviceList', 'appAccessStatus', 'appAlarmHint', 'tokenList', 'tokenStatus']) $(id).replaceChildren();
+  }
+  const busy = new Set();
+  async function run(panel, action) {
+    if (!session || busy.has(panel)) return;
+    const signal = session.signal;
+    const status = $(panel === 'tokens' ? 'tokenStatus' : 'appAccessStatus');
+    busy.add(panel);
+    status.textContent = 'Wird geladen …';
+    async function send(path, method = 'GET', body) {
+      const headers = { 'X-Monitor': '1' };
+      if (body) headers['Content-Type'] = 'application/json';
+      const response = await apiFetch(api + path, { method, headers, body: JSON.stringify(body), signal, mode: 'same-origin', redirect: 'error' });
+      const result = response.status === 204 ? {} : await response.json();
+      signal.throwIfAborted();
+      if (!response.ok) throw Error(result.error || 'Anfrage fehlgeschlagen.');
+      return result;
+    }
+    try {
+      const message = await action(send);
+      if (!signal.aborted) status.textContent = message || '';
+    } catch (error) {
+      if (!signal.aborted) status.textContent = error.message;
+    } finally {
+      if (!signal.aborted) busy.delete(panel);
+    }
+  }
+  function list(tokens, items, receivers = []) {
+    const target = $(tokens ? 'tokenList' : 'appDeviceList');
+    target.replaceChildren();
+    if (!items.length) target.append(node('p', 'minor', tokens ? 'Keine aktiven Tokens.' : 'Keine angemeldeten Geräte.'));
+    for (const item of items) {
+      const row = node('div', 'accessRow'), info = node('div');
+      const scope = tokens ? (item.scope === 'write' ? 'Lesen und schreiben · ' : 'Nur lesen · ') : '';
+      info.append(node('strong', '', item.name), node('div', 'minor', scope + (item.expires_at === null ? 'Unbegrenzt' : 'Gültig bis ' + new Date(item.expires_at).toLocaleString('de-DE'))));
+      const receiver = receivers.find(d => d.id === item.id);
+      if (receiver) info.append(node('div', 'minor', 'Alarmempfang gekoppelt · ' + receiver.name));
+      row.append(info, actionButton('Widerrufen', () => {
+        const warning = tokens ? '' : ' Der verknüpfte Alarmempfang endet ebenfalls.';
+        if (!confirm('Zugang für „' + item.name + '“ jetzt widerrufen?' + warning)) return;
+        run(tokens ? 'tokens' : 'app', async send => {
+          if (tokens) {
+            await send('tokens/' + encodeURIComponent(item.id), 'DELETE');
+            hideToken();
+          } else {
+            await send('app/revoke', 'POST', { id: item.id });
+          }
+          row.remove();
+          await refreshList(tokens, send);
+          return 'Zugang widerrufen.';
+        });
+      }));
+      target.append(row);
+    }
+  }
+  async function refreshList(tokens, send) {
+    const data = await send(tokens ? 'tokens' : 'app/devices');
+    if (tokens) return list(true, data.tokens);
+    const alarms = viewer() ? null : await send('mobile').catch(error => {
+      if (error.name === 'AbortError') throw error;
+      return null;
+    });
+    $('appAlarmHint').textContent = viewer() ? 'Mit Leserechten meldest du dich ohne lokalen Alarmempfang an.'
+      : !alarms ? 'Status der lokalen Alarmierung unbekannt. Die App prüft ihn bei der Anmeldung.'
+      : !alarms.enabled ? 'Die lokale Alarmierung ist ausgeschaltet. Du kannst sie später unter „Benachrichtigung“ einschalten und in der App ohne erneuten Scan einrichten.'
+      : !alarms.listening ? 'Der lokale Alarmdienst ist gerade nicht erreichbar. Die Anmeldung bleibt möglich.'
+      : alarms.devices.length >= 64 ? 'Alle 64 Alarmempfänger sind belegt. Die Anmeldung bleibt möglich.'
+      : 'Mit demselben Scan richtest du auch den lokalen Alarmempfang ein. Erlaube dazu Mitteilungen auf deinem Gerät.';
+    list(false, data.devices, alarms?.devices);
+  }
+  $('appDevicesRefresh').onclick = () => run('app', send => {
+    hideCode();
+    return refreshList(false, send);
+  });
+  $('tokenRefresh').onclick = () => run('tokens', send => refreshList(true, send));
+  $('appInvite').onclick = () => run('app', async send => {
+    hideCode();
+    const data = await send('app/invite', 'POST', {});
+    $('appCodeImage').src = data.qr;
+    $('appStation').textContent = data.url;
+    $('appFingerprint').textContent = data.pin;
+    $('appCode').hidden = false;
+    qrTimer = setTimeout(() => {
+      hideCode();
+      $('appDevicesRefresh').click();
+    }, 120000);
+    return 'Gültig bis ' + formatTime(data.expires_at) + '. Nach dem Scan die Geräteliste aktualisieren.';
+  });
+  $('appCodeDismiss').onclick = hideCode;
+  $('tokenDismiss').onclick = hideToken;
+  $('tokenCopy').onclick = async () => {
+    try {
+      await navigator.clipboard.writeText($('tokenValue').textContent);
+      toast('Token kopiert.');
+    } catch {
+      $('tokenStatus').textContent = 'Bitte den Tokenwert markieren und kopieren.';
+    }
+  };
+  $('tokenScope').onchange = () => {
+    $('tokenScopeHelp').textContent = $('tokenScope').value === 'write'
+      ? 'Dieser Zugang kann unter anderem Alarmziele lesen und ändern, Server verwalten und Updates auslösen. Er kann keine Benutzer, App-Anmeldungen oder Tokens verwalten.'
+      : 'Lesezugriff auf Übersicht, Vorfälle, Lernen, Funkspektrum und Anbieter. Es gelten die Datenfilter der Rolle „Nur lesen“.';
+  };
+  $('tokenLifetime').onchange = () => {
+    $('tokenDaysLabel').hidden = $('tokenDays').disabled = $('tokenLifetime').value === 'unlimited';
+  };
+  form.onsubmit = event => {
+    event.preventDefault();
+    if (!$('tokenSecret').hidden) return;
+    const name = $('tokenName').value.trim(), scope = $('tokenScope').value, days = $('tokenLifetime').value === 'unlimited' ? 0 : $('tokenDays').valueAsNumber;
+    const duration = days ? 'für ' + days + ' Tage' : 'unbefristet';
+    if ((scope === 'write' || !days) && !confirm('„' + name + '“ ' + duration + (scope === 'write' ? ' Schreibzugriff' : ' Lesezugriff') + ' auf die Zentrale geben?')) return;
+    run('tokens', async send => {
+      const created = await send('tokens', 'POST', { name, scope, days });
+      form.reset();
+      $('tokenScope').onchange();
+      $('tokenLifetime').onchange();
+      $('tokenValue').textContent = created.token;
+      $('tokenSecret').hidden = false;
+      $('tokenAdd').disabled = true;
+      secretTimer = setTimeout(hideToken, 120000);
+      await refreshList(true, send);
+      return 'Token für „' + created.access.name + '“ erstellt. Der Wert wird nach zwei Minuten ausgeblendet.';
+    });
+  };
+  window.addEventListener('pagehide', reset);
+  return {
+    sync() {
+      reset();
+      busy.clear();
+      if (page !== 'users' || !state.user) return;
+      session = new AbortController();
+      $('tokenWrite').hidden = $('tokenWrite').disabled = viewer();
+      $('tokenScope').onchange();
+      $('tokenLifetime').onchange();
+      $('tokenRefresh').click();
+      $('appDevicesRefresh').click();
+    },
+  };
+})();
 const accounts = (() => {
   const dialog = $('userEditor'), form = $('userForm'), list = $('userList');
   const name = $('userName'), role = $('userRole'), current = $('userCurrentPassword');
@@ -616,13 +781,13 @@ function sourceState(h, id) {
 
 function confirmSource(h, id) {
   const cfg = state.config;
-  const live = cfg.enabled || cfg.messenger_enabled;
+  const live = notificationsLive();
   const web = webSources.includes(id);
   if (cfg.demo || (!live && !web)) return true;
   return confirm([
     service(id) + ' auf ' + serverWithID(h.name) + ' überwachen?',
     web && webTransfer(h) + ' ' + webPrivacy,
-    live && 'Für diesen Server gelten die Alarmregeln. Auffällige Ereignisse können sofort über GroupAlarm gemeldet werden.',
+    live && 'Für diesen Server gelten die Alarmregeln. Auffällige Ereignisse können sofort gemeldet werden.',
   ].filter(Boolean).join('\n\n'));
 }
 
@@ -689,8 +854,8 @@ function unitWatches(h) {
   aliasLabel.append(alias);
   const add = actionButton('Dienst überwachen', () => {
     if (!select.value || !alias.reportValidity()) return;
-    if ((state.config.enabled || state.config.messenger_enabled) &&
-      !confirm('Ausfälle von ' + alias.value + ' auf ' + serverWithID(h.name) + ' können über GroupAlarm gemeldet werden. Überwachung einschalten?')) return;
+    if (notificationsLive() &&
+      !confirm('Ausfälle von ' + alias.value + ' auf ' + serverWithID(h.name) + ' können sofort gemeldet werden. Überwachung einschalten?')) return;
     updateSource(h, { operation: 'watch_service', watch_unit: select.value, watch_alias: alias.value }, add, 'Ausfallüberwachung eingeschaltet');
   }, 'primary');
   controls.append(unitLabel, aliasLabel, add);
@@ -1270,41 +1435,18 @@ function logs() {
   $('shown').textContent =
     (paused ? 'Anzeige pausiert · ' : '') + list.length + ' von ' + results.length + ' Einträgen';
 }
-let mobileConfig, mobileRequest, mobileExpiryTimer;
-
-function clearMobileCode() {
-  clearTimeout(mobileExpiryTimer);
-  $('mobileQR').hidden = true;
-  $('mobileQR').removeAttribute('src');
-  $('mobileExpiry').textContent = 'Ein QR-Code ist noch aktiv.';
-  $('mobileInstructions').textContent = 'Zum Erstellen eines neuen Codes den bisherigen ungültig machen oder den Ablauf abwarten.';
-}
+let mobileConfig, mobileRequest;
 
 function resetMobile() {
   mobileRequest?.abort();
   mobileRequest = mobileConfig = null;
-  clearMobileCode();
   $('mobileAlarms').hidden = true;
   $('mobileAlarms').open = false;
   $('mobileError').hidden = true;
   $('mobileFields').hidden = $('mobileFields').disabled = true;
   $('mobileStatus').textContent = '';
   $('mobileAddress').replaceChildren();
-  $('mobileName').value = '';
   $('mobileDevices').replaceChildren();
-}
-
-function showMobileCode(qr, expires) {
-  const remaining = Math.min(120000, Date.parse(expires) - Date.now());
-  if (!(remaining > 0) || document.hidden || !$('mobileAlarms').open) return;
-  $('mobileQR').src = 'data:image/png;base64,' + qr;
-  $('mobileQR').hidden = false;
-  $('mobileExpiry').textContent = 'Einmal gültig bis ' + formatTime(expires) + ' Uhr';
-  $('mobileInstructions').textContent = 'Im WLAN die ArgusWacht-App öffnen und den QR-Code scannen. Den Code vertraulich behandeln.';
-  mobileExpiryTimer = setTimeout(() => {
-    clearMobileCode();
-    loadMobile();
-  }, remaining);
 }
 
 function mobileTestButton(id, name, critical) {
@@ -1346,11 +1488,11 @@ function showMobileDevices(devices, ready) {
       row.dataset.id = id;
       const info = node('div');
       info.append(node('strong', '', name), node('span'));
-      const revoke = actionButton('Zugang entziehen', () => {
-        if (confirm('Zugang für „' + name + '“ entziehen? Für die nächste Anmeldung wird ein neuer QR-Code benötigt.'))
+      const revoke = actionButton('Alarmempfang entfernen', () => {
+        if (confirm('Alarmempfang für „' + name + '“ entfernen? Eine bestehende App-Anmeldung bleibt gültig.'))
           loadMobile({ operation: 'revoke', id });
       }, 'danger');
-      revoke.setAttribute('aria-label', 'Zugang für ' + name + ' entziehen');
+      revoke.setAttribute('aria-label', 'Alarmempfang für ' + name + ' entfernen');
       const tests = node('div', 'actions mobileTests');
       tests.append(mobileTestButton(id, name, true), mobileTestButton(id, name, false));
       const result = node('div', 'mobileTestResult');
@@ -1368,16 +1510,19 @@ function showMobileDevices(devices, ready) {
 }
 
 function showMobile(data) {
-  const { address, enabled, listening, pairing, revision } = data;
+  const { address, enabled, listening, revision } = data;
   const ready = enabled && listening && data.addresses?.includes(address);
-  if (!ready || !pairing || revision !== mobileConfig?.revision) clearMobileCode();
   const status = $('mobileStatus');
-  const configured = ready && data.devices?.length && state.config.enabled;
-  status.className = 'tag ' + (configured ? 'ok' : enabled ? 'hintTag' : 'info');
+  const configured = ready && data.devices?.length > 0;
+  state.local_notifications = !enabled ? 'off' : !ready ? 'unavailable' : configured ? 'ready' : 'waiting';
+  const paused = state.config.delivery_mode === 'groupalarm';
+  status.className = 'tag ' + (configured && !paused ? 'ok' : enabled && !configured ? 'hintTag' : 'info');
   status.textContent = !enabled ? 'Aus' : !ready ? 'Adresse prüfen'
-    : !state.config.enabled ? 'Alarmversand aus' : !data.devices?.length ? 'Kein Gerät' : 'Eingeschaltet';
-  $('mobileWarning').hidden = state.config.enabled;
-  $('mobileWarning').textContent = 'Für echte App-Alarme den Alarmversand unten einschalten. Gerätetests funktionieren auch bei ausgeschaltetem Alarm-Flow.';
+    : !configured ? 'Kein Gerät' : paused ? 'Nur Gerätetests' : 'Eingerichtet';
+  $('mobileWarning').hidden = !paused;
+  $('mobileWarning').textContent = 'Bei „Nur GroupAlarm“ sind automatische App-Meldungen ausgeschaltet. Gerätetests bleiben möglich.';
+  showNotificationStatus();
+  if (flowEditor?.targets) showDeliveryChoice();
   const select = $('mobileAddress');
   const addresses = enabled ? [address] : data.addresses || [];
   const previous = mobileConfig?.revision === revision ? select.value : address;
@@ -1392,19 +1537,13 @@ function showMobile(data) {
   $('mobileNetwork').textContent = !addresses.length ? 'Keine private IPv4-Adresse verfügbar. Netzwerkverbindung der Zentrale prüfen.'
     : enabled && !ready ? 'Die Zentrale ist an dieser Adresse nicht erreichbar. Adresse und Port prüfen.'
     : 'TCP-Port 9643 nur im eigenen Netz freigeben. Bei einem Adresswechsel müssen die Geräte erneut gekoppelt werden.';
-  $('mobilePair').hidden = !ready || pairing;
-  $('mobilePairing').hidden = !pairing;
-  if (ready && pairing && data.qr) {
-    $('mobileName').value = '';
-    showMobileCode(data.qr, data.expires);
-  }
+  $('mobileConnect').hidden = !state.user;
   showMobileDevices(data.devices || [], ready);
   $('mobilePending').hidden = !data.pending;
-  $('mobilePending').textContent = data.pending === 1 ? 'Für einen App-Alarm fehlt noch die Empfangsbestätigung.'
-    : 'Für ' + data.pending + ' App-Alarme fehlen noch Empfangsbestätigungen.';
+  $('mobilePending').textContent = data.pending === 1 ? 'Für eine App-Meldung fehlt noch die Empfangsbestätigung.'
+    : 'Für ' + data.pending + ' App-Meldungen fehlen noch Empfangsbestätigungen.';
   $('mobileFields').hidden = false;
   $('mobileError').hidden = true;
-  // Keep the pairing secret out of the state used for subsequent polls.
   mobileConfig = { address, enabled, revision };
 }
 
@@ -1431,8 +1570,10 @@ async function loadMobile(change) {
     $('mobileFields').disabled = false;
   } catch (err) {
     if (mobileRequest !== controller) return;
-    clearMobileCode();
     $('mobileFields').disabled = true;
+    state.local_notifications = 'unavailable';
+    showNotificationStatus();
+    if (flowEditor?.targets) showDeliveryChoice();
     $('mobileStatus').className = 'tag hintTag';
     $('mobileStatus').textContent = 'Status unbekannt';
     $('mobileError').textContent = 'Der Gerätestatus wird erneut abgefragt. Die Anzeige kann veraltet sein.';
@@ -1454,18 +1595,11 @@ $('mobileEnable').onclick = () => {
     !confirm('Die Adresse wechseln? Alle bisherigen Geräte verlieren ihren Zugang und müssen neu gekoppelt werden.')) return;
   loadMobile({ operation: 'enable', address });
 };
-$('mobilePair').onsubmit = (event) => {
-  event.preventDefault();
-  loadMobile({ operation: 'pair', name: $('mobileName').value });
-};
-$('mobileCancel').onclick = () => loadMobile({ operation: 'cancel' });
 $('mobileAlarms').ontoggle = () => {
   if ($('mobileAlarms').open) loadMobile();
-  else clearMobileCode();
 };
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) clearMobileCode();
-  else loadMobile();
+  if (!document.hidden) loadMobile();
 });
 window.addEventListener('pagehide', resetMobile);
 
@@ -1487,7 +1621,7 @@ function providerRules(row, item, revision, demo, saved) {
   };
   const { warning, alarm, minutes, recovery, outage_only } = effective;
   const mode = item.rules ? 'Eigene Regeln' : 'Globale Regeln';
-  const delivery = value => value === 'local' ? 'nur lokal' : 'per ' + routeLabels[value];
+  const delivery = value => value === 'local' ? 'nur protokollieren' : routeLabels[value];
   const plan = [
     outage_only ? 'Nur Ausfall' : 'Einschränkung oder Ausfall',
     'Sofort ' + delivery(warning),
@@ -1550,7 +1684,7 @@ function providerRules(row, item, revision, demo, saved) {
     if (demo || $('providerList').hasAttribute('aria-busy')) return;
     if (form.dataset.original && form.dataset.original !== signature &&
         !confirm('Die Regeln für ' + item.name + ' wurden zwischenzeitlich geändert. Den aktuellen Stand überschreiben?')) return;
-    if (item.enabled && (state.config.enabled || state.config.messenger_enabled) &&
+    if (item.enabled && notificationsLive() &&
         !confirm('Echter Versand ist aktiv. Die neuen Regeln gelten sofort für ' + item.name + '. Änderung speichern?')) return;
     loadProviders({ revision, id: item.id, ...change });
   }
@@ -1618,8 +1752,8 @@ function providerRow(row, item, revision, demo, saved) {
     if (demo) return;
     if (enabled && row.querySelector('form').dataset.original &&
         !confirm('Für ' + item.name + ' gibt es ungespeicherte Regeln. Abfrage mit den zuletzt gespeicherten Regeln einschalten?')) return;
-    if (enabled && (state.config.enabled || state.config.messenger_enabled) &&
-      !confirm('Auch eine bereits laufende Störung bei ' + item.name + ' kann über GroupAlarm gemeldet werden. Statusabfrage einschalten?')) return;
+    if (enabled && notificationsLive() &&
+      !confirm('Auch eine bereits laufende Störung bei ' + item.name + ' kann sofort gemeldet werden. Statusabfrage einschalten?')) return;
     loadProviders({ revision, id: item.id, enabled });
   };
 }
@@ -2034,9 +2168,7 @@ const spectrum = (() => {
     const channels = $('spectrumChannels');
     channels.hidden = readonly();
     if (!channels.hidden) {
-      channels.querySelector('span').textContent =
-        (state.config.messenger_enabled ? 'Messenger aktiv' : 'Messenger nur Vorschau') + ' · ' +
-        (state.config.enabled ? 'Alarm aktiv' : 'Alarm nur Vorschau');
+      channels.querySelector('span').textContent = notificationSummary();
     }
     $('spectrumDemo').hidden = !(view.demo || state.config.demo);
     $('spectrumAdd').hidden = readonly();
@@ -2151,6 +2283,62 @@ const messengerFlow = {
 };
 const flows = [alarmFlow, messengerFlow];
 
+function notificationsLive() {
+  const c = state.config;
+  return !c.demo && (c.enabled || c.messenger_enabled || state.local_notifications === 'ready');
+}
+
+function notificationSummary() {
+  const c = state.config;
+  if (c.demo) return 'Beispieldaten · Kein Versand';
+  const ready = state.local_notifications === 'ready';
+  if (!c.enabled && !c.messenger_enabled) {
+    if (ready) return 'App im lokalen Netz';
+    if (state.local_notifications === 'waiting') return 'App · Kein Gerät';
+    if (state.local_notifications === 'unavailable') return 'App nicht verfügbar';
+    return 'Versand aus';
+  }
+  if (c.delivery_mode === 'groupalarm') return 'Nur GroupAlarm';
+  if (!ready) return 'GroupAlarm · App prüfen';
+  return c.delivery_mode === 'both' ? 'App + GroupAlarm' : 'GroupAlarm · App als Backup';
+}
+
+function showNotificationStatus() {
+  $('mode').textContent = $('sendState').textContent = notificationSummary();
+  $('mode').classList.toggle('activeDelivery', notificationsLive() &&
+    (state.config.delivery_mode === 'groupalarm' || state.local_notifications === 'ready'));
+}
+
+function showDeliveryChoice() {
+  const mode = $('deliveryMode').value;
+  const active = [$('send').checked && 'Alarm', $('messengerSend').checked && 'Messenger'].filter(Boolean);
+  const badge = $('groupAlarmStatus');
+  const changed = flows.some(f => $(f.toggle).checked !== flowEditor.config[f.enabled] ||
+    $(f.input).value.trim() !== flowEditor.targets[f.field]);
+  badge.textContent = changed ? 'Nicht gespeichert' : active.join(' + ') || 'Optional · Aus';
+  badge.className = 'tag ' + (changed ? 'hintTag' : active.length ? 'ok' : 'info');
+  const help = {
+    app: 'Die App empfängt Meldungen, solange sie die Zentrale im lokalen Netz erreicht. GroupAlarm bleibt aus.',
+    fallback: 'GroupAlarm hat Vorrang. Fehlt ein gewählter Flow oder bleibt die HTTP-Bestätigung aus, springt die App im lokalen Netz ein. Bei einer Zeitüberschreitung kann die Meldung auf beiden Wegen ankommen.',
+    both: 'Die Zentrale stellt jede Meldung im lokalen Netz für die App bereit und ruft die gewählten aktiven GroupAlarm-Flows auf.',
+    groupalarm: 'Nur aktive GroupAlarm-Flows senden. Bei einem Ausfall gibt es kein App-Backup.',
+  };
+  $('deliveryHelp').textContent = help[mode];
+  const warnings = [];
+  if (!state.config.demo) {
+    if (mode !== 'groupalarm' && state.local_notifications !== 'ready') {
+      warnings.push(state.local_notifications === 'waiting' ? 'Für App-Meldungen zuerst ein Gerät koppeln.'
+        : state.local_notifications === 'off' ? 'Für App-Meldungen die lokale Alarmierung einschalten.'
+        : 'Lokale Alarmierung ist derzeit nicht verfügbar.');
+    }
+    if (mode !== 'app' && !active.length) warnings.push('Unter „+ GroupAlarm“ mindestens einen Flow einschalten.');
+    if (mode === 'groupalarm' && active.length === 1)
+      warnings.push('Regeln nur für den ausgeschalteten Flow lösen keine Benachrichtigung aus.');
+  }
+  $('deliveryWarning').textContent = warnings.join(' ');
+  $('deliveryWarning').hidden = !warnings.length;
+}
+
 function flowStatus(message, retry = false) {
   $('flowMessage').textContent = message;
   $('flowStatus').hidden = !message;
@@ -2161,6 +2349,9 @@ function resetFlows() {
   flowEditor = null;
   $('deliveryFields').disabled = true;
   $('delivery').reset();
+  $('groupAlarmExtra').open = false;
+  $('deliveryHelp').textContent = $('deliveryWarning').textContent = $('groupAlarmStatus').textContent = '';
+  $('deliveryWarning').hidden = true;
   $('result').textContent = '';
   for (const f of flows) {
     $(f.clear).hidden = true;
@@ -2203,6 +2394,10 @@ async function form() {
       $(f.clear).hidden = !targets[f.field];
       updateFlow(f);
     }
+    $('deliveryMode').value = c.delivery_mode;
+    $('deliveryMode').disabled = c.demo;
+    $('groupAlarmExtra').open = c.enabled || c.messenger_enabled;
+    showDeliveryChoice();
     $('cooldown').value = c.cooldown;
     $('deliveryFields').disabled = false;
     flowStatus('');
@@ -2285,7 +2480,7 @@ function updateFlow(f) {
 }
 
 const routeLabels = {
-  local: 'Nur lokal',
+  local: 'Nur protokollieren',
   messenger: 'Messenger',
   alarm: 'Alarm',
   both: 'Alarm + Messenger',
@@ -2424,9 +2619,8 @@ $('ruleForm').onsubmit = async (event) => {
   updateRules();
   if ($('saveRules').disabled) return;
   const { changes, revision } = ruleEditor;
-  const c = state.config;
-  if (!c.demo && (c.enabled || c.messenger_enabled)) {
-    const active = [c.enabled && 'Alarm', c.messenger_enabled && 'Messenger'].filter(Boolean).join(' und ');
+  if (notificationsLive()) {
+    const active = notificationSummary();
     const question =
       'Echter Versand ist aktiv (' +
       active +
@@ -2451,14 +2645,7 @@ function render() {
   for (const h of state.hosts) if (h.display_name) serverNames.set(h.name, h.display_name);
   if (!viewer()) updateClientRequests();
   $('mode').hidden = page === 'providers' && !c.demo;
-  const channels = [c.enabled ? 'Alarm' : '', c.messenger_enabled ? 'Messenger' : '']
-    .filter(Boolean)
-    .join(' + ');
-  $('mode').textContent = c.demo
-    ? 'Beispieldaten · Kein Versand'
-    : channels
-      ? channels + ' aktiv'
-      : 'Vorschaumodus';
+  showNotificationStatus();
   const sources = state.hosts.reduce((sum, h) => sum + h.services.length, 0);
   $('subtitle').textContent = {
     overview:
@@ -2475,9 +2662,8 @@ function render() {
     incidents: 'Durchsuche lokale Aufzeichnungen und öffne einen Eintrag für den zeitlichen Verlauf.',
     rules: viewer() ? 'Schwellen und Versandwege für Server und Anbieter.' : 'Schwellen und Versandwege für Server und Anbieter festlegen.',
     users: owner() ? 'Persönliche Zugänge zur Zentrale verwalten.' : 'Deine Rolle und dein Zugang zur Zentrale.',
-    groupalarm: 'Alarm-Flow, Messenger-Warnungen und lokale Alarmierung einrichten.',
+    groupalarm: 'Meldungen im lokalen Netz empfangen und optional GroupAlarm zuschalten.',
   }[page];
-  $('sendState').textContent = channels || 'Vorschau';
   if (['learning', 'providers', 'spectrum', 'users'].includes(page)) return;
   if (page === 'incidents') return suggestIncidentHosts();
   if (page === 'rules') return renderRules();
@@ -2494,9 +2680,28 @@ function render() {
     logs();
   }
 }
-$('delivery').oninput = () => {
+$('delivery').oninput = (event) => {
   const { config, targets } = flowEditor;
+  const mode = $('deliveryMode');
+  if (event.target === mode) {
+    if (mode.value === 'app') {
+      for (const f of flows) {
+        $(f.toggle).checked = false;
+        updateFlow(f);
+      }
+    } else {
+      $('groupAlarmExtra').open = true;
+    }
+  } else if (flows.some(f => event.target === $(f.toggle) || event.target === $(f.input))) {
+    if (flows.some(f => $(f.toggle).checked)) {
+      if (mode.value === 'app') mode.value = 'fallback';
+    } else if (event.target.type === 'checkbox') {
+      mode.value = 'app';
+    }
+  }
+  showDeliveryChoice();
   flowEditor.dirty =
+    mode.value !== config.delivery_mode ||
     Number($('cooldown').value) !== config.cooldown ||
     flows.some(
       (f) => $(f.input).value.trim() !== targets[f.field] || $(f.toggle).checked !== config[f.enabled],
@@ -2526,10 +2731,11 @@ $('delivery').onsubmit = (event) => {
     $('result').textContent = 'Die Einstellungen haben sich geändert. Bitte neu laden.';
     return;
   }
-  const patch = { cooldown: Number($('cooldown').value) };
+  const patch = { cooldown: Number($('cooldown').value), delivery_mode: $('deliveryMode').value };
   for (const f of flows) {
     const error = updateFlow(f);
     if (error) {
+      $('groupAlarmExtra').open = true;
       $('result').textContent = error;
       $(f.input).focus();
       return;
@@ -2540,7 +2746,14 @@ $('delivery').onsubmit = (event) => {
   }
   const alarm = $('endpoint').value.trim(),
     messenger = $('messengerEndpoint').value.trim();
+  if (patch.delivery_mode !== 'app' && !patch.enabled && !patch.messenger_enabled) {
+    $('groupAlarmExtra').open = true;
+    $('result').textContent = 'Mindestens einen GroupAlarm-Flow einschalten oder „Nur App“ wählen.';
+    $('deliveryMode').focus();
+    return;
+  }
   if (sameTrigger(alarm, messenger)) {
+    $('groupAlarmExtra').open = true;
     $('result').textContent = 'Alarm und Messenger benötigen unterschiedliche HTTP-Trigger.';
     $('messengerEndpoint').focus();
     return;
@@ -2550,6 +2763,10 @@ $('delivery').onsubmit = (event) => {
       if (!confirm(f.question)) return;
       if (f.field in patch) patch[f.confirm] = true;
     }
+  }
+  if (config.delivery_mode !== patch.delivery_mode) {
+    if (patch.delivery_mode === 'app' && !confirm('Beide GroupAlarm-Flows ausschalten? Die gespeicherten URLs bleiben erhalten. Die App kann Meldungen nur im lokalen Netz abrufen.')) return;
+    if (patch.delivery_mode === 'groupalarm' && !confirm('Automatische App-Meldungen auch bei Ausfall von GroupAlarm ausschalten?')) return;
   }
   save(patch, revision);
 };
@@ -4330,7 +4547,10 @@ const feedbackLabels = {
 };
 for (const [value, label] of Object.entries(feedbackLabels))
   $('incidentFeedback').append(new Option(label, value));
-const deliveryLabels = { pending: 'Ungeklärt', accepted: 'Angenommen', preview: 'Vorschau' };
+const deliveryLabels = {
+  pending: 'Ungeklärt', accepted: 'Angenommen', preview: 'Vorschau',
+  queued: 'Bereitgestellt', failed: 'Fehlgeschlagen', no_devices: 'Kein Gerät',
+};
 const incidentResults = {
   web_observation: 'Webprotokoll',
   allowed: 'Freigegeben', failed: 'Fehlversuch', adaptive: 'Verhaltensanalyse',
@@ -4603,8 +4823,10 @@ function incidentRisk(item) {
 }
 function incidentDelivery(item) {
   const delivery = node('span', 'incidentDelivery');
-  for (const [name, value] of [['Alarm', item.alarm], ['Messenger', item.messenger]]) {
-    if (value) delivery.append(node('span', value === 'pending' ? 'hintTag' : '', name + ' · ' + deliveryText(value)));
+  for (const [name, value] of [['App', item.local_alarm], ['Alarm', item.alarm], ['Messenger', item.messenger]]) {
+    if (!value || item.local_alarm && value === 'preview') continue;
+    const warning = ['pending', 'failed', 'no_devices'].includes(value);
+    delivery.append(node('span', warning ? 'hintTag' : '', name + ' · ' + deliveryText(value)));
   }
   if (!delivery.childElementCount) delivery.textContent = item.suppressed ? 'Wiederholung' : 'Kein Versand';
   return delivery;
@@ -4673,7 +4895,8 @@ function updateIncidentRow(row, item) {
     ['Server-ID', hostLabel !== item.host && item.host],
     [web ? 'Website' : 'Bereich', item.scope], ['Ergebnis', web && item.result === 'web_observation' ? incidentResults.web_observation : fact('status', item.result)], ['Regelcode', item.rule],
     ['Begründung', item.reason], ['Versandweg nach Regel', fact('route', item.route)],
-    ['Alarm', deliveryText(item.alarm)], ['Messenger', deliveryText(item.messenger)],
+    ['App im lokalen Netz', deliveryText(item.local_alarm)],
+    ['GroupAlarm · Alarm', deliveryText(item.alarm)], ['GroupAlarm · Messenger', deliveryText(item.messenger)],
     ['Wiederholung unterdrückt', item.suppressed ? 'Ja' : 'Nein'], ['Ereignis-ID', item.id],
   ]) {
     if (value) facts.append(node('dt', '', label), node('dd', '', value));

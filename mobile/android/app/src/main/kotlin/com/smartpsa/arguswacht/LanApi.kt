@@ -32,9 +32,13 @@ internal class Endpoint(val url: String, val pin: String) {
     }
 }
 
-internal class Login(val endpoint: Endpoint, val token: String) {
+internal val linkedDeviceId = Regex("[A-Z2-7]{26}")
+private val legacyDeviceId = Regex("[A-Za-z0-9_-]{22}")
+
+internal class Login(val endpoint: Endpoint, val token: String, val deviceId: String?) {
     init {
         require(secretFormat.matches(token))
+        require(deviceId == null || linkedDeviceId.matches(deviceId) || legacyDeviceId.matches(deviceId))
     }
 }
 
@@ -70,10 +74,18 @@ internal class LanApi(
         init(null, arrayOf(PinnedTrust(endpoint.pin)), null)
     }.socketFactory
 
-    fun pair(code: String): Login {
+    fun pair(code: String, expectedId: String?): Login {
         require(secretFormat.matches(code))
+        require(expectedId == null || linkedDeviceId.matches(expectedId))
         val response = request("/v1/pair", null, JSONObject().put("code", code))
-        return Login(endpoint, response.getString("token"))
+        val deviceId = response.opt("id") as? String ?: throw PairDenied()
+        if (expectedId != null) {
+            if (deviceId != expectedId) throw PairDenied()
+        } else if (!legacyDeviceId.matches(deviceId)) {
+            throw PairDenied()
+        }
+        val token = response.opt("token") as? String ?: throw PairDenied()
+        return Login(endpoint, token, deviceId)
     }
 
     fun alarms(login: Login, wait: Boolean): List<Alarm> {

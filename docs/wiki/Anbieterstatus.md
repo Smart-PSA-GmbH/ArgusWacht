@@ -7,10 +7,10 @@ Eine Leitstelle meldet Probleme mit der Datenübertragung. Im Reiter **Anbieters
 
 ## Einrichten
 
-1. Unter **Alarmregeln → Anbieterstatus** die Versandwege und die Wartezeit prüfen. Zum Ausprobieren alle drei Regeln auf **Nur lokal** stellen. Alternativ beide Versandwege unter [GroupAlarm](GroupAlarm.md) ausgeschaltet lassen.
+1. Unter **Alarmregeln → Anbieterstatus** die Versandwege und die Wartezeit prüfen. Für einen stillen Test alle drei Regeln auf **Nur protokollieren** stellen. Auch bei ausgeschalteten GroupAlarm-Flows kann eine aktivierte App Meldungen erhalten.
 2. Unter **Anbieterstatus** nur die benötigten Quellen einschalten. Alle Schalter sind anfangs aus. Bereits gemeldete Störungen können bei der ersten Abfrage sofort eine Warnung auslösen.
 3. Den Zeitpunkt der Abfrage und gegebenenfalls betroffene Komponenten prüfen. **Anzeige aktualisieren** lädt den aktuellen Stand aus der Zentrale. Die Zentrale fragt jede aktivierte Statusseite nach dem Einschalten und anschließend alle fünf Minuten über HTTPS ab, auch bei geschlossenem Browser und ausgeschaltetem Versand.
-4. Bei einer Störung die verlinkte Statusseite und die eigene Anbindung prüfen. Die Zentrale zeigt Statuswechsel unter **Ereignisse** und im [Vorfallsarchiv](Sicherheitsvorfaelle.md). Unter **GroupAlarm** lassen sich die beiden Flows getrennt freischalten.
+4. Bei einer Störung die verlinkte Statusseite und die eigene Anbindung prüfen. Die Zentrale zeigt Statuswechsel unter **Ereignisse** und im [Vorfallsarchiv](Sicherheitsvorfaelle.md). Unter [Benachrichtigung](GroupAlarm.md) wählt ihr den Versandweg für App und GroupAlarm.
 
 ## Beispiel für Alamos
 
@@ -22,11 +22,11 @@ Im Reiter **Anbieterstatus** bei **Alamos** die Zeile **Globale Regeln** aufklap
 | Erste Meldung | Messenger |
 | Frist in Minuten | 5 |
 | Nach Bestätigung | Alarm |
-| Entwarnung | Nur lokal |
+| Entwarnung | Nur protokollieren |
 
 **Eigene Regeln speichern** wählen, die Zusammenfassung prüfen und die Abfrage einschalten. Eine Einschränkung allein löst bei dieser Auswahl keine Meldung aus. Ein gemeldeter Ausfall führt beim ersten Abruf zur Warnung. Bestätigt die nächste Abfrage den Ausfall nach mindestens fünf Minuten, folgt ein Alarm. Wechselt die Seite inzwischen auf „Eingeschränkt“, kann sie den Ausfall damit nicht bestätigen. Eine neue Frist beginnt erst beim nächsten Ausfall. Entwarnung erfolgt bei gemeldetem Normalbetrieb.
 
-Für einen anderen Anbieter können alle drei Versandwege auf **Nur lokal** stehen. Wer nur den ersten Hinweis erhalten möchte, stellt **Nach Bestätigung** auf **Nur lokal**. Die beiden GroupAlarm-Flows müssen für einen echten Versand zusätzlich eingeschaltet sein. Seid ihr noch im Test, lasst sie ausgeschaltet.
+Für einen anderen Anbieter können alle drei Regeln auf **Nur protokollieren** stehen. Wer nur den ersten Hinweis erhalten möchte, stellt **Nach Bestätigung** auf **Nur protokollieren**. Bei **Nur App** meldet das Handy die erste Störung als normale Mitteilung und eine freigegebene Eskalation als kritischen Alarm.
 
 **Globale Regeln verwenden** entfernt die eigenen Werte. Änderungen unter **Alarmregeln → Anbieterstatus** wirken dann wieder auf diese Quelle. Der Schalter **Abfrage** ist unabhängig davon. Die gespeicherten Regeln bleiben auch beim Abschalten und nach Neustarts erhalten. Die Zentrale versendet bereits verarbeitete Meldungen nach einer Regeländerung nicht erneut.
 
@@ -35,18 +35,18 @@ Für einen anderen Anbieter können alle drei Versandwege auf **Nur lokal** steh
 | Beobachtung je aktivierter Statusseite | Globale Voreinstellung |
 | --- | --- |
 | Erste veröffentlichte Einschränkung oder erster Ausfall | Einmal Messenger |
-| Erneute Bestätigung nach mindestens fünf Minuten | Einmal kritischer GroupAlarm-Alarm |
+| Erneute Bestätigung nach mindestens fünf Minuten | Einmal kritischer Alarm |
 | Weitere Meldungen derselben Störung, auch Wechsel zwischen Einschränkung und Ausfall | Keine Wiederholung |
 | Wartung oder unbekannter Status, etwa bei Netzfehler oder unerwartetem Datenformat | Kein Versand. Die noch laufende Wartezeit wird unterbrochen. |
-| Normalbetrieb nach einer Störung | Lokale Entwarnung. Eine spätere Störung zählt neu. |
+| Normalbetrieb nach einer Störung | Entwarnung im Protokoll. Eine spätere Störung zählt neu. |
 
-Beispiel mit fünf Minuten Wartezeit und aktiviertem Versand. Um 10:00 Uhr meldet der Anbieter eine Störung. ArgusWacht warnt per Messenger. Um 10:05 Uhr ist die Seite unerreichbar. Der Zustand ist unbekannt. Meldet die Seite um 10:10 Uhr erneut die Störung, beginnt die Wartezeit neu. Frühestens die nächste Bestätigung um 10:15 Uhr löst den Alarm aus. Es gibt keine zweite Messenger-Warnung während dieser Folge.
+Beispiel mit fünf Minuten Wartezeit und aktiviertem Messenger-Flow. Um 10:00 Uhr meldet der Anbieter eine Störung. ArgusWacht warnt per Messenger. Um 10:05 Uhr ist die Seite unerreichbar. Der Zustand ist unbekannt. Meldet die Seite um 10:10 Uhr erneut die Störung, beginnt die Wartezeit neu. Frühestens die nächste Bestätigung um 10:15 Uhr löst den Alarm aus. Es gibt keine zweite Messenger-Warnung während dieser Folge.
 
-Unter [Alarmregeln](Alarmregeln.md) lassen sich alle drei Versandwege und die Eskalationsfrist von 5 bis 1.440 Minuten ändern. Entscheidend ist der erste erfolgreiche Abruf nach Fristablauf. Die Zentrale merkt sich den Stand über Neustarts. Ausschalten beendet die Überwachung dieser Quelle und löscht den aktuellen Störungsstand. Bei erneutem Einschalten kann dieselbe Störung wieder gemeldet werden.
+Unter [Alarmregeln](Alarmregeln.md) lassen sich die Regeln für Erstmeldung, Bestätigung und Entwarnung sowie die Eskalationsfrist von 5 bis 1.440 Minuten ändern. Entscheidend ist der erste erfolgreiche Abruf nach Fristablauf. Die Zentrale merkt sich den Stand über Neustarts. Ausschalten beendet die Überwachung dieser Quelle und löscht den aktuellen Störungsstand. Bei erneutem Einschalten kann dieselbe Störung wieder gemeldet werden.
 
 Der Störungsstand wird vor dem Versand gespeichert, um Wiederholungen nach Neustarts zu vermeiden. Unterbricht ein Absturz den Vorgang zwischen Speicherung und Versand, kann die Meldung ausbleiben. Nach einem ungeplanten Neustart offene Störungen mit den Versandbelegen und dem Eingang beim Empfänger abgleichen.
 
-Die Statusseite von GroupAlarm ist selbst eine optionale Quelle. Eine Meldung dort sperrt keinen Versand. Nur wenn GroupAlarm die Annahme eines tatsächlich versuchten kritischen Alarms nicht bestätigt, greift die konfigurierte [lokale App-Alarmierung](../../mobile/README.md).
+Die Statusseite von GroupAlarm ist selbst eine optionale Quelle. Eine Meldung dort sperrt keinen Versand. Im [Backup-Betrieb](GroupAlarm.md#versandweg-wählen) zählt das Ergebnis des jeweiligen Versandversuchs. Fehlt ein benötigter Flow oder bleibt die Annahme aus, stellt die Zentrale die Meldung einmal für die gekoppelten Geräte bereit.
 
 ## Geprüfte öffentliche Quellen
 

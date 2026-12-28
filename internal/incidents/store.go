@@ -45,6 +45,7 @@ type Event struct {
 	Reason      string    `json:"reason"`
 	Route       string    `json:"route"`
 	Suppressed  bool      `json:"suppressed"`
+	LocalAlarm  string    `json:"local_alarm,omitempty"`
 	Alarm       string    `json:"alarm"`
 	Messenger   string    `json:"messenger"`
 	Feedback    *Feedback `json:"feedback,omitempty"`
@@ -177,6 +178,9 @@ func (s *Store) Add(e Event, resume []byte) error {
 func addEvent(q interface {
 	Exec(string, ...any) (sql.Result, error)
 }, e Event, resume []byte) error {
+	if e.LocalAlarm != "" && !validLocalAlarm(e.LocalAlarm) {
+		return errLocalAlarm
+	}
 	level := 0
 	switch e.Risk {
 	case "critical":
@@ -200,6 +204,33 @@ func addEvent(q interface {
 	}
 	_, err = q.Exec(`INSERT INTO events(id,received,at,host,account,actor,level,data,resume,alarm,messenger)
  VALUES(?,?,?,?,?,?,?,?,?,?,?)`, e.ID, time.Now().UnixMilli(), e.At.UnixMilli(), e.Host, e.Account, actor, level, b, resume, e.Alarm, e.Messenger)
+	return err
+}
+
+var errLocalAlarm = errors.New("Ungültiger Status der lokalen Alarmierung")
+
+func validLocalAlarm(status string) bool {
+	return status == "queued" || status == "failed" || status == "no_devices"
+}
+
+// SetLocalAlarm records local availability, not receipt by a device. Updating
+// the JSON in place preserves unknown fields and keeps HTTP receipts separate.
+// The same statement prevents a late failure from undoing a successful queue.
+func (s *Store) SetLocalAlarm(id, status string) error {
+	if !validLocalAlarm(status) {
+		return errLocalAlarm
+	}
+	result, err := s.db.Exec(`UPDATE events SET data=CASE
+ WHEN json_extract(CAST(data AS TEXT),'$.local_alarm')='queued' THEN data
+ ELSE CAST(json_set(CAST(data AS TEXT),'$.local_alarm',?) AS BLOB)
+ END WHERE id=?`, status, id)
+	if err != nil {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err == nil && n == 0 {
+		return ErrEventMissing
+	}
 	return err
 }
 

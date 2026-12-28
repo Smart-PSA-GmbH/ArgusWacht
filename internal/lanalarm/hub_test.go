@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -115,8 +116,8 @@ func TestDeviceQueueIsolation(t *testing.T) {
 		t.Fatal("admin API reachable")
 	}
 	for range 2 {
-		if err := h.Failed(sampleID, "gate", "ssh", "brute_force", true); err != nil {
-			t.Fatal(err)
+		if status, err := h.Enqueue(sampleID, "gate", "ssh", "brute_force", true); err != nil || status != "queued" {
+			t.Fatal(status, err)
 		}
 	}
 	_, late := enrollDevice(t, h, "late")
@@ -129,7 +130,7 @@ func TestDeviceQueueIsolation(t *testing.T) {
 		}
 		return pending.Alarms
 	}
-	if p := read(first); len(p) != 1 || p[0].ID != sampleID || p[0].Status != "rejected" || len(read(late)) != 0 {
+	if p := read(first); len(p) != 1 || p[0].ID != sampleID || p[0].Status != "local" || len(read(late)) != 0 {
 		t.Fatal(p)
 	}
 	for range 2 {
@@ -156,8 +157,11 @@ func TestDeviceQueueIsolation(t *testing.T) {
 	if exchange(h, old, list, second, "").Code != 503 {
 		t.Fatal("disabled status confused with revocation")
 	}
-	if err := h.Failed(sampleID, "gate", "ssh", "brute_force", true); err != nil || h.View().Pending != 0 {
+	if status, err := h.Enqueue(sampleID, "gate", "ssh", "brute_force", true); err != nil || status != "" || h.View().Pending != 0 {
 		t.Fatal("disabled enqueue")
+	}
+	if h.NotificationStatus() != "off" {
+		t.Fatal("disabled listener reported as available")
 	}
 }
 func TestLongPollAndExpiry(t *testing.T) {
@@ -166,12 +170,12 @@ func TestLongPollAndExpiry(t *testing.T) {
 	s := h.server
 	result := make(chan *httptest.ResponseRecorder, 1)
 	go func() { result <- exchange(h, s, "/v1/alarms?wait=25", token, "") }()
-	if err := h.Failed(sampleID, "gate", "ssh", "brute_force", false); err != nil {
-		t.Fatal(err)
+	if status, err := h.Enqueue(sampleID, "gate", "ssh", "repeated_login_failures", false); err != nil || status != "queued" {
+		t.Fatal(status, err)
 	}
 	select {
 	case w := <-result:
-		if w.Code != 200 || !strings.Contains(w.Body.String(), "unconfirmed") {
+		if w.Code != 200 || !strings.Contains(w.Body.String(), "local_notice") {
 			t.Fatal("incorrect long poll")
 		}
 	case <-time.After(2 * time.Second):
@@ -183,6 +187,116 @@ func TestLongPollAndExpiry(t *testing.T) {
 	raw, err := os.ReadFile(h.path)
 	if err != nil || strings.Contains(string(raw), sampleID) || h.View().Pending != 0 {
 		t.Fatal("expired incident retained")
+	}
+}
+
+func TestNotificationReadinessAndPersistence(t *testing.T) {
+	h := testHub(t)
+	if h.NotificationStatus() != "waiting" {
+		t.Fatal("enabled listener with no registrations")
+	}
+	if status, err := h.Enqueue(sampleID, "gate", "ssh", "", true); status != "no_devices" || err != nil || len(h.cfg.Queue) != 0 {
+		t.Fatal("queued without a recipient", status, err)
+	}
+	id, _ := enrollDevice(t, h, "desk")
+	clear(h.seen)
+	if h.NotificationStatus() != "ready" {
+		t.Fatal("readiness must not require contact from the registered device")
+	}
+	h.server = nil
+	if h.NotificationStatus() != "unavailable" {
+		t.Fatal("listener unavailable")
+	}
+	if status, err := h.Enqueue(sampleID, "gate", "ssh", "", false); status != "queued" || err != nil {
+		t.Fatal("cannot queue during listener interruption", status, err)
+	}
+	raw, err := os.ReadFile(h.path)
+	var saved settings
+	if err != nil || json.Unmarshal(raw, &saved) != nil || len(saved.Queue) != 1 {
+		t.Fatal("queue not persisted")
+	}
+	first := saved.Queue[0]
+	if first.Alert.ID != sampleID || first.Alert.Status != "local_notice" || first.Alert.Title == "Kritischer Sicherheitsvorfall" ||
+		len(first.For) != 1 || first.For[0] != id {
+		t.Fatal("wrong stored notification")
+	}
+	// A regular file in place of the parent directory forces subsequent saves to fail.
+	h.path = filepath.Join(h.path, "unwritable")
+	changed := h.changed
+	if status, err := h.Enqueue(sampleID, "other", "other", "", false); status != "queued" || err != nil {
+		t.Fatal("duplicate required a second write", status, err)
+	}
+	if status, err := h.Enqueue("111111111111111111111111", "gate", "ssh", "", true); status != "failed" || err == nil {
+		t.Fatal("storage failure reported as success")
+	}
+	if h.changed != changed || len(h.cfg.Queue) != 1 || h.cfg.Queue[0].Alert != first.Alert {
+		t.Fatal("failed write or duplicate altered the visible queue")
+	}
+}
+
+func TestCriticalFirstAcrossPollLimit(t *testing.T) {
+	h := testHub(t)
+	id, token := enrollDevice(t, h, "desk")
+	// Model a queue restored from disk that already exceeds the 20-item poll limit.
+	for i := range 25 {
+		h.cfg.Queue = append(h.cfg.Queue, pending{
+			Alert: Alarm{ID: fmt.Sprintf("%024x", i), Time: h.now(), Status: "local_notice"},
+			For:   []string{id},
+		})
+	}
+	h.cfg.Queue[22].Alert.Status = "unconfirmed"
+	h.cfg.Queue[23].Alert.Status = "rejected"
+	if status, err := h.Enqueue(sampleID, "gate", "ssh", "brute_force", true); status != "queued" || err != nil {
+		t.Fatal(status, err)
+	}
+	w := exchange(h, h.server, "/v1/alarms", token, "")
+	var batch struct{ Alarms []Alarm }
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &batch) != nil || len(batch.Alarms) != 20 {
+		t.Fatal("invalid batch")
+	}
+	if batch.Alarms[0].Status != "unconfirmed" || batch.Alarms[1].Status != "rejected" ||
+		batch.Alarms[2].ID != sampleID || batch.Alarms[2].Status != "local" {
+		t.Fatal("critical alarm hidden behind ordinary notifications")
+	}
+	for i, notice := range batch.Alarms[3:] {
+		if notice.Status != "local_notice" || notice.ID != fmt.Sprintf("%024x", i) {
+			t.Fatal("notice order changed")
+		}
+	}
+}
+
+func TestFullQueueProtectsCriticalAlarms(t *testing.T) {
+	h := testHub(t)
+	id, _ := enrollDevice(t, h, "desk")
+	for i := range maxPending {
+		h.cfg.Queue = append(h.cfg.Queue, pending{
+			Alert: Alarm{ID: fmt.Sprintf("%024x", i), Time: h.now(), Status: "local"},
+			For:   []string{id},
+		})
+	}
+	h.cfg.Queue[0].Alert.Status = "rejected"
+	h.cfg.Queue[7].Alert.Status = "local_notice"
+	h.cfg.Queue[9].Alert.Status = "local_notice"
+	enqueue := func(n int, critical bool, want string) {
+		t.Helper()
+		status, err := h.Enqueue(fmt.Sprintf("%024x", n), "gate", "ssh", "", critical)
+		if status != want || (err != nil) != (want == "failed") || len(h.cfg.Queue) != maxPending {
+			t.Fatal("unexpected overflow result", status, err)
+		}
+	}
+	enqueue(maxPending, false, "queued")
+	if h.cfg.Queue[7].Alert.ID != fmt.Sprintf("%024x", 8) || h.cfg.Queue[8].Alert.Status != "local_notice" {
+		t.Fatal("normal message did not displace the oldest notice")
+	}
+	enqueue(maxPending+1, true, "queued")
+	enqueue(maxPending+2, true, "queued")
+	enqueue(maxPending+3, false, "failed")
+	if h.cfg.Queue[0].Alert.Status != "rejected" || h.cfg.Queue[maxPending-1].Alert.ID != fmt.Sprintf("%024x", maxPending+2) {
+		t.Fatal("normal message displaced a critical alarm")
+	}
+	enqueue(maxPending+4, true, "queued")
+	if h.cfg.Queue[0].Alert.ID != fmt.Sprintf("%024x", 1) {
+		t.Fatal("critical overflow did not preserve FIFO order")
 	}
 }
 
@@ -235,8 +349,8 @@ func TestManualNotificationsAreIsolatedAndExpire(t *testing.T) {
 	if h.View().Devices[0].TestStatus != "pending" {
 		t.Fatal("another device acknowledged this test")
 	}
-	if err = h.Failed(sampleID, "gate", "ssh", "brute_force", true); err != nil {
-		t.Fatal(err)
+	if status, err := h.Enqueue(sampleID, "gate", "ssh", "brute_force", true); err != nil || status != "queued" {
+		t.Fatal(status, err)
 	}
 	if batch := poll(token); len(batch) != 1 || batch[0].ID != sampleID {
 		t.Fatal("test interfered with real delivery", batch)

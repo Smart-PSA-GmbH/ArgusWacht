@@ -126,9 +126,73 @@ func (p deliveryPolicy) applyCooldown(d *decision, current *attempt, history []a
 	return key
 }
 
+type notificationTargets struct {
+	alarm, messenger func(context.Context, flow.Alert) error
+	mode             string
+}
+
+func (m *Monitor) targets() (notificationTargets, time.Duration) {
+	alarm, messenger, cooldown, mode := m.cfg.NotificationDelivery()
+	return notificationTargets{alarm, messenger, mode}, cooldown
+}
+
+// A rule can request two GroupAlarm flows. They share one local notification,
+// even if both HTTP calls fail or the first message is acknowledged immediately.
+func (m *Monitor) dispatch(ctx context.Context, targets notificationTargets, route string, critical bool, build func(channels) flow.Alert) error {
+	local := m.Local
+	enqueue := func(a flow.Alert) {
+		if local == nil || targets.mode == "groupalarm" {
+			return
+		}
+		status, err := local.Enqueue(a.IncidentID, a.Host, a.Service, a.Reason, critical)
+		local = nil
+		switch {
+		case err != nil:
+			m.log.Error("Lokale Benachrichtigung fehlgeschlagen", "incident_id", a.IncidentID, "error", err)
+		case status == "queued":
+			m.log.Info("Für App bereitgestellt", "host", a.Host, "service", a.Service, "incident_id", a.IncidentID)
+		case status == "no_devices":
+			m.log.Warn("Keine App gekoppelt", "incident_id", a.IncidentID)
+		}
+		if status != "" && m.archive != nil {
+			if err := m.archive.SetLocalAlarm(a.IncidentID, status); err != nil {
+				m.log.Error("Status der App-Benachrichtigung konnte nicht gespeichert werden", "incident_id", a.IncidentID, "error", err)
+			}
+		}
+	}
+	notify := func(channel channels, send func(context.Context, flow.Alert) error) error {
+		a := build(channel)
+		if targets.mode == "app" || targets.mode == "both" {
+			enqueue(a)
+		}
+		if send == nil || targets.mode == "app" {
+			preview := "GroupAlarm-Vorschau ohne Versand"
+			if channel == messengerChannels {
+				preview = "GroupAlarm-Messenger-Vorschau ohne Versand"
+			}
+			m.log.Info(preview, "host", a.Host, "service", a.Service, "payload", a.Payload())
+			enqueue(a)
+			return nil
+		}
+		failed, err := m.deliver(ctx, a, send, route == "both")
+		if failed {
+			enqueue(a)
+		}
+		return err
+	}
+	var err error
+	if route == "alarm" || route == "both" {
+		err = notify(alarmChannels, targets.alarm)
+	}
+	if route == "messenger" || route == "both" {
+		err = errors.Join(err, notify(messengerChannels, targets.messenger))
+	}
+	return err
+}
+
 // Write the exact outbound JSON before attempting the POST. Keep uncertain
 // results for manual reconciliation. An HTTP timeout can still mean delivery.
-func (m *Monitor) deliver(ctx context.Context, a flow.Alert, send func(context.Context, flow.Alert) error, both, critical bool) (deliveryErr error) {
+func (m *Monitor) deliver(ctx context.Context, a flow.Alert, send func(context.Context, flow.Alert) error, both bool) (failed bool, deliveryErr error) {
 	key, channel := a.IncidentID, "Alarm"
 	if a.Type == flow.WarningType {
 		channel = "Messenger"
@@ -140,7 +204,7 @@ func (m *Monitor) deliver(ctx context.Context, a flow.Alert, send func(context.C
 		}
 	}()
 	if m.dir == "" {
-		return errors.New("Verzeichnis für Versandbelege fehlt")
+		return true, errors.New("Verzeichnis für Versandbelege fehlt")
 	}
 	if a.Type == flow.WarningType {
 		// A replay after restart can lack the context of a previous critical
@@ -148,9 +212,9 @@ func (m *Monitor) deliver(ctx context.Context, a flow.Alert, send func(context.C
 		if !both {
 			for _, suffix := range []string{".pending.json", ".accepted.json"} {
 				if _, err := os.Stat(filepath.Join(m.dir, key+suffix)); err == nil {
-					return nil
+					return false, nil
 				} else if !errors.Is(err, os.ErrNotExist) {
-					return err
+					return true, err
 				}
 			}
 		}
@@ -160,20 +224,20 @@ func (m *Monitor) deliver(ctx context.Context, a flow.Alert, send func(context.C
 	pending, accepted := base+".pending.json", base+".accepted.json"
 	if info, err := os.Lstat(accepted); err == nil {
 		if !info.Mode().IsRegular() {
-			return errors.New("Annahmebeleg ist keine reguläre Datei")
+			return true, errors.New("Annahmebeleg ist keine reguläre Datei")
 		}
 		m.markAccepted(a)
-		return nil
+		return false, nil
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
+		return true, err
 	}
 	f, err := os.OpenFile(pending, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if errors.Is(err, os.ErrExist) {
 		log.Warn("Versandstatus offen, kein erneuter Aufruf. Flow-Verlauf manuell prüfen.", "incident_id", a.IncidentID)
-		return nil
+		return false, nil
 	}
 	if err != nil {
-		return err
+		return true, err
 	}
 	if err = json.NewEncoder(f).Encode(a.Payload()); err == nil {
 		err = f.Sync()
@@ -181,18 +245,12 @@ func (m *Monitor) deliver(ctx context.Context, a flow.Alert, send func(context.C
 	closeErr := f.Close()
 	if err = errors.Join(err, closeErr); err != nil {
 		_ = os.Remove(pending)
-		return err
+		return true, err
 	}
 	if err := send(ctx, a); err != nil {
-		if critical && a.Type != flow.WarningType && m.Fallback != nil {
-			var rejected flow.Rejected
-			if fallbackErr := m.Fallback.Failed(a.IncidentID, a.Host, a.Service, a.Reason, errors.As(err, &rejected)); fallbackErr != nil {
-				log.Error("Lokaler Ersatzversand fehlgeschlagen", "incident_id", a.IncidentID, "error", fallbackErr)
-			}
-		}
 		log.Error("GroupAlarm-Versand manuell prüfen", "incident_id", a.IncidentID, "error", err)
 		m.forget(a.Host, a.IncidentID)
-		return nil
+		return true, nil
 	}
 	if err := os.Rename(pending, accepted); err != nil {
 		log.Error("HTTP angenommen, Statusdatei prüfen", "incident_id", a.IncidentID, "error", err)
@@ -200,7 +258,7 @@ func (m *Monitor) deliver(ctx context.Context, a flow.Alert, send func(context.C
 		m.markAccepted(a)
 		log.Info("GroupAlarm HTTP angenommen", "incident_id", a.IncidentID)
 	}
-	return nil
+	return false, nil
 }
 
 func (m *Monitor) markAccepted(a flow.Alert) {

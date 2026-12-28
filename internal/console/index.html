@@ -31,7 +31,7 @@
           <a href="#events" data-icon="log">Ereignisse</a>
           <a href="#incidents" data-icon="history">Sicherheitsvorfälle</a>
           <a href="#rules" data-icon="shield">Alarmregeln</a>
-          <a href="#groupalarm" data-icon="bell" hidden>GroupAlarm</a>
+          <a href="#groupalarm" data-icon="bell" hidden>Benachrichtigung</a>
         </nav>
         <span class="connection"><i class="led"></i><span id="connection">Verbinde …</span></span>
       </div>
@@ -59,6 +59,66 @@
           <div class="inner">
             <strong id="userIdentity"></strong>
             <p class="minor" id="userRights"></p>
+          </div>
+        </article>
+        <article class="card">
+          <div class="heading">
+            <h2>App verbinden</h2>
+            <button type="button" class="textAction" id="appDevicesRefresh">Aktualisieren</button>
+          </div>
+          <div class="inner personalAccess">
+            <p>Scanne deinen persönlichen QR-Code in der ArgusWacht-App. Das Gerät erhält deine Kontorechte für 30 Tage.</p>
+            <p id="appAlarmHint" class="minor"></p>
+            <div class="actions">
+              <button type="button" class="primary" id="appInvite">QR-Code anzeigen</button>
+              <span class="minor">Einmal gültig für zwei Minuten. Vertraulich behandeln.</span>
+            </div>
+            <div id="appCode" hidden>
+              <img alt="Persönlicher QR-Code für die ArgusWacht-App" width="260" height="260" id="appCodeImage">
+              <p class="minor">Vergleiche vor dem Anmelden die Adresse und den Zertifikatsfingerabdruck mit der Anzeige in der App.</p>
+              <strong id="appStation"></strong>
+              <code id="appFingerprint"></code>
+              <button type="button" class="textAction" id="appCodeDismiss">Ausblenden</button>
+            </div>
+            <div id="appDeviceList"></div>
+            <div role="status" id="appAccessStatus"></div>
+          </div>
+        </article>
+        <article class="card">
+          <div class="heading">
+            <h2>API-Tokens</h2>
+            <div class="actions">
+              <a class="textAction" href="/apidoc/" target="_blank" rel="noopener">REST-API</a>
+              <a class="textAction" href="/api/v1/openapi.json" download>OpenAPI herunterladen</a>
+              <button type="button" id="tokenRefresh" class="textAction">Aktualisieren</button>
+            </div>
+          </div>
+          <div class="inner personalAccess">
+            <p>Lege für jede Integration einen eigenen Zugang zur Zentrale an. Passwort- oder Rollenänderungen machen bestehende Zugänge ungültig.</p>
+            <form id="tokenForm" autocomplete="off">
+              <label>Bezeichnung<input id="tokenName" maxlength="64" required placeholder="z. B. Leitstellenanzeige"></label>
+              <label>Berechtigung<select id="tokenScope">
+                <option value="read">Nur lesen</option>
+                <option value="write" id="tokenWrite">Lesen und schreiben</option>
+              </select></label>
+              <label>Gültigkeit<select id="tokenLifetime">
+                <option value="days">Befristet</option>
+                <option value="unlimited">Unbegrenzt</option>
+              </select></label>
+              <label id="tokenDaysLabel">Tage<input id="tokenDays" type="number" min="1" max="365" value="30" required></label>
+              <button type="submit" class="primary" id="tokenAdd">Token erstellen</button>
+            </form>
+            <p class="minor" id="tokenScopeHelp"></p>
+            <div id="tokenSecret" hidden>
+              <strong>Jetzt sicher speichern. Der Wert wird nur einmal angezeigt.</strong>
+              <code id="tokenValue"></code>
+              <div class="actions">
+                <button type="button" class="textAction" id="tokenCopy">Kopieren</button>
+                <button type="button" class="textAction" id="tokenDismiss">Schließen</button>
+              </div>
+            </div>
+            <div id="tokenList"></div>
+            <div role="status" id="tokenStatus"></div>
           </div>
         </article>
         <article class="card" id="userAdmin" hidden>
@@ -108,7 +168,7 @@
             <a href="#incidents">Sicherheitsvorfälle durchsuchen →</a>
           </div>
           <a class="target" href="#groupalarm"
-            ><span data-icon="bell">GroupAlarm</span><strong id="sendState"></strong
+            ><span data-icon="bell">Benachrichtigung</span><strong id="sendState"></strong
             ><span data-icon="next"></span
           ></a>
         </article>
@@ -212,12 +272,12 @@
           </li>
         </template>
         <div class="hint">
-          <span>Standardmäßig geht bei einer Einschränkung oder einem Ausfall zuerst eine Messenger-Warnung an die IT.
+          <span>Bei einer Einschränkung oder einem Ausfall ist zunächst eine Warnung vorgesehen.
             Bestätigt eine neue Abfrage nach mindestens fünf Minuten die Störung, folgt ein kritischer Alarm.
             Nach einer Wartung oder einem unbekannten Status beginnt die Frist bei der nächsten bestätigten Störung neu.
             Die Rückkehr zum Normalbetrieb bleibt standardmäßig lokal. Die
             <a class="textAction" href="#rules">globalen Alarmregeln</a> gelten für alle Anbieter ohne eigene Regeln.
-            Für den Versand müssen die jeweiligen GroupAlarm-Flows aktiviert sein.</span>
+            Den Versandweg legst du unter „Benachrichtigung“ fest.</span>
         </div>
       </section>
       <section id="spectrum" hidden aria-labelledby="spectrumTitle">
@@ -235,7 +295,7 @@
               Der Stick empfängt passiv und misst nur die Signalstärke.</div>
             <div class="minor" id="spectrumDevices"></div>
             <div class="minor" id="spectrumChannels" hidden>
-              <a class="textAction" href="#groupalarm">GroupAlarm</a> · <span></span> ·
+              <a class="textAction" href="#groupalarm">Benachrichtigung</a> · <span></span> ·
               <a class="textAction" href="#rules">Alarmregeln prüfen</a>
             </div>
             <details>
@@ -388,13 +448,13 @@
                 <dt><span class="tag info">Gering</span></dt>
                 <dd>Lokales Protokoll</dd>
                 <dt><span class="tag hintTag">Mittel / hoch</span></dt>
-                <dd>Messenger-Warnung</dd>
+                <dd>App-Mitteilung oder Messenger-Warnung</dd>
                 <dt><span class="tag risk">Kritisch</span></dt>
-                <dd>Alarm an die IT-Bereitschaft</dd>
+                <dd>Kritischer App-Hinweis oder Alarm-Flow</dd>
               </dl>
               <p>
                 Unter <a class="textAction" href="#rules">Alarmregeln</a> siehst du die Versandwege.
-                <span class="writeOnly">Nur aktivierte <a class="textAction" href="#groupalarm">Flows</a> senden Nachrichten.</span> Die
+                <span class="writeOnly">Unter <a class="textAction" href="#groupalarm">Benachrichtigung</a> wählst du App, GroupAlarm oder beides.</span> Die
                 Gründe stehen im <a class="textAction" href="#events">Protokoll</a>.
               </p>
               <div id="learningSources" class="minor"></div>
@@ -604,15 +664,16 @@
             </div>
           </div>
           <div class="hint" data-icon="info">
-            <span>„Angenommen“ bedeutet, dass der HTTP-Endpunkt mit 2xx geantwortet hat.
+            <span>„Bereitgestellt“ bedeutet, dass die App die Meldung im lokalen Netz abrufen kann. Bei GroupAlarm steht „Angenommen“ für eine erfolgreiche HTTP-Antwort.
               Ob eine Person die Nachricht erhalten hat, bleibt offen.</span>
           </div>
         </article>
       </section>
       <section id="rules" hidden>
         <p class="minor writeOnly">
-          „Nur lokal“ protokolliert den Vorfall. Für den Versand müssen die gewählten Flows unter
-          <a class="textAction" href="#groupalarm">GroupAlarm</a> aktiv sein. Mit „Vorgabe“ stellst du die
+          „Nur protokollieren“ bleibt still. Für alle anderen Regeln gilt der Versandweg unter
+          <a class="textAction" href="#groupalarm">Benachrichtigung</a>. Die Regel bestimmt den GroupAlarm-Flow.
+          Die App meldet kritische Vorfälle als kritischen Hinweis, alle übrigen als normale Mitteilung. Mit „Vorgabe“ stellst du die
           ursprüngliche Einstellung einer Regel wieder her.
         </p>
         <form id="ruleForm" novalidate autocomplete="off">
@@ -634,15 +695,14 @@
           <summary class="heading">
             <span data-icon="phone">Lokale Alarmierung per App</span>
             <span id="mobileStatus" class="tag info"></span>
-            <span class="textAction" data-icon="down">QR-Code und Geräte</span>
+            <span class="textAction" data-icon="down">Netzwerk und Geräte</span>
           </summary>
           <div id="mobileError" role="alert" hidden></div>
           <fieldset id="mobileFields" disabled hidden>
             <div class="inner">
               <p>
-                Die Zentrale sendet einen kritischen Alarm automatisch an die App, wenn GroupAlarm den Alarm
-                ablehnt oder die Annahme unklar bleibt. Dann kann der Alarm auf beiden Wegen ankommen.
-                Ein Internetausfall allein und Messenger-Warnungen lösen keinen App-Alarm aus.
+                Die App ruft Meldungen direkt bei der Zentrale im lokalen Netz ab. Für kritische Vorfälle
+                fordert sie einen kritischen Hinweis an. Alle anderen Meldungen erscheinen als normale Mitteilung.
               </p>
               <p id="mobileWarning" hidden></p>
               <label for="mobileAddress">Lokale Adresse der Zentrale</label>
@@ -651,23 +711,10 @@
                 <button type="button" class="primary" id="mobileEnable">Einschalten</button>
               </div>
               <p id="mobileNetwork"></p>
-              <form id="mobilePair" autocomplete="off" hidden>
-                <label for="mobileName">Gerätealias ohne Personenbezug</label>
-                <div class="mobileRow">
-                  <input id="mobileName" required maxlength="32" pattern="[a-z][a-z0-9_\-]{0,31}"
-                    title="Mit einem Kleinbuchstaben beginnen. Danach sind Kleinbuchstaben, Zahlen, Bindestrich und Unterstrich erlaubt."
-                    placeholder="z. B. wache-01" spellcheck="false" autocapitalize="off" />
-                  <button type="submit" class="primary">QR-Code erstellen</button>
-                </div>
-              </form>
-              <div id="mobilePairing" hidden>
-                <img id="mobileQR" alt="Einmaliger QR-Code für die Anmeldung in der App" draggable="false" hidden />
-                <div>
-                  <strong id="mobileExpiry" role="status"></strong>
-                  <p id="mobileInstructions"></p>
-                  <button type="button" class="danger" id="mobileCancel">QR-Code ungültig machen</button>
-                </div>
-              </div>
+              <p id="mobileConnect">
+                Ein Scan genügt für Anmeldung und Alarmempfang.
+                <a class="textAction" href="#users">App im Benutzerkonto verbinden</a>
+              </p>
             </div>
             <div class="inner">
               <strong>Gekoppelte Geräte</strong>
@@ -700,65 +747,129 @@
             <button type="button" class="textAction" id="reloadFlows" hidden>Neu laden</button>
           </div>
           <fieldset id="deliveryFields" disabled>
-            <div class="heading">
-              <h2 data-icon="bell">Alarm-Flow</h2>
-              <span id="configured" class="tag info"></span>
-            </div>
-            <div class="inner">
-              <label for="endpoint">HTTP-Trigger für Alarme</label>
-              <input
-                id="endpoint"
-                type="url"
-                aria-describedby="endpointHelp"
-                autocapitalize="off"
-                placeholder="https://app.groupalarm.com/api/v1/flows/trigger/web/…"
-                autocomplete="off"
-                spellcheck="false"
-              />
-              <p id="endpointHelp"></p>
-              <div class="sendSwitch">
-                <label for="send">Alarmversand aktivieren</label>
-                <input id="send" aria-describedby="sendHelp" class="switch" type="checkbox" role="switch" />
+            <div class="inner deliveryChoice">
+              <div>
+                <label for="deliveryMode">Versandweg</label>
+                <select id="deliveryMode" aria-describedby="deliveryHelp deliveryWarning">
+                  <option value="app">Nur App</option>
+                  <option value="fallback">GroupAlarm mit App als Backup</option>
+                  <option value="both">App + GroupAlarm</option>
+                  <option value="groupalarm">Nur GroupAlarm</option>
+                </select>
               </div>
-              <p id="sendHelp"></p>
-              <button type="button" id="clear" class="danger" hidden>Alarmziel entfernen</button>
-            </div>
-            <div class="heading">
-              <h2 data-icon="chat">Messenger-Flow</h2>
-              <span id="messengerConfigured" class="tag info"></span>
-            </div>
-            <div class="inner">
-              <label for="messengerEndpoint">HTTP-Trigger für Messenger-Nachrichten</label>
-              <input
-                id="messengerEndpoint"
-                type="url"
-                aria-describedby="messengerHelp"
-                autocapitalize="off"
-                placeholder="https://app.groupalarm.com/api/v1/flows/trigger/web/…"
-                autocomplete="off"
-                spellcheck="false"
-              />
-              <p id="messengerHelp"></p>
-              <div class="sendSwitch">
-                <label for="messengerSend">Messenger-Versand aktivieren</label>
-                <input
-                  id="messengerSend"
-                  aria-describedby="messengerSendHelp"
-                  class="switch"
-                  type="checkbox"
-                  role="switch"
-                />
+              <div aria-live="polite">
+                <p id="deliveryHelp"></p>
+                <p id="deliveryWarning" hidden></p>
               </div>
-              <p id="messengerSendHelp"></p>
-              <button type="button" id="messengerClear" class="danger" hidden>
-                Messenger-Ziel entfernen
-              </button>
             </div>
-            <div class="inner">
+            <details id="groupAlarmExtra">
+              <summary class="heading">
+                <span>+ GroupAlarm</span>
+                <span id="groupAlarmStatus" class="tag info"></span>
+                <span class="textAction" data-icon="down">Flows und Vorlagen</span>
+              </summary>
+              <div class="columns">
+                <div>
+                  <div class="heading">
+                    <h2 data-icon="bell">Alarm-Flow</h2>
+                    <span id="configured" class="tag info"></span>
+                  </div>
+                  <div class="inner">
+                    <label for="endpoint">HTTP-Trigger für Alarme</label>
+                    <input
+                      id="endpoint"
+                      type="url"
+                      aria-describedby="endpointHelp"
+                      autocapitalize="off"
+                      placeholder="https://app.groupalarm.com/api/v1/flows/trigger/web/…"
+                      autocomplete="off"
+                      spellcheck="false"
+                    />
+                    <p id="endpointHelp"></p>
+                    <div class="sendSwitch">
+                      <label for="send">Alarmversand aktivieren</label>
+                      <input id="send" aria-describedby="sendHelp" class="switch" type="checkbox" role="switch" />
+                    </div>
+                    <p id="sendHelp"></p>
+                    <button type="button" id="clear" class="danger" hidden>Alarmziel entfernen</button>
+                  </div>
+                  <div class="heading">
+                    <h2 data-icon="chat">Messenger-Flow</h2>
+                    <span id="messengerConfigured" class="tag info"></span>
+                  </div>
+                  <div class="inner">
+                    <label for="messengerEndpoint">HTTP-Trigger für Messenger-Nachrichten</label>
+                    <input
+                      id="messengerEndpoint"
+                      type="url"
+                      aria-describedby="messengerHelp"
+                      autocapitalize="off"
+                      placeholder="https://app.groupalarm.com/api/v1/flows/trigger/web/…"
+                      autocomplete="off"
+                      spellcheck="false"
+                    />
+                    <p id="messengerHelp"></p>
+                    <div class="sendSwitch">
+                      <label for="messengerSend">Messenger-Versand aktivieren</label>
+                      <input
+                        id="messengerSend"
+                        aria-describedby="messengerSendHelp"
+                        class="switch"
+                        type="checkbox"
+                        role="switch"
+                      />
+                    </div>
+                    <p id="messengerSendHelp"></p>
+                    <button type="button" id="messengerClear" class="danger" hidden>
+                      Messenger-Ziel entfernen
+                    </button>
+                  </div>
+                </div>
+                <article class="help">
+                  <div class="heading"><h2 data-icon="download">Flow-Vorlagen</h2></div>
+                  <div class="inner">
+                    <strong>IT-Sicherheitsalarm</strong>
+                    <p>Dieser Flow alarmiert die IT-Bereitschaft.</p>
+                    <a
+                      class="download"
+                      href="/downloads/groupalarm-flow.json"
+                      download="groupalarm-flow.json"
+                      data-icon="download"
+                      >Alarm-Flow (.json)</a
+                    >
+                    <strong>IT-Sicherheitswarnung</strong>
+                    <p>Dieser Flow sendet eine Nachricht an den ausgewählten Chatraum.</p>
+                    <a
+                      class="download"
+                      href="/downloads/groupalarm-messenger-flow.json"
+                      download="groupalarm-messenger-flow.json"
+                      data-icon="download"
+                      >Messenger-Flow (.json)</a
+                    >
+                    <ol>
+                      <li>Die gewünschten Vorlagen als eigene Flows in GroupAlarm importieren.</li>
+                      <li>
+                        Im Alarm-Flow die IT-Bereitschaft auswählen. Im Messenger-Flow unter „Messenger-Nachricht
+                        senden“ den Chatraum festlegen.
+                      </li>
+                      <li>
+                        Für jeden Flow einen eigenen HTTP-Trigger erzeugen und die URL ins passende Feld kopieren.
+                      </li>
+                      <li>
+                        In der Zentrale die gewünschten Versandwege einschalten, speichern und die Aktivierung
+                        bestätigen. Ausgeschaltete Flows bleiben in der Vorschau.
+                      </li>
+                    </ol>
+                    <p>Kontonamen und IP-Adressen bleiben lokal. Das Speichern sendet keine Nachricht.</p>
+                  </div>
+                </article>
+              </div>
+            </details>
+            <div class="inner cooldown">
               <label for="cooldown">Sperrzeit für Wiederholungen in Sekunden</label>
               <input type="number" id="cooldown" min="1" max="3600" required />
               <p>
-                Gilt für beide Flows. Wiederholungen werden je Server, Dienst, Vorgang, Konto, Bereich und
+                Wiederholungen werden je Server, Dienst, Vorgang, Konto, Bereich und
                 Quelladresse zusammengefasst. Bei Webprotokollen gilt die Sperrzeit je Server, Dienst,
                 Website und Regel für alle Quelladressen gemeinsam. Für Fehlanmeldungen gelten die Schwellen unter
                 <a class="textAction" href="#rules">Alarmregeln</a>.
@@ -768,49 +879,6 @@
             </div>
           </fieldset>
         </form>
-        <article class="card help">
-          <div class="heading"><h2 data-icon="download">Flow-Vorlagen</h2></div>
-          <div class="inner">
-            <strong>Versandwege und Schwellen</strong>
-            <p>
-              Unter <a class="textAction" href="#rules">Alarmregeln</a> legst du für jedes Ereignis fest, ob
-              die Zentrale es nur lokal protokolliert oder einen oder beide Flows aufruft.
-            </p>
-            <strong>IT-Sicherheitsalarm</strong>
-            <p>Dieser Flow alarmiert die IT-Bereitschaft.</p>
-            <a
-              class="download"
-              href="/downloads/groupalarm-flow.json"
-              download="groupalarm-flow.json"
-              data-icon="download"
-              >Alarm-Flow (.json)</a
-            >
-            <strong>IT-Sicherheitswarnung</strong>
-            <p>Dieser Flow sendet eine Nachricht an den ausgewählten Chatraum.</p>
-            <a
-              class="download"
-              href="/downloads/groupalarm-messenger-flow.json"
-              download="groupalarm-messenger-flow.json"
-              data-icon="download"
-              >Messenger-Flow (.json)</a
-            >
-            <ol>
-              <li>Die gewünschten Vorlagen als eigene Flows in GroupAlarm importieren.</li>
-              <li>
-                Im Alarm-Flow die IT-Bereitschaft auswählen. Im Messenger-Flow unter „Messenger-Nachricht
-                senden“ den Chatraum festlegen.
-              </li>
-              <li>
-                Für jeden Flow einen eigenen HTTP-Trigger erzeugen und die URL ins passende Feld kopieren.
-              </li>
-              <li>
-                In der Zentrale die gewünschten Versandwege einschalten, speichern und die Aktivierung
-                bestätigen. Ausgeschaltete Flows bleiben in der Vorschau.
-              </li>
-            </ol>
-            <p>Kontonamen und IP-Adressen bleiben lokal. Das Speichern sendet keine Nachricht.</p>
-          </div>
-        </article>
       </section>
       <footer><span>© 2026 Smart PSA GmbH</span><span id="clock"></span></footer>
     </main>

@@ -178,7 +178,7 @@ func readPatch(raw []byte) *control.Patch {
 	fields := map[string]any{
 		"confirm_alarm": &p.ConfirmAlarm, "confirm_messenger": &p.ConfirmMessenger,
 		"revision": &p.Revision, "disabled": &p.Disabled, "enabled": &p.Enabled, "rules": &p.Rules,
-		"cooldown": &p.Cooldown, "endpoint": &p.Endpoint,
+		"cooldown": &p.Cooldown, "endpoint": &p.Endpoint, "delivery_mode": &p.DeliveryMode,
 		"messenger_enabled": &p.MessengerEnabled, "messenger_endpoint": &p.MessengerEndpoint,
 	}
 	for d.More() {
@@ -202,6 +202,7 @@ type Learning struct {
 	Providers      *provider.Monitor
 	Spectrum       *spectrum.Monitor
 	Mobile         *lanalarm.Hub
+	AppAccess      *AppAccess
 	Pairing        *pairing.Hub
 	Updates        *updates.Hub
 	ServerUpdates  ServerUpdater
@@ -399,7 +400,7 @@ func update(w http.ResponseWriter, r *http.Request, cfg *control.Control, log *s
 		return
 	}
 	view := cfg.View()
-	log.Info("Einstellungen aktualisiert", "revision", view.Revision, "enabled", view.Enabled, "cooldown", view.Cooldown, "disabled_count", len(view.Disabled), "endpoint_changed", patch.Endpoint != nil, "messenger_enabled", view.MessengerEnabled, "messenger_endpoint_changed", patch.MessengerEndpoint != nil, "rules_count", len(patch.Rules))
+	log.Info("Einstellungen aktualisiert", "revision", view.Revision, "delivery_mode", view.DeliveryMode, "enabled", view.Enabled, "cooldown", view.Cooldown, "disabled_count", len(view.Disabled), "endpoint_changed", patch.Endpoint != nil, "messenger_enabled", view.MessengerEnabled, "messenger_endpoint_changed", patch.MessengerEndpoint != nil, "rules_count", len(patch.Rules))
 	reply(w, 200, view)
 }
 
@@ -429,7 +430,18 @@ func HandlerWithLearning(serverCA []byte, cfg *control.Control, logs *Logs, stat
 			return
 		}
 		var actor users.User
-		if access != nil {
+		if strings.HasPrefix(r.URL.Path, "/api/v1/") || r.URL.Path == "/api/v1" || r.URL.Path == "/apidoc" || strings.HasPrefix(r.URL.Path, "/apidoc/") {
+			if access == nil || cfg.View().Demo {
+				reject(w, 404, "Nur in der eingerichteten Zentrale verfügbar")
+				return
+			}
+			r = r.Clone(r.Context())
+			var ok bool
+			actor, ok = access.versioned(w, r, learning.AppAccess)
+			if !ok {
+				return
+			}
+		} else if access != nil {
 			var ok bool
 			actor, ok = access.authorize(w, r)
 			if !ok {
@@ -575,8 +587,15 @@ func HandlerWithLearning(serverCA []byte, cfg *control.Control, logs *Logs, stat
 				readOnlyServers(hosts)
 				config.AllowedOrigin, config.EndpointHost, config.MessengerEndpointHost, address = "", "", "", ""
 			}
+			local := "off"
+			if learning.Mobile != nil && !config.Demo {
+				local = learning.Mobile.NotificationStatus()
+			} else if !config.Demo {
+				local = "unavailable"
+			}
 			data := map[string]any{
-				"config": config, "hosts": hosts, "inventory": inventory, "logs": logs.visible(actor.Role),
+				"local_notifications": local,
+				"config":              config, "hosts": hosts, "inventory": inventory, "logs": logs.visible(actor.Role),
 				"collector_address": address, "outages": outages, "pairing": pending,
 			}
 			if access != nil {
@@ -721,6 +740,11 @@ func mobileSettings(w http.ResponseWriter, r *http.Request, h *lanalarm.Hub) {
 		var c lanalarm.Change
 		if policy.DecodeJSON(raw, &c) != nil {
 			reject(w, 400, "Ungültige App-Einstellungen")
+			return
+		}
+		// A revocable bearer must not mint a standalone alarm credential.
+		if (c.Operation == "pair" || c.Operation == "cancel") && strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") {
+			reject(w, 403, "Für den Alarmempfang die persönliche App-Anmeldung verwenden")
 			return
 		}
 		v, err := h.Change(c)

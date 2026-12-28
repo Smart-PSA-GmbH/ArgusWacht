@@ -1494,10 +1494,11 @@ pre {
     display: none;
   }
 }
+#delivery,
 #mobileAlarms {
   grid-column: 1 / -1;
 }
-#mobileAlarms summary {
+:is(#mobileAlarms, #groupAlarmExtra) summary {
   flex-wrap: wrap;
   justify-content: flex-start;
   list-style: none;
@@ -1505,20 +1506,20 @@ pre {
   font-size: 17px;
   font-weight: 650;
 }
-#mobileAlarms summary::-webkit-details-marker {
+:is(#mobileAlarms, #groupAlarmExtra) summary::-webkit-details-marker {
   display: none;
 }
-#mobileAlarms:not([open]) summary {
+:is(#mobileAlarms, #groupAlarmExtra):not([open]) summary {
   border-bottom: 0;
 }
 #mobileAlarms [data-icon] {
   gap: 9px;
 }
-#mobileAlarms summary .textAction {
+:is(#mobileAlarms, #groupAlarmExtra) summary .textAction {
   margin-left: auto;
   flex-direction: row-reverse;
 }
-#mobileAlarms[open] .textAction svg {
+:is(#mobileAlarms, #groupAlarmExtra)[open] summary .textAction svg {
   transform: rotate(180deg);
 }
 #mobileFields {
@@ -1542,7 +1543,6 @@ pre {
   color: #885619;
 }
 .mobileRow,
-#mobilePairing,
 #mobileDevices li {
   display: flex;
   align-items: center;
@@ -1550,21 +1550,12 @@ pre {
   gap: 10px;
   margin-top: 8px;
 }
-#mobileFields .mobileRow input,
 #mobileFields .mobileRow select {
   flex: 1 1 180px;
   min-width: 0;
   max-width: 100%;
   margin: 0;
   height: 42px;
-}
-#mobileQR {
-  width: min(264px, 100%);
-  image-rendering: pixelated;
-  margin: auto;
-}
-#mobilePairing div {
-  flex: 1 1 200px;
 }
 #mobileDevices {
   padding: 0;
@@ -1603,6 +1594,54 @@ pre {
   margin: 0;
   border: 0;
   min-width: 0;
+}
+#delivery .deliveryChoice {
+  display: grid;
+  grid-template-columns: minmax(255px, 1fr) 2fr;
+  gap: 12px 24px;
+  align-items: center;
+}
+#deliveryMode {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+  height: 41px;
+}
+#deliveryHelp {
+  margin-bottom: 0;
+}
+#deliveryWarning {
+  color: #885118;
+}
+#groupAlarmExtra {
+  border-block: 1px solid var(--border);
+}
+#groupAlarmExtra summary, #groupAlarmExtra .help {
+  background: #f8fafc;
+}
+#groupAlarmExtra .columns {
+  margin: 0;
+  gap: 0;
+  align-items: stretch;
+}
+#groupAlarmExtra .columns > * {
+  min-width: 0;
+}
+#delivery .cooldown input {
+  max-width: 140px;
+}
+#mode.activeDelivery {
+  background: #e6f5ee;
+  border-color: #c8e8d9;
+  color: var(--green);
+}
+@media (max-width: 730px) {
+  #delivery .deliveryChoice {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #deliveryMode {
+    padding-inline: 5px;
+  }
 }
 #flowDemo,
 #flowStatus {
@@ -2782,3 +2821,46 @@ details[open] > .incidentLine svg {
     margin-left: 0;
   }
 }
+.personalAccess {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.personalAccess p { margin: 0 }
+.personalAccess [role="status"]:empty { display: none }
+#tokenForm, .accessRow {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+#tokenForm label { flex: 1 1 165px; min-width: 0 }
+#tokenForm label:first-child { flex-grow: 2 }
+#tokenForm input, #tokenForm select {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  min-width: 0;
+}
+#appCodeImage { display: block; max-width: 100%; height: auto; image-rendering: pixelated }
+#appStation, #appFingerprint { display: block; margin-top: 6px; overflow-wrap: anywhere }
+#tokenSecret {
+  background: #f0f7ff;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 14px;
+}
+#tokenValue {
+  background: white;
+  padding: 10px;
+  margin: 10px 0;
+  display: block;
+  user-select: all;
+}
+.accessRow {
+  padding: 12px 0;
+  align-items: center;
+  justify-content: space-between;
+  border-top: 1px solid var(--line);
+}
+.accessRow > div { min-width: 0 }

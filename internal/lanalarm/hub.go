@@ -1,8 +1,8 @@
 // Copyright (c) 2026 Smart PSA GmbH
 // SPDX-License-Identifier: MIT
 
-// Package lanalarm distributes only critical incidents whose upstream alarm
-// request failed. The listener is separate from all administrative APIs.
+// Package lanalarm distributes alerts and notices over the local network.
+// The listener is separate from all administrative APIs.
 package lanalarm
 
 import (
@@ -45,6 +45,9 @@ type pending struct {
 	For   []string `json:"for"`
 }
 
+// Older queues contain rejected and unconfirmed critical alarms.
+func (p pending) notice() bool { return p.Alert.Status == "local_notice" }
+
 type device struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
@@ -67,18 +70,21 @@ type invitation struct {
 }
 
 type Hub struct {
-	tests    map[string]probe
-	bridgeIP string
-	mu       sync.Mutex
-	path     string
-	cfg      settings
-	invite   invitation
-	seen     map[string]time.Time
-	changed  chan struct{}
-	server   *http.Server
-	log      *slog.Logger
-	closed   bool
-	now      func() time.Time
+	tests      map[string]probe
+	bridgeIP   string
+	mu         sync.Mutex
+	path       string
+	cfg        settings
+	invite     invitation
+	appInvites map[string]invitation
+	appActive  func(string) (bool, error)
+	nextPrune  time.Time
+	seen       map[string]time.Time
+	changed    chan struct{}
+	server     *http.Server
+	log        *slog.Logger
+	closed     bool
+	now        func() time.Time
 }
 
 func Open(dir string, log *slog.Logger) (*Hub, error) {
@@ -152,6 +158,7 @@ func (h *Hub) Close() {
 func (h *Hub) stop() {
 	clear(h.tests)
 	h.invite = invitation{}
+	clear(h.appInvites)
 	if h.server != nil {
 		_ = h.server.Close()
 		h.server = nil
@@ -183,6 +190,7 @@ func (h *Hub) Tick() {
 	if !now.Before(h.invite.expires) {
 		h.invite = invitation{}
 	}
+	h.pruneApps(now)
 	if len(h.cfg.Queue) > 0 && expired(h.cfg.Queue[0], now) {
 		next := h.cfg
 		next.Queue = remaining(next.Queue, now, "", "")
@@ -219,42 +227,77 @@ func remaining(queue []pending, now time.Time, deviceID, incidentID string) []pe
 	return result
 }
 
-// Failed receives deliberately limited fields, never log lines, event
-// descriptions, account identifiers, source IPs or trigger credentials.
-func (h *Hub) Failed(id, host, service, rule string, rejected bool) error {
+// NotificationStatus reports configuration and listener readiness. A registered
+// device may be offline, even if the local listener is ready.
+func (h *Hub) NotificationStatus() string {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.closed || !h.cfg.Enabled || len(h.cfg.Devices) == 0 {
-		return nil
+	switch {
+	case !h.cfg.Enabled:
+		return "off"
+	case !h.active(h.server):
+		return "unavailable"
+	case len(h.cfg.Devices) == 0:
+		return "waiting"
+	default:
+		return "ready"
+	}
+}
+
+// Enqueue snapshots the intended recipients without including log lines,
+// account identifiers, source IPs or trigger credentials. A temporary listener
+// outage does not prevent durable queueing for already registered devices.
+func (h *Hub) Enqueue(id, host, service, rule string, critical bool) (string, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if !h.cfg.Enabled {
+		return "", nil
+	}
+	if h.closed {
+		return "failed", errors.New("Lokale Alarmierung wurde beendet")
+	}
+	if len(h.cfg.Devices) == 0 {
+		return "no_devices", nil
 	}
 	now := h.now()
 	next := h.cfg
 	next.Queue = remaining(next.Queue, now, "", "")
 	for _, p := range next.Queue {
 		if p.Alert.ID == id {
-			return nil
+			return "queued", nil
 		}
 	}
-	if len(next.Queue) == maxPending {
-		next.Queue = next.Queue[1:]
-		h.log.Error("App-Warteschlange voll, ältester offener Alarm verworfen")
+	full := len(next.Queue) == maxPending
+	if full {
+		// Prefer the oldest notice. Only another critical alarm can
+		// displace a critical alarm when the entire queue is critical.
+		i := slices.IndexFunc(next.Queue, pending.notice)
+		if i == -1 {
+			if !critical {
+				return "failed", errors.New("App-Warteschlange vollständig mit kritischen Alarmen belegt")
+			}
+			i = 0
+		}
+		next.Queue = slices.Delete(next.Queue, i, i+1)
 	}
-	title := policy.RuleTitle(rule)
-	if title == "" {
-		title = "Kritischer Sicherheitsvorfall"
+	status, title := "local_notice", "Hinweis der Zentrale"
+	if critical {
+		status, title = "local", "Kritischer Sicherheitsvorfall"
 	}
-	a := Alarm{ID: id, Title: title, Host: host, Service: service, Time: now, Status: "unconfirmed"}
-	if rejected {
-		a.Status = "rejected"
+	if name := policy.RuleTitle(rule); name != "" {
+		title = name
 	}
-	p := pending{Alert: a}
+	p := pending{Alert: Alarm{ID: id, Title: title, Host: host, Service: service, Time: now, Status: status}}
 	for _, d := range next.Devices {
 		p.For = append(p.For, d.ID)
 	}
 	next.Queue = append(next.Queue, p)
 	if err := h.commit(next); err != nil {
-		return fmt.Errorf("App-Alarm konnte nicht gespeichert werden: %w", err)
+		return "failed", fmt.Errorf("App-Meldung konnte nicht gespeichert werden: %w", err)
 	}
-	h.log.Warn("Kritischer Alarm für lokale Geräte bereitgestellt", "incident_id", id, "devices", len(p.For), "acceptance", a.Status)
-	return nil
+	if full {
+		h.log.Error("App-Warteschlange voll, eine offene Meldung verworfen")
+	}
+	h.log.Info("Meldung für lokale Geräte bereitgestellt", "devices", len(p.For), "critical", critical)
+	return "queued", nil
 }

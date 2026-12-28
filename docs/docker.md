@@ -34,7 +34,7 @@ Im Assistenten **Zentrale** wählen und den Benutzernamen des Inhabers (Owner) f
 
 Bei einer bestehenden Docker-Zentrale entfällt die Rollenwahl. Für einen neuen Client begrenzt `ARGUSWACHT_ROLE=client` die Auswahl auf den Client und erfordert weiterhin die Kopplung im Browser. Ein nachträglicher Rollenwechsel über die Umgebungsvariable ist ausgeschlossen.
 
-Als Zentrale unter **Server** die Zielsysteme anlegen. Unter **GroupAlarm** die beiden Flows einrichten. Für den [lokalen Alarmempfang](../mobile/README.md) die App separat einschalten und pro Gerät einen QR-Code erzeugen. Das neue Volume enthält zunächst keine bestehenden Ziele oder Trigger. Der Start übernimmt keine Daten einer anderen Installation auf dem Host.
+Als Zentrale unter **Server** die Zielsysteme anlegen. Unter [Benachrichtigung](wiki/GroupAlarm.md) die **Lokale Alarmierung per App** für das WLAN einschalten. Bei Bedarf unter **+ GroupAlarm** die externen Flows ergänzen. Der [persönliche QR-Code](wiki/Benutzer.md#app-verbinden) verbindet die App und richtet den Alarmempfang für berechtigte Geräte ein. Das neue Volume enthält zunächst keine bestehenden Ziele oder Trigger. Der Start übernimmt keine Daten einer anderen Installation auf dem Host.
 
 ## Passwort zurücksetzen
 

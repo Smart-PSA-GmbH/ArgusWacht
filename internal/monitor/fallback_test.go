@@ -5,79 +5,129 @@ package monitor
 
 import (
 	"context"
-	"errors"
+	"net/http"
+	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
 
+	"feuerwache.local/monitor/internal/control"
 	"feuerwache.local/monitor/internal/flow"
 	"feuerwache.local/monitor/internal/incidents"
 	"feuerwache.local/monitor/internal/policy"
+	"feuerwache.local/monitor/internal/provider"
 )
 
 type localCapture struct {
 	ids      []string
 	rules    []string
-	rejected bool
+	critical []bool
 }
 
-func (s *localCapture) Failed(id, host, service, rule string, rejected bool) error {
+func (s *localCapture) Enqueue(id, host, service, rule string, critical bool) (string, error) {
 	s.ids = append(s.ids, id)
 	s.rules = append(s.rules, rule)
-	s.rejected = rejected
-	return nil
+	s.critical = append(s.critical, critical)
+	return "queued", nil
 }
 
-func TestFallbackOnlyForFailedCriticalAlarm(t *testing.T) {
+func TestNotificationModesAndEscalation(t *testing.T) {
 	for _, test := range []struct {
-		name              string
-		err               error
-		preview, rejected bool
-		want              int
+		name, mode string
+		httpErr    error
+		wantHTTP   int
+		notify     bool
 	}{
-		{"accepted", nil, false, false, 0},
-		{"preview", nil, true, false, 0},
-		{"timeout", context.DeadlineExceeded, false, false, 1},
-		{"not accepted", flow.Rejected(503), false, true, 1},
+		{"app alone", "app", nil, 0, true},
+		{"accepted", "fallback", nil, 2, false},
+		{"timeout", "fallback", context.DeadlineExceeded, 2, true},
+		{"rejected", "fallback", flow.Rejected(503), 2, true},
+		{"parallel", "both", nil, 2, true},
+		{"parallel rejected", "both", flow.Rejected(503), 2, true},
+		{"external only", "groupalarm", context.DeadlineExceeded, 2, false},
 	} {
-		t.Run(test.name, func(t *testing.T) {
-			for _, mode := range []string{"manual", "adaptive"} {
+		for _, detection := range []string{"manual", "adaptive"} {
+			t.Run(test.name+"/"+detection, func(t *testing.T) {
 				h := testHosts["host"]
-				h.Detection = mode
-				send := func(context.Context, flow.Alert) error { return test.err }
-				if test.preview {
-					send = nil
+				h.Detection = detection
+				local := new(localCapture)
+				var sent []flow.Alert
+				send := func(_ context.Context, a flow.Alert) error {
+					if test.mode == "both" && len(local.ids) != len(sent)+1 {
+						t.Fatal("parallel delivery waited for HTTP")
+					}
+					sent = append(sent, a)
+					return test.httpErr
 				}
-				cfg := testRules{&fakeSettings{send: send, messenger: func(context.Context, flow.Alert) error { return errors.New("messenger failed") }},
-					policy.Rules{"repeated_login_failures": {Route: "both", Threshold: 3}, "brute_force": {Route: "both", Threshold: 10}}}
-				m, err := New(policy.Hosts{h.Name: h}, logger, t.TempDir(), cfg, nil)
-				if err != nil {
-					t.Fatal(err)
+				cfg := &fakeSettings{mode: test.mode}
+				if test.mode != "app" {
+					cfg.send, cfg.messenger = send, send
 				}
-				db, err := incidents.Open(t.TempDir())
-				if err != nil {
-					t.Fatal(err)
-				}
-				t.Cleanup(func() { db.Close() })
-				if err = m.Attach(db); err != nil {
-					t.Fatal(err)
-				}
-				fallback := &localCapture{}
-				m.Fallback = fallback
+				m := archivedMonitor(t, t.TempDir(), policy.Hosts{h.Name: h}, cfg)
+				m.Local = local
 				now := time.Now().UTC()
 				for n := 1; n <= 10; n++ {
 					e := allowedLogin(h.Name, n)
 					e.Success = false
 					e.Time = now.Add(time.Duration(n-12) * time.Second)
-					if err := m.Process(t.Context(), h.Name, e); err != nil {
-						t.Fatal(err)
+					emitArchived(t, m, h.Name, e)
+					emitArchived(t, m, h.Name, e)
+				}
+				if len(sent) != test.wantHTTP || (len(sent) > 0 && (sent[0].Type != flow.WarningType || sent[1].Type == flow.WarningType)) {
+					t.Fatalf("wrong HTTP delivery: %+v", sent)
+				}
+				if test.notify {
+					if !slices.Equal(local.rules, []string{"repeated_login_failures", "brute_force"}) || !slices.Equal(local.critical, []bool{false, true}) {
+						t.Fatalf("wrong app delivery: %+v", local)
 					}
-					if n < 10 && len(fallback.ids) != 0 {
-						t.Fatal("medium warning caused fallback", mode, n)
+				} else if len(local.ids) != 0 {
+					t.Fatalf("unexpected app delivery: %+v", local)
+				}
+				page, err := m.archive.List(t.Context(), incidents.Filter{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				var queued int
+				for _, item := range page.Items {
+					if item.LocalAlarm == "queued" {
+						queued++
+						if !slices.Contains(local.ids, item.ID) || item.Suppressed {
+							t.Fatalf("unrelated alert: %+v", item)
+						}
 					}
 				}
-				if len(fallback.ids) != test.want || test.want > 0 && (fallback.rules[0] != "brute_force" || fallback.rejected != test.rejected || len(fallback.ids[0]) != 24) {
-					t.Fatalf("%s: wrong fallback %+v", mode, fallback)
+				if queued != len(local.ids) {
+					t.Fatalf("archived %d local notifications, want %d", queued, len(local.ids))
 				}
+			})
+		}
+	}
+}
+
+func TestPartialFlowsAndQuietRules(t *testing.T) {
+	for _, test := range []struct {
+		route, mode   string
+		app, external int
+	}{
+		{"local", "both", 0, 0},
+		{"both", "fallback", 1, 1},
+		{"messenger", "fallback", 1, 0},
+		{"messenger", "groupalarm", 0, 0},
+		{"alarm", "fallback", 0, 1},
+		{"both", "both", 1, 1},
+	} {
+		t.Run(test.route+"/"+test.mode, func(t *testing.T) {
+			var sent []flow.Alert
+			cfg := testRules{&fakeSettings{mode: test.mode, send: captureAlerts(&sent)}, policy.Rules{"source_unavailable": {Route: test.route}}}
+			m := archivedMonitor(t, t.TempDir(), testHosts, cfg)
+			local := new(localCapture)
+			m.Local = local
+			at := time.Now()
+			for range 2 {
+				m.SourceStatus(t.Context(), "host", "native", "offline", at)
+			}
+			if len(local.ids) != test.app || len(sent) != test.external || len(local.critical) > 0 && local.critical[0] {
+				t.Fatalf("app %+v, external %+v", local, sent)
 			}
 		})
 	}
@@ -89,13 +139,86 @@ func TestEscalationFallbackIndependentOfMessenger(t *testing.T) {
 	fail := func(context.Context, flow.Alert) error { return flow.Rejected(500) }
 	f.cfg.send, f.cfg.messenger = fail, fail
 	fallback := &localCapture{}
-	f.m.Fallback = fallback
+	f.m.Local = fallback
 	o, _ := availabilityFixture(t, f)
 	at := time.Now().UTC()
 	for _, s := range []int{0, 90, 389, 390, 400, 700} {
 		o.check(t.Context(), at.Add(time.Duration(s)*time.Second))
 	}
-	if len(fallback.ids) != 1 || fallback.rules[0] != "server_escalation" {
+	if !slices.Equal(fallback.rules, []string{"server_unavailable", "server_escalation"}) || !slices.Equal(fallback.critical, []bool{false, true}) {
 		t.Fatal("wrong fallback sequence", fallback)
+	}
+}
+
+type unavailableLocal struct{}
+
+func (unavailableLocal) Enqueue(string, string, string, string, bool) (string, error) {
+	return "failed", context.DeadlineExceeded
+}
+
+func TestLocalAndExternalStorageFailuresAreIndependent(t *testing.T) {
+	var sent []flow.Alert
+	cfg := testRules{&fakeSettings{mode: "both", messenger: captureAlerts(&sent)}, policy.Rules{"source_unavailable": {Route: "messenger"}}}
+	m := archivedMonitor(t, t.TempDir(), testHosts, cfg)
+	m.Local = unavailableLocal{}
+	at := time.Now().UTC()
+	m.SourceStatus(t.Context(), "host", "native", "offline", at)
+	cfg.mode = "fallback"
+	m.dir = ""
+	local := new(localCapture)
+	m.Local = local
+	m.SourceStatus(t.Context(), "host", "native", "offline", at.Add(time.Second))
+	page, err := m.archive.List(t.Context(), incidents.Filter{})
+	if err != nil || len(page.Items) != 2 || len(sent) != 1 || len(local.ids) != 1 {
+		t.Fatal(page, err, sent, local)
+	}
+	first, second := page.Items[1], page.Items[0]
+	if first.LocalAlarm != "failed" || first.Messenger != "accepted" || second.LocalAlarm != "queued" ||
+		second.Messenger != "pending" || local.ids[0] != second.ID {
+		t.Fatal(first, second)
+	}
+}
+
+func TestGroupAlarmPrimaryWithLocalRelay(t *testing.T) {
+	posts := make(chan string, 4)
+	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case posts <- r.Method + " " + r.URL.Path:
+		default:
+			t.Error("unexpected extra request")
+		}
+		if r.URL.Path == "/alarm" {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(http.StatusAccepted)
+	}))
+	defer relay.Close()
+	cfg, err := control.Open("", testHosts, relay.URL, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	on, alarm, messenger := true, relay.URL+"/alarm", relay.URL+"/messenger"
+	if err := cfg.Update(control.Patch{Revision: 1, Enabled: &on, MessengerEnabled: &on,
+		Endpoint: &alarm, MessengerEndpoint: &messenger, ConfirmAlarm: true, ConfirmMessenger: true}); err != nil {
+		t.Fatal(err)
+	}
+	m := archivedMonitor(t, t.TempDir(), testHosts, cfg)
+	local := new(localCapture)
+	m.Local = local
+	at := time.Now()
+	for _, status := range []string{"outage", "escalated"} {
+		m.ProviderStatus(t.Context(), provider.Change{Name: "Test", Status: status, At: at})
+	}
+	if len(posts) != 2 || <-posts != "POST /messenger" || <-posts != "POST /alarm" {
+		t.Fatal("expected a warning followed by an alarm")
+	}
+	if len(local.ids) != 1 || !local.critical[0] || local.rules[0] != "provider_escalation" {
+		t.Fatalf("unexpected backup: %+v", local)
+	}
+	page, err := m.archive.List(t.Context(), incidents.Filter{})
+	if err != nil || len(page.Items) != 2 || page.Items[0].LocalAlarm != "queued" || page.Items[0].Alarm != "pending" ||
+		page.Items[1].LocalAlarm != "" || page.Items[1].Messenger != "accepted" {
+		t.Fatal(page, err)
 	}
 }

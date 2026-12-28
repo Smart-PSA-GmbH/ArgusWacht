@@ -108,7 +108,7 @@ final class AlarmController {
           guard try AlarmStore.profile() == nil else { throw AlarmError.alreadyPaired }
           guard let args = call.arguments as? [String: String] else { throw AlarmError.invalidPairing }
           let hub = try await AlarmHub.pair(args)
-          try AlarmStore.store(hub)
+          try AlarmStore.register(hub)
           try AlarmStore.mark(hub, connected: true)
           await enable(hub)
         case "start", "stop":
@@ -122,7 +122,16 @@ final class AlarmController {
             try AlarmStore.mark(hub, connected: false)
             try? await push.configure(for: nil)
           }
-        case "forget":
+        case "forget", "forgetLinked":
+          // The main actor owns profile mutations. Never suspend between comparison and removal.
+          if call.method == "forgetLinked" {
+            guard let args = call.arguments as? [String: String], let id = args["deviceId"],
+                  AlarmHub.validLinkedID(id), let current = try AlarmStore.profile(),
+                  current.id.utf8.elementsEqual(id.utf8) else {
+              reply(try await status(readOnly: true))
+              return
+            }
+          }
           synchronize(nil)
           try AlarmStore.forget()
           try? await push.configure(for: nil)
@@ -142,7 +151,7 @@ final class AlarmController {
       case AlarmError.invalidPairing:
         message = "Kopplungsdaten oder WLAN-Name ungültig."
       case AlarmError.unauthorized:
-        message = "Die Kopplung ist ungültig. Bitte einen neuen QR-Code scannen."
+        message = "Die Zentrale hat die Kopplung für dieses Gerät abgelehnt."
       case AlarmError.alreadyPaired:
         message = "Vor einer neuen Kopplung bitte die bisherige Zentrale entfernen."
       case AlarmError.storage:
@@ -150,25 +159,25 @@ final class AlarmController {
       case AlarmError.busy:
         message = "Bitte den laufenden Vorgang abwarten."
       default:
-        message = "Verbindung fehlgeschlagen. WLAN, lokalen Netzwerkzugriff und QR-Code prüfen."
+        message = "Verbindung fehlgeschlagen. Bitte WLAN und lokalen Netzwerkzugriff prüfen."
       }
       reply(FlutterError(code: "lan", message: message, details: nil))
     }
   }
 
-  private func status() async throws -> [String: Any] {
+  private func status(readOnly: Bool = false) async throws -> [String: Any] {
     let access = await NotificationAccess.current()
     var hub = try AlarmStore.profile()
     let contact = try hub.map(AlarmStore.contact) ?? HubContact()
-    if contact.revoked {
+    if !readOnly && contact.revoked {
       try AlarmStore.forget()
       hub = nil
       try? await push.configure(for: nil)
     }
-    synchronize(hub)
+    if !readOnly { synchronize(hub) }
     let enabled = hub?.enabled ?? false
-    let events = try hub.map(AlarmStore.recent) ?? []
-    return [
+    let events = try hub.map { try AlarmStore.recent($0, readOnly: readOnly) } ?? []
+    var result: [String: Any] = [
       "paired": hub != nil,
       "enabled": enabled,
       "connected": enabled && contact.connected,
@@ -180,5 +189,7 @@ final class AlarmController {
       "lastContact": hub == nil ? 0 : contact.lastContact,
       "alarms": events.map { $0.alarm.fields }
     ]
+    if let id = hub?.id, !id.isEmpty { result["deviceId"] = id }
+    return result
   }
 }

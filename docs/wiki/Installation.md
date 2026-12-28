@@ -29,7 +29,7 @@ Mit einem **fertigen Paket** das Archiv in einen administrativ geschützten Ordn
 
 | Rolle | Aufgabe | Plattformen |
 | --- | --- | --- |
-| **1 Server** | Webverwaltung, Freigaben, Verhaltensanalyse, Alarmregeln, GroupAlarm-Alarm und Messenger | Linux einschließlich Raspberry Pi mit 64-Bit-Linux, Windows, macOS |
+| **1 Server** | Webverwaltung, Freigaben, Verhaltensanalyse, Alarmregeln, Benachrichtigung per App und optional über GroupAlarm | Linux einschließlich Raspberry Pi mit 64-Bit-Linux, Windows, macOS |
 | **2 Client** | Ein Dienst liest die freigegebenen Quellen dieses Rechners und meldet sie an die Zentrale | Linux einschließlich Raspberry Pi mit 64-Bit-Linux, Windows |
 
 Wer ohne Client überwachen möchte, richtet nach Schritt 3 der [Servereinrichtung](#zuerst-den-server-einrichten) den [Direktzugriff per SSH](SSH.md) ein und fährt mit Schritt 5 fort.
@@ -42,7 +42,7 @@ Der Terminal-Installer legt den Inhaber der Webverwaltung standardmäßig als `a
 2. **Dienstkonto** und einen neuen Installationsordner wählen. Bei Auswahl eines Dienstkontos startet der Installer unter Linux den Systemdienst automatisch. Unter macOS und Windows den ausgegebenen Startbefehl verwenden. Ohne Dienst im **neuen Ordner** `./monitor start` oder `.\monitor.exe start` ausführen. Die Konfiguration liegt neben dem installierten Programm in `installation.json`. Die Installation kontaktiert keine Clients und startet keine Überwachung.
 3. Die [Linux-Zentrale öffnen](#linux-zentrale-öffnen) oder unter Windows und macOS am Server die [lokale Webverwaltung](http://127.0.0.1:8787/) aufrufen. Ab `v0.1.0-rc.5` steht in `private/admin-password.txt` im Installationsordner ein einmaliger Einrichtungscode. Für die [erste Anmeldung](Benutzer.md#nach-der-terminalinstallation) unter **Owner-Passwort festlegen** den Code und zweimal ein eigenes Passwort eingeben. Danach seid ihr direkt angemeldet.
 4. Unter **Server → Neue Clientanfragen zulassen** die [direkte Aufnahme](#neuen-rechner-direkt-anmelden) ermöglichen. Alternativ unter **Server → Server hinzufügen** den Zielrechner mit passendem Betriebssystem anlegen. **Lokaler Sammler mit Zertifikat (Client)** wählen und die gewünschten Quellen markieren. Unter **Einrichten** die [Kopplung starten](#client-per-nummer-koppeln). Als Alternative unter **Alternativ mit Zertifikat-ZIP einrichten** die Serveradresse ablesen und **Zertifikat erstellen und herunterladen** wählen.
-5. [Alarmregeln](Alarmregeln.md) und [GroupAlarm](GroupAlarm.md) auf dem Server konfigurieren. Die beiden HTTPS-Trigger für Alarm und Messenger bleiben bei der Erstinstallation ausgeschaltet. Auf dem Server läuft die adaptive Analyse. Für den [Hybridbetrieb](Ereignis-Transformer.md#hybridbetrieb) vor dem Start die geprüften Dateien `private/model.json` und `private/training.txt` für das Dienstkonto lesbar bereitstellen. Jede Datei funktioniert auch einzeln.
+5. [Alarmregeln](Alarmregeln.md) und [Benachrichtigung](GroupAlarm.md) auf dem Server konfigurieren. Bei der Erstinstallation sind die lokale Alarmierung per App und die beiden optionalen GroupAlarm-Flows ausgeschaltet. Auf dem Server läuft die adaptive Analyse. Für den [Hybridbetrieb](Ereignis-Transformer.md#hybridbetrieb) vor dem Start die geprüften Dateien `private/model.json` und `private/training.txt` für das Dienstkonto lesbar bereitstellen. Jede Datei funktioniert auch einzeln.
 
 ## Linux-Zentrale öffnen
 

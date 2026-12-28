@@ -22,6 +22,8 @@ internal class AlarmNotice private constructor(
         fun network(status: String) = when (status) {
             "test" -> probe(critical = false, local = false)
             "test_critical" -> probe(critical = true, local = false)
+            "local" -> AlarmNotice(true, "Kritischer IT-Alarm", "Alarm der Zentrale. Details in ArgusWacht.")
+            "local_notice" -> AlarmNotice(false, "IT-Hinweis", "Mitteilung der Zentrale. Details in ArgusWacht.")
             "rejected" -> AlarmNotice(true, "Kritischer IT-Alarm", "GroupAlarm hat den Alarm abgelehnt. Details in der App.")
             "unconfirmed" -> AlarmNotice(true, "Kritischer IT-Alarm", "Annahme durch GroupAlarm unbestätigt. Details in der App.")
             else -> throw IllegalArgumentException()

@@ -7,7 +7,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"net"
 	"regexp"
 	"slices"
 	"time"
@@ -130,7 +129,7 @@ func (h *Hub) Change(c Change) (View, error) {
 		}
 		code := secret()
 		invite = invitation{hash: digest(code), expires: h.now().Add(2 * time.Minute), name: c.Name}
-		raw, _ := json.Marshal(map[string]any{"v": 1, "url": "https://" + net.JoinHostPort(next.Address, port), "pin": digest(string(next.Certificate)), "code": code})
+		raw, _ := json.Marshal(h.ticket(code))
 		var err error
 		png, err = qrcode.Encode(string(raw), qrcode.Medium, 480)
 		if err != nil {

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 
 name: arguswacht
-description: "Lokaler Empfang kritischer Alarme von ArgusWacht."
+description: "Lokale Alarmierung und persönliche Ansicht der ArgusWacht-Zentrale."
 publish_to: 'none'
 version: 0.1.0+3
 
@@ -10,6 +10,7 @@ environment:
   sdk: ^3.10.0
 
 dependencies:
+  crypto: ^3.0.7
   flutter:
     sdk: flutter
 

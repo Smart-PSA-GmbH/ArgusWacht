@@ -75,6 +75,10 @@ enum AlarmStore {
 
   static func profile() throws -> AlarmHub? { try read(devices, "current") }
 
+  static func register(_ hub: AlarmHub) throws {
+    guard try write(hub, devices, "current", insertOnly: true) else { throw AlarmError.alreadyPaired }
+  }
+
   static func store(_ hub: AlarmHub) throws { try write(hub, devices, "current") }
 
   static func forget() throws {
@@ -98,7 +102,7 @@ enum AlarmStore {
     try write(current, devices, "status." + hub.id)
   }
 
-  static func recent(_ hub: AlarmHub) throws -> [AlarmReceipt] {
+  static func recent(_ hub: AlarmHub, readOnly: Bool = false) throws -> [AlarmReceipt] {
     var values = query(messages)
     values[kSecMatchLimit] = kSecMatchLimitAll
     values[kSecReturnData] = true
@@ -120,7 +124,7 @@ enum AlarmStore {
     for (key, receipt) in entries where key.hasPrefix(hub.id + ".") {
       if (0..<900).contains(now.timeIntervalSince(receipt.received)), kept.count < 20 {
         kept.append(receipt)
-      } else {
+      } else if !readOnly {
         try erase(messages, key)
         try erase(claims, key)
         UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [key])

@@ -50,11 +50,11 @@ func TestProviderCustomRoutesAndCriticalFallback(t *testing.T) {
 	cfg := testRules{&fakeSettings{send: func(context.Context, flow.Alert) error { return flow.Rejected(503) }, messenger: captureAlerts(&messages)}, rules}
 	m := archivedMonitor(t, t.TempDir(), testHosts, cfg)
 	fallback := new(localCapture)
-	m.Fallback = fallback
+	m.Local = fallback
 	for _, s := range []string{"degraded", "escalated", "operational"} {
 		m.ProviderStatus(t.Context(), provider.Change{ID: "groupalarm", Name: "GroupAlarm", Status: s, At: time.Now()})
 	}
-	if len(messages) != 2 || len(fallback.rules) != 1 || fallback.rules[0] != "provider_escalation" || !fallback.rejected || fallback.ids[0] != messages[0].IncidentID {
+	if len(messages) != 2 || len(fallback.rules) != 1 || fallback.rules[0] != "provider_escalation" || !fallback.critical[0] || fallback.ids[0] != messages[0].IncidentID {
 		t.Fatalf("unexpected custom delivery: %+v, %+v", messages, fallback)
 	}
 	checkWarning(t, messages[0], "provider_escalation")

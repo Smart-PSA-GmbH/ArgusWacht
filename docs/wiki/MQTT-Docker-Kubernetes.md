@@ -29,7 +29,7 @@ log_type debug
 
 - **connect** erfasst Verbindungen und protokollierte Ablehnungen. Die Zuordnung von Client-ID zu Benutzer und IP ist auf 4.096 Verbindungen beschränkt und geht bei einem Sammlerneustart verloren. Sie wird beim nächsten Verbindungsaufbau erneuert.
 - **subscribe** erfasst protokollierte Abonnements. Ein Abo allein belegt keinen Empfang der Nachrichten.
-- **publish** unterscheidet `Denied PUBLISH` und `Received PUBLISH`. Letzteres belegt den Eingang beim Broker. Plugins können die Nachricht anschließend noch zurückweisen. Ein beobachteter Publish ohne passende Freigabe erzeugt standardmäßig eine Messenger-Warnung. Er wird beim Modell weder als Erfolg noch als Fehlschlag gezählt.
+- **publish** unterscheidet `Denied PUBLISH` und `Received PUBLISH`. Letzteres belegt den Eingang beim Broker. Plugins können die Nachricht anschließend noch zurückweisen. Ein beobachteter Publish ohne passende Freigabe löst standardmäßig eine Warnung über die Regel **Messenger** aus. Er wird beim Modell weder als Erfolg noch als Fehlschlag gezählt.
 
 Für jede Freigabe Benutzer und Aktion angeben. Client-ID und Quellnetze können zusätzlich einschränken. Bei `connect` bleibt der Bereich leer. Bei `publish` das exakte Topic und bei `subscribe` den angeforderten Filter eintragen. Groß- und Kleinschreibung zählen. `wache/status/#` gibt nur genau diesen Abo-Filter frei. Der Monitor übernimmt keine Nachrichteninhalte. Nicht jede Broker-Version protokolliert jede Ablehnung. Unbekannte oder mehrdeutige Logformate können übersprungen werden, etwa Client-IDs mit Leerzeichen.
 
@@ -53,7 +53,7 @@ Die Quelle verarbeitet den JSON-Zeilenstrom aus [Docker Events](https://docs.doc
 docker events --filter type=container --format '{{json .}}' | ./monitor collect -server 10.40.0.10:9443 -source docker
 ```
 
-Erfasst werden Erstellen, Start, Stopp, Neustart, Löschen, Umbenennen, Änderungen, Pausen, Prozessende, Speichermangel und `exec_create`, `exec_start`, `exec_die`. Der Monitor verwirft Befehlsargumente, Labels und Imageangaben. Freigaben gelten für **Containername und Aktion**. Fehlt der Name, gilt die Container-ID. Ein Docker-Ereignis identifiziert den ausführenden Benutzer nicht zuverlässig. Im manuellen Modus gehen Aktionen ohne Freigabe zur Prüfung an den Messenger. Im adaptiven Modus können normale Starts als Muster dienen. Sensible Aktionen wie `exec_start` ohne Freigabe führen zur Warnung. Eine personenbezogene Modellfolge lässt sich daraus nicht ableiten.
+Erfasst werden Erstellen, Start, Stopp, Neustart, Löschen, Umbenennen, Änderungen, Pausen, Prozessende, Speichermangel und `exec_create`, `exec_start`, `exec_die`. Der Monitor verwirft Befehlsargumente, Labels und Imageangaben. Freigaben gelten für **Containername und Aktion**. Fehlt der Name, gilt die Container-ID. Ein Docker-Ereignis identifiziert den ausführenden Benutzer nicht zuverlässig. Im manuellen Modus lösen Aktionen ohne Freigabe die Regel **Messenger** aus. Den Empfang über die App oder GroupAlarm legt ihr unter [Benachrichtigung](GroupAlarm.md) fest. Im adaptiven Modus können normale Starts als Muster dienen. Sensible Aktionen wie `exec_start` ohne Freigabe führen zur Warnung. Eine personenbezogene Modellfolge lässt sich daraus nicht ableiten.
 
 ## Kubernetes-Audit
 

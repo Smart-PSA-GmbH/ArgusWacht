@@ -24,7 +24,7 @@ class LanApiTest {
     private val token = "A".repeat(43)
     private val id = "13".repeat(12)
     private val endpoint = Endpoint(url, pin)
-    private val login = Login(endpoint, token)
+    private val login = Login(endpoint, token, null)
 
     private class Response(url: URL, val status: Int, val json: String) : HttpsURLConnection(url) {
         val sent = ByteArrayOutputStream()
@@ -70,11 +70,23 @@ class LanApiTest {
     }
 
     @Test
+    fun pairingRequiresTheExpectedPersonalDevice() {
+        val deviceId = "A".repeat(26)
+        fun api(id: String) = LanApi(endpoint) { request ->
+            Response(request, 200, """{"token":"$token","id":"$id"}""")
+        }
+        assertEquals(deviceId, api(deviceId).pair(token, deviceId).deviceId)
+        assertThrows(PairDenied::class.java) { api("B".repeat(26)).pair(token, deviceId) }
+        assertThrows(PairDenied::class.java) { api(deviceId).pair(token, null) }
+        assertThrows(PairDenied::class.java) { api("c".repeat(22)).pair(token, deviceId) }
+    }
+
+    @Test
     fun pairingPollAndReceiptMatchServerContract() {
         val responses = mutableListOf<Response>()
         val api = LanApi(endpoint) { request ->
             val response = when (request.path) {
-                "/v1/pair" -> Response(request, 200, """{"token":"$token","id":"device"}""")
+                "/v1/pair" -> Response(request, 200, """{"token":"$token","id":"${"d".repeat(22)}"}""")
                 "/v1/alarms" -> Response(request, 200, """{"alarms":[{"id":"$id","time":"2026-12-23T12:00:00Z",
                     "status":"unconfirmed","title":"Kritisch","service":"ssh","host":"test","account":"omit"}]}""")
                 "/v1/received" -> Response(request, 204, "")
@@ -84,7 +96,7 @@ class LanApiTest {
             response
         }
         val code = "x".repeat(43)
-        val session = api.pair(code)
+        val session = api.pair(code, null)
         assertEquals(token, session.token)
         val first = api.alarms(session, false).single()
         assertEquals(id, first["id"])
@@ -123,6 +135,14 @@ class LanApiTest {
                 assertFalse(notice.body.contains("GroupAlarm"))
             }
         }
+        for (status in listOf("local", "local_notice")) {
+            val real = AlarmNotice.network(status)
+            assertEquals(status == "local", real.critical)
+            assertEquals(0L, real.delayMs)
+            assertFalse(real.title.contains("TEST"))
+            assertTrue(real.body.contains("Zentrale"))
+            assertFalse(real.body.contains("GroupAlarm"))
+        }
         for (status in listOf("rejected", "unconfirmed")) {
             val real = AlarmNotice.network(status)
             assertTrue(real.critical)
@@ -136,7 +156,7 @@ class LanApiTest {
     @Test
     fun networkProbesCanBePolledAndReceiptedLikeRealAlarms() {
         val receipts = mutableListOf<Response>()
-        val statuses = listOf("test", "test_critical", "unconfirmed", "rejected")
+        val statuses = listOf("local_notice", "local", "test", "test_critical", "unconfirmed", "rejected")
         val ids = statuses.indices.map { it.toString().repeat(24) }
         val rows = statuses.mapIndexed { i, status ->
             JSONObject().put("id", ids[i]).put("status", status).put("time", "2026-12-23T12:00:00Z")
@@ -158,12 +178,12 @@ class LanApiTest {
     @Test
     fun failClosedOnDeniedRevokedRedirectedAndOversizedResponses() {
         fun api(status: Int, text: String = "") = LanApi(endpoint) { Response(it, status, text) }
-        assertThrows(PairDenied::class.java) { api(401).pair(token) }
+        assertThrows(PairDenied::class.java) { api(401).pair(token, null) }
         assertThrows(Revoked::class.java) { api(401).alarms(login, true) }
         assertThrows(IOException::class.java) { api(302).alarms(login, true) }
         assertThrows(IOException::class.java) { api(200).received(login, id) }
         assertThrows(IOException::class.java) { api(200, "x".repeat(65537)).alarms(login, false) }
-        assertThrows(IllegalArgumentException::class.java) { api(200).pair("$token/") }
+        assertThrows(IllegalArgumentException::class.java) { api(200).pair("$token/", null) }
         assertThrows(IllegalArgumentException::class.java) { api(200).received(login, "..") }
     }
 }

@@ -1,32 +1,52 @@
 # ArgusWacht für Android und iPhone
 
-Die Flutter-App empfängt kritische IT-Alarme der eigenen Zentrale über das lokale Netzwerk. Die Zentrale führt zuerst den konfigurierten GroupAlarm-Alarmversand aus. Der lokale Empfang ist ein zusätzlicher Weg für den Fall, dass die Annahme ausbleibt.
+Ein persönlicher QR-Code meldet dich in der Zentrale an und richtet bei entsprechender Freigabe den lokalen Alarmempfang im WLAN ein. Die persönliche Übersicht funktioniert auch dann, wenn die lokale Alarmierung ausgeschaltet oder noch nicht eingerichtet ist.
 
-| Ergebnis des Alarmversands | Verhalten der App |
+## Mit einem QR-Code anmelden
+
+1. Das Mobilgerät mit dem internen WLAN verbinden. Im Browser mit dem eigenen Konto die HTTPS-Weboberfläche der Zentrale öffnen. **Benutzer** (Owner) oder **Mein Konto** wählen und unter **App verbinden → QR-Code anzeigen** einen Code für dieses Gerät erstellen. Der Code gilt einmalig für zwei Minuten. Den QR-Code vertraulich behandeln.
+2. In der App **QR-Code scannen** wählen. Die Adresse und den SHA-256-Fingerabdruck mit der eigenen Zentrale vergleichen. Einen Gerätenamen vergeben. Auf dem iPhone bei einem Build mit Local Push den exakten WLAN-Namen für den Hintergrundempfang eintragen.
+3. **Anmelden** wählen. Kamera, lokalen Netzwerkzugriff und Mitteilungen bei Bedarf erlauben. Für Inhaber und Administratoren richtet die App den lokalen Empfang ein, wenn er in der Zentrale aktiviert ist. Bei einem reinen Lesezugang bleibt es bei der Übersicht.
+4. Nach der Anmeldung öffnet sich die Serverübersicht. Über **Vorfälle** und **Funk** wechselst du direkt zu den Meldungen. Ein Tipp auf einen Eintrag mit Pfeil zeigt weitere Details. **Mehr** enthält die Lernfortschritte, die Anbieter und das eigene Konto. Die Berichte sind schreibgeschützt. Zum Aktualisieren nach unten ziehen oder oben auf den Pfeilkreis tippen.
+5. Den Verbindungsstatus des Alarmempfängers unter **Empfang** prüfen. Bei fehlender Freigabe, fehlenden Mitteilungsrechten oder unterbrochener Verbindung zuerst die Ursache beheben. Unter **Empfang → Alarmempfang einrichten** lässt sich die Einrichtung ohne erneuten Scan wiederholen.
+
+**Mehr → Abmelden** widerruft den persönlichen Zugang und beendet den damit verknüpften Alarmempfang. Eine zuvor eigenständig eingerichtete Alarmkopplung bleibt bei der Anmeldung und beim Abmelden erhalten. Die App ersetzt sie nicht automatisch. Bei ausbleibender Bestätigung die Abmeldung wiederholen. Wer den Zugang nur auf dem Gerät entfernt oder das Gerät verliert, widerruft den Zugang zusätzlich in der Weboberfläche.
+
+Die App verbindet sich direkt per HTTPS mit der angegebenen Zentrale. Der Hostname muss im Netz des Geräts auf eine private IPv4-Adresse oder eine lokale IPv6-Adresse aus dem Bereich `fc00::/7` auflösen. Eine solche IP-Adresse kann auch direkt verwendet werden. Die App prüft bei jeder Verbindung die Gültigkeitsdauer und den SHA-256-Fingerabdruck des Serverzertifikats, bevor sie den Code oder das Zugangstoken sendet. Sie folgt keinen Weiterleitungen. Nach einem Zertifikatswechsel den alten Zugang widerrufen und einen neuen QR-Code verwenden.
+
+Der persönliche Zugang gilt bis zu 30 Tage. Der Schlüsselbund unter iOS und ein eigener Schlüssel im Android Keystore schützen den Zugang auf dem Gerät. Die App speichert die abgerufenen Berichte nicht dauerhaft. Bei einem Verbindungsfehler bleibt die Anmeldung erhalten. Bei Ablauf oder einer Widerrufsantwort der Zentrale löscht die App den lokalen Zugang.
+
+## Lokalen Alarmempfang einrichten
+
+**Vor dem Server-Update zuerst die App auf allen Geräten aktualisieren.** Ältere Apps können das neue Meldungsformat nicht verarbeiten. Nach der Umstellung den [Empfang auf jedem Gerät testen](#mitteilungen-testen).
+
+Bei aktivierter lokaler Alarmierung empfängt die App im WLAN normale Mitteilungen (Status `local_notice`) und kritische Alarme (Status `local`). Maßgeblich ist die Risikostufe des Ereignisses. Die Auswahl **Alarm** allein macht aus einer normalen Meldung keinen kritischen Alarm. **Nur protokollieren** löst keine Mitteilung aus.
+
+Der [Versandweg der Zentrale](../docs/wiki/GroupAlarm.md) bestimmt, wann die App eine Meldung erhält.
+
+| Einstellung unter Benachrichtigung | Wann meldet sich die App? |
 | --- | --- |
-| HTTP 2xx | Keine lokale Alarmierung. Dies bestätigt die Annahme durch den Endpunkt, nicht das Lesen durch eine Person. |
-| HTTP-Antwort außerhalb 2xx | Lokaler Alarm mit Hinweis auf die Ablehnung |
-| Verbindungsfehler oder Timeout | Lokaler Alarm mit Hinweis „Annahme unklar“. Der Vorgang kann auf beiden Wegen ankommen. |
-| Messenger, geringeres Risiko, unterdrückte Wiederholung, Vorschau oder deaktivierter Alarmversand | Keine lokale Alarmierung |
-| Internetausfall ohne kritischen Vorfall | Keine lokale Alarmierung |
+| **Nur App** | Direkt bei einer meldepflichtigen Regel. Beide GroupAlarm-Flows sind ausgeschaltet. |
+| **GroupAlarm mit App als Backup** | Wenn mindestens ein für die Regel benötigter Flow fehlt, die Anfrage ablehnt oder die Annahme nicht bestätigt. Das ist die Voreinstellung beim Einschalten eines Flows. |
+| **App + GroupAlarm** | Parallel zum externen Versand, auch wenn GroupAlarm die Annahme bestätigt. |
+| **Nur GroupAlarm** | Die App bleibt für diese Vorfälle still, auch bei einem Versandfehler. |
 
-Die Einstufung **Kritisch** und ein tatsächlich versuchter Alarmversand sind beide erforderlich. Das gilt auch für eine Ausfallregel, die nach der eingestellten Wartezeit eskaliert. Der Empfang erfordert eine laufende Zentrale, Strom und eine erreichbare LAN-Verbindung. Eine ausgeschaltete Zentrale oder ein ausgefallenes WLAN kann diese App nicht überbrücken.
+Die Zentrale stellt höchstens eine App-Meldung pro Vorfall bereit. Bei **Alarm + Messenger** genügt im Backup-Betrieb ein fehlender oder fehlgeschlagener Flow für diese eine Meldung. Ist die HTTP-Antwort ausgeblieben, kann die Nachricht zusätzlich über GroupAlarm eintreffen.
 
-## Gerät anmelden
+Für den Empfang muss die Zentrale laufen und vom Gerät im lokalen Netz erreichbar sein. **Nur App** funktioniert auch ohne Internetzugang oder GroupAlarm-Konto.
 
-1. Im Browser als Administrator **GroupAlarm → Lokale Alarmierung per App → QR-Code und Geräte** öffnen. Eine feste private IPv4-Adresse auswählen, die aus dem WLAN der Feuerwehr oder Leitstelle erreichbar ist. Die lokale Alarmierung einschalten. In Docker ist dies die konfigurierte IP des Hosts.
-2. Einen technischen Gerätealias ohne Personenbezug vergeben, etwa `wache-tablet-1`. Für jedes Gerät einen eigenen QR-Code erzeugen. Dieser gilt zwei Minuten, ist einmal verwendbar und ersetzt einen zuvor ausgestellten Code.
-3. Das Gerät mit dem internen WLAN verbinden. In ArgusWacht **QR-Code scannen** wählen, die Adresse prüfen und die Kopplung bestätigen. Auf dem iPhone bei einem Build mit Local Push den exakten WLAN-Namen eintragen. Kamera, lokalen Netzwerkzugriff und Mitteilungen erlauben.
-4. In der App den Verbindungszustand und in der Zentrale den letzten Kontakt prüfen. Bei Gerätewechsel oder Verlust in der Zentrale **Zugang entziehen**. **Kopplung löschen** entfernt den lokalen Zugang vom Telefon.
+### Lokale Alarmierung vorbereiten
 
-Die App nutzt HTTPS auf TCP 9643. Der QR-Code enthält die Adresse der Zentrale, den SHA-256-Fingerabdruck des Dienstzertifikats und einen zufälligen Einmalcode. Die App prüft das Zertifikat bei der Verbindung. Der anschließende Gerätezugang dient nur dem Empfang und der Bestätigung. Das Adminpasswort, Clientzertifikate und Flow-URLs werden nicht übertragen. Der Code ist bis zur Verwendung vertraulich.
+In der Zentrale unter **Benachrichtigung → Lokale Alarmierung per App** eine feste private IPv4-Adresse auswählen, die aus dem WLAN der Feuerwehr oder Leitstelle erreichbar ist. In Docker ist dies die konfigurierte IP des Hosts. Die lokale Alarmierung einschalten. Das Gerät anschließend wie oben beschrieben anmelden. Bei einer bestehenden Anmeldung genügt **Alarmempfang einrichten**.
 
-Bis zu 64 Geräte lassen sich koppeln. Offene Alarme bleiben in der Zentrale höchstens 15 Minuten abrufbar, auch nach einem Neustart. Bei mehr als 256 offenen Alarmen entfällt der älteste. Nur die zum Zeitpunkt des Versandfehlers registrierten Geräte erhalten den Alarm. Die Empfangsbestätigung erfolgt je Gerät nach Übergabe der Mitteilung an das Betriebssystem. Sie belegt weder einen hörbaren Ton noch die Kenntnisnahme durch eine Person. Pausieren auf dem Gerät beendet den laufenden Empfang. Noch ausstehende Meldungen können beim Fortsetzen eintreffen. Das Abschalten in der Zentrale leert die Warteschlange.
+Für eine neue Kopplung ruft die App nach der Anmeldung über die persönliche HTTPS-Verbindung ein einmaliges, zwei Minuten gültiges Alarmticket ab. Die App reicht es direkt an den nativen Empfänger weiter. Das Ticket wird nicht dauerhaft gespeichert. Die Verbindung zum Alarmdienst auf TCP 9643 nutzt ein eigenes HTTPS-Zertifikat. Die App prüft dessen Fingerabdruck und die Zuordnung zum angemeldeten Gerät. Der anschließende Gerätezugang dient nur dem Empfang und der Bestätigung. In der Geräteübersicht ist ein solcher Empfänger am Präfix `app-` zu erkennen.
+
+Bis zu 64 Geräte lassen sich koppeln. Offene Meldungen bleiben in der Zentrale höchstens 15 Minuten abrufbar, auch nach einem Neustart. Bei mehr als 256 offenen Meldungen entfällt die älteste. Nur die bei der Bereitstellung gekoppelten Geräte können die jeweilige Meldung abrufen. Die Empfangsbestätigung erfolgt je Gerät nach Übergabe der Mitteilung an das Betriebssystem. Sie belegt weder einen hörbaren Ton noch die Kenntnisnahme durch eine Person. Pausieren auf dem Gerät beendet den laufenden Empfang. Noch ausstehende Meldungen können beim Fortsetzen eintreffen. Das Abschalten in der Zentrale leert die Warteschlange.
 
 ## Mitteilungen testen
 
-- **Am Gerät** das Glockensymbol oder **Mitteilungen testen** wählen. **Normal testen** und **Kritisch testen** planen eine lokale Probe in fünf Sekunden. Bis dahin kann das Gerät gesperrt werden. Hierfür ist keine Kopplung nötig. Die App zeigt an, wenn iOS statt eines kritischen Hinweises nur eine normale Mitteilung erlaubt.
-- **In der Zentrale** unter **GroupAlarm → QR-Code und Geräte** beim gewünschten Gerät **Normal testen** oder **Kritisch testen** wählen. Nach der Bestätigung hat die App 60 Sekunden Zeit, die Probe über das WLAN abzurufen und die Übergabe an das Betriebssystem zu bestätigen. Echte Alarme haben Vorrang. Dieser Test prüft den Weg von der Zentrale zum Gerät auch dann, wenn der GroupAlarm-Versand noch nicht aktiviert ist.
+- **Am Gerät** unter **Empfang** oder direkt auf der Anmeldeseite **Mitteilungen testen** wählen. **Normal testen** und **Kritisch testen** planen eine lokale Probe in fünf Sekunden. Bis dahin kann das Gerät gesperrt werden. Hierfür ist keine Kopplung nötig. Die App zeigt an, wenn iOS statt eines kritischen Hinweises nur eine normale Mitteilung erlaubt.
+- **In der Zentrale** in der **Geräteübersicht der lokalen Alarmierung** beim gewünschten Gerät **Normal testen** oder **Kritisch testen** wählen. Nach der Bestätigung hat die App 60 Sekunden Zeit, die Probe über das WLAN abzurufen und die Übergabe an das Betriebssystem zu bestätigen. Echte Alarme haben Vorrang. Dieser Test prüft die Verbindung von der Zentrale zum Gerät über das WLAN.
 
 Beide Proben sind als Test erkennbar. Sie lösen keinen GroupAlarm-Flow aus. Bei einem kritischen Test ist ein lauter Ton möglich. Ton, Vibration und Anzeige am Gerät kontrollieren. Der lokale Fünf-Sekunden-Test prüft ausschließlich die Benachrichtigung auf dem Gerät. Für einen Test der Erreichbarkeit bei gesperrtem Bildschirm die Probe von der Zentrale aus starten.
 
@@ -38,7 +58,7 @@ Beide Proben sind als Test erkennbar. Sie lösen keinen GroupAlarm-Flow aus. Bei
 
 ## Bauen und prüfen
 
-Im Verzeichnis `mobile` mit Flutter, Android SDK und für iOS zusätzlich Xcode ausführen.
+Im Verzeichnis `mobile` mit Flutter, Android SDK und für iOS zusätzlich Xcode ausführen. Die TLS-Tests erzeugen mit `openssl req -addext` ein kurzlebiges Testzertifikat und kommunizieren ausschließlich über Loopback.
 
 ```sh
 flutter pub get
@@ -57,7 +77,7 @@ ruby ios/configure_alarm.rb --local-push --critical-alerts
 open ios/Runner.xcworkspace
 ```
 
-Vor dem Einsatz bei einer Feuerwehr oder in einer Leitstelle den vollständigen Ablauf mit einer isolierten Testzentrale und einem Test-Endpunkt prüfen. Dazu zählen ein erfolgreicher Versand ohne App-Meldung, ein abgelehnter Alarm, ein Timeout, ein gesperrtes Gerät, Stromsparmodus, ein unterbrochener Internetzugang bei intaktem WLAN, erneute Verbindung und Gerätewiderruf. Keine produktiven Alarm-Flows für diese Übung verwenden.
+Vor dem Einsatz bei einer Feuerwehr oder in einer Leitstelle den vollständigen Ablauf mit einer isolierten Testzentrale und einem Test-Endpunkt prüfen. Für **Nur App** normale und kritische Meldungen prüfen. Im Backup-Betrieb den erfolgreichen Versand ohne App-Meldung, einen abgelehnten Alarm und einen Timeout prüfen. **App + GroupAlarm** und **Nur GroupAlarm** jeweils mit ihren vorgesehenen Empfängern prüfen. Zusätzlich ein gesperrtes Gerät, Stromsparmodus, einen unterbrochenen Internetzugang bei intaktem WLAN, erneute Verbindung und Gerätewiderruf berücksichtigen. Keine produktiven Alarm-Flows für diese Übung verwenden.
 
 ## Mobile Release-Kandidaten
 
