@@ -25,6 +25,7 @@ func TestLinuxServiceActivation(t *testing.T) {
 	}{
 		{"new client", "client", "native", "-NewAccount", "tools", 0, false},
 		{"native without engine", "client", "native", "-NewAccount", "no-socket", 0, false},
+		{"client with USB", "client", "mqtt", "-NewAccount", "no-socket", 0, false},
 		{"enable existing native", "client", "native", "--enable-docker", "apt", 0, false},
 		{"enable existing legacy native", "client", "native", "--enable-docker", "legacy-tools", 0, false},
 		{"enable legacy with Docker templates", "client", "native,docker", "--enable-docker", "legacy-tools", 0, true},
@@ -40,6 +41,7 @@ func TestLinuxServiceActivation(t *testing.T) {
 		{"export override at bootstrap", "client", "native", "--enable-docker", "export-override", 1, false},
 		{"inactive path", "client", "native", "--enable-docker", "inactive-path", 1, false},
 		{"server", "server", "", "-ExistingAccount", "", 0, false},
+		{"server without udev", "server", "", "-ExistingAccount", "no-udev", 0, false},
 		{"existing legacy server", "server", "", "-NewAccount", "old-service", 1, false},
 		{"existing legacy client", "client", "native", "-NewAccount", "old-service", 1, false},
 		{"legacy repair", "client", "native,docker", "--repair", "legacy-existing", 0, true},
@@ -157,9 +159,12 @@ func TestLinuxServiceActivation(t *testing.T) {
 			if tc.role == "server" {
 				write(app+"/private/web-ip.txt", "192.168.10.77\n")
 			}
-			c := installation{Role: tc.role, Sources: tc.sources}
+			c := installation{Role: tc.role, Sources: tc.sources, Meshstick: tc.name == "client with USB"}
 			if err := c.serviceFiles(app, "linux"); err != nil {
 				t.Fatal(err)
+			}
+			if tc.role == "server" || c.Meshstick {
+				write(app+"/setup-meshstick.sh", "set -e\ntest \"$*\" = --prepare\necho usb-prepared >> \"$ROOT/calls\"\ntest \"$SCENARIO\" != no-udev\n")
 			}
 			if prefix == "smart-psa" {
 				legacy := strings.Replace(read(app+"/arguswacht.service"), "ArgusWacht Systemüberwachung", "Smart PSA Systemüberwachung", 1)
@@ -280,6 +285,16 @@ func TestLinuxServiceActivation(t *testing.T) {
 					t.Fatalf("non-pristine state changed the system: %q", calls)
 				}
 				return
+			}
+			if tc.role == "server" || c.Meshstick {
+				withoutUSB := tc.scenario == "no-udev"
+				installed := read(units + "/" + primary)
+				if !strings.Contains(calls, "usb-prepared\n") || !strings.Contains(installed, "PrivateDevices=yes") ||
+					strings.Contains(installed, "SupplementaryGroups=meshstick-usb") == withoutUSB ||
+					strings.Contains(installed, "DeviceAllow=char-usb_device rw") == withoutUSB ||
+					strings.Contains(string(output), "--enable-meshstick") != withoutUSB {
+					t.Fatalf("unexpected USB setup\n%s\n%s", installed, output)
+				}
 			}
 			if tc.role == "server" {
 				if !strings.Contains(calls, "chmod 0400 private/web-ip.txt\nchown 501 private/web-ip.txt\n") ||

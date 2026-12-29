@@ -94,6 +94,11 @@ func oasType(t reflect.Type) oas {
 			case t == reflect.TypeFor[incidents.Event]() && name == "local_alarm":
 				schema = oasEnum("queued", "failed", "no_devices")
 				schema["description"] = "queued bedeutet „Für App bereitgestellt“. Der Empfang auf einem Gerät bleibt offen. failed steht für eine fehlgeschlagene Bereitstellung, no_devices für ein fehlendes Alarmgerät. Ohne lokalen Status fehlt das Feld."
+			case t == reflect.TypeFor[incidents.Event]() && name == "pattern":
+				schema["description"] = "Zeitlicher Zusammenhang bei Eingang. Gleiche id verbindet zusammengehörige Hinweise. count umfasst alle Einzelereignisse einschließlich beider Phasen eines Docker-Aufrufs."
+			case t == reflect.TypeFor[incidents.Pattern]() && name == "reason":
+				schema = oasEnum("pair", "recurring", "false_positive")
+				schema["description"] = "Versand gebündelt wegen zeitlich passender Docker-Phasen, eines regelmäßigen Musters oder einer zusätzlichen Fehlalarmbewertung."
 			}
 			if !optional && (field.Kind() == reflect.Slice || field.Kind() == reflect.Map) {
 				schema = oasNullable(schema)

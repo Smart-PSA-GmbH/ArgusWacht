@@ -27,7 +27,7 @@ func deliveryControl(t *testing.T, path string, demo bool) *Control {
 func checkDeliveryMode(t *testing.T, c *Control, expected string, alarmOn, messengerOn bool) {
 	t.Helper()
 	view := c.View()
-	alarm, messenger, delay, mode := c.NotificationDelivery()
+	alarm, messenger, delay, mode, _ := c.NotificationDelivery()
 	oldAlarm, oldDelay := c.Delivery()
 	if mode != expected || view.DeliveryMode != expected || (alarm != nil) != alarmOn ||
 		(messenger != nil) != messengerOn || delay != time.Duration(view.Cooldown)*time.Second ||
@@ -136,7 +136,7 @@ func TestNotificationDeliverySnapshot(t *testing.T) {
 	}()
 	defer func() { <-done }()
 	for {
-		alarm, messenger, delay, mode := c.NotificationDelivery()
+		alarm, messenger, delay, mode, _ := c.NotificationDelivery()
 		switch {
 		case mode == "app" && alarm == nil && messenger == nil && delay == 300*time.Second:
 		case mode == both && alarm != nil && messenger == nil && delay == 10*time.Second:

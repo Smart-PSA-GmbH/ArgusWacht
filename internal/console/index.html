@@ -552,13 +552,19 @@
           <div class="heading">
             <h2 data-icon="history">Sicherheitsdatenbank</h2>
             <span class="status" id="incidentStore" role="status">Wird geprüft</span>
-            <button type="button" class="textAction" id="incidentPending" hidden></button>
+            <button type="button" class="textAction" id="incidentPending" aria-describedby="incidentPendingHelp" hidden></button>
             <button type="button" class="textAction" id="incidentRefresh">Aktualisieren</button>
+          </div>
+          <div id="incidentPendingHelp" class="minor" hidden>
+            Jeder Vorgang ohne bestätigte GroupAlarm-Antwort zählt einmal, auch wenn beide Versandwege offen sind.
+            Die Liste ist keine Warteschlange für automatischen Neuversand.
           </div>
           <div id="incidentRetention" class="minor" hidden></div>
           <div id="incidentFeedbackSummary" class="minor" hidden></div>
           <details id="incidentModels" hidden>
             <summary>Modellvergleich und Qualität der lokalen KI</summary>
+            <p class="minor">Ereignisse ohne Konto gehen nicht in den Modellvergleich ein.
+              Die lokale Erkennung zeitlicher Muster arbeitet unabhängig davon auch ohne Konto.</p>
             <div class="actions">
               <span class="minor" id="incidentModelStatus" role="status"></span>
               <button type="button" class="textAction" id="incidentModelRefresh">Vergleich aktualisieren</button>
@@ -649,6 +655,10 @@
           <div class="heading">
             <h2 data-icon="shield" id="incidentHeading" tabindex="-1">Einträge</h2>
             <span class="minor" id="incidentUpdated"></span>
+            <label id="incidentView" hidden>
+              <input type="checkbox" class="switch" id="incidentIndividual" role="switch" aria-controls="incidentRows" autocomplete="off" />
+              Einzelereignisse anzeigen
+            </label>
             <button type="button" class="textAction" id="incidentChanges" hidden>Änderungen anzeigen</button>
           </div>
           <div class="incidentLine labels">
@@ -873,6 +883,7 @@
                 Quelladresse zusammengefasst. Bei Webprotokollen gilt die Sperrzeit je Server, Dienst,
                 Website und Regel für alle Quelladressen gemeinsam. Für Fehlanmeldungen gelten die Schwellen unter
                 <a class="textAction" href="#rules">Alarmregeln</a>.
+                Die lokale Erkennung regelmäßiger Muster kann den Versand von Hinweisen auch über diese Sperrzeit hinaus bündeln.
               </p>
               <button type="submit" class="primary">Einstellungen speichern</button>
               <p class="formResult" id="result" role="status"></p>

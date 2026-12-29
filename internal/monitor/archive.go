@@ -181,9 +181,10 @@ func (d decision) risk() string {
 	return "critical"
 }
 
-func (m *Monitor) record(h policy.Host, e event.Record, id string, r, display policy.Result, cooldown time.Duration, live, messengerLive bool, log *slog.Logger) (decision, error) {
+func (m *Monitor) record(h policy.Host, e event.Record, id string, r, display policy.Result, cooldown time.Duration, targets notificationTargets, log *slog.Logger) (decision, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	live, messengerLive := targets.alarm != nil, targets.messenger != nil
 	if m.archive != nil {
 		if m.restoreNeeded {
 			if err := m.restore(); err != nil {
@@ -254,6 +255,33 @@ func (m *Monitor) record(h policy.Host, e event.Record, id string, r, display po
 		item.Route = "local"
 	}
 	item.Analysis = d.analysis(item.Risk)
+	if item.Risk == "medium" && item.Rule != "" {
+		// Isolate decisions across host replacements, device and identity
+		// changes and transitions between preview and live channels.
+		context, _ := json.Marshal([]any{correlationTarget(h), h.Platform, h.Detection, r,
+			e.ClientID, e.Device, e.SSHKey, e.Session, e.SSHProcess, e.Observed, e.Success,
+			d.principal, d.directory, item.Reason, item.Analysis.Score, item.Analysis.Sequence,
+			live, messengerLive, targets.mode, targets.revision})
+		// Authentication thresholds and model warnings keep their own
+		// escalation logic. Extra signals must never disappear in a series.
+		bundle := h.Adaptive() && item.Analysis.Score == 30 && d.failedAttempts == 0 &&
+			d.sudoFailures == 0 && !d.sequenceHint && d.modelOnly == 0 &&
+			d.assessment != nil && len(d.assessment.Reasons) == 1 &&
+			!slices.ContainsFunc(d.predictions, func(v incidents.ModelValue) bool { return v.Unusual })
+		p, err := m.archive.Recognize(item, string(context), bundle, cooldown)
+		if err != nil {
+			log.Warn("Mustervergleich nicht verfügbar, reguläre Versandregel bleibt aktiv")
+		} else {
+			item.Pattern, d.pattern = p, p
+			if p.Reason != "" {
+				d.repeated, item.Suppressed = true, true
+				// Neither the live nor the restored cooldown may advance for
+				// an event that never initiated a delivery.
+				a.code, a.dispatch = "", ""
+				list[len(list)-1] = a
+			}
+		}
+	}
 	deliveryState(&item, live, messengerLive)
 	replay := e
 	replay.SSHKey, replay.Device = "", ""

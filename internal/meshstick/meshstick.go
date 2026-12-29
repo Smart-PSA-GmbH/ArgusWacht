@@ -8,6 +8,7 @@ package meshstick
 import (
 	"context"
 	"errors"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,19 +18,28 @@ import (
 var (
 	loadUSB        = sync.OnceValues(load)
 	inUse          sync.Map
-	errBusy        = errors.New("USB-Anschluss ist bereits belegt.")
-	errUnavailable = errors.New("libusb 1.0 fehlt oder ist nicht kompatibel.")
+	errBusy        = failure{PortBusy, "USB-Anschluss ist bereits belegt."}
+	errUnavailable = failure{DriverMissing, "libusb 1.0 fehlt oder ist nicht kompatibel."}
 )
 
 // Devices returns the physical bus and port paths of matching USB bridges.
 // The radio family is checked only after an explicit Scan.
 func Devices() ([]string, error) {
+	if runtime.GOOS == "linux" {
+		if err := checkBus("/dev/bus/usb"); err != nil {
+			return nil, err
+		}
+	}
 	api, err := loadUSB()
 	if err != nil {
 		return nil, err
 	}
+	return api.devices()
+}
+
+func (api *usbAPI) devices() ([]string, error) {
 	var ports []string
-	err = api.session(func(c uintptr) error {
+	err := api.session(func(c uintptr) error {
 		var err error
 		ports, _, err = api.discover(c, "")
 		return err
@@ -37,7 +47,7 @@ func Devices() ([]string, error) {
 	return ports, err
 }
 
-// ValidPort checks a canonical USB bus and physical port chain.
+// ValidPort checks a libusb bus or a WinUSB controller ID and its port chain.
 func ValidPort(id string) bool {
 	bus, path, ok := strings.Cut(strings.TrimPrefix(id, "usb-"), "-")
 	if !ok || !strings.HasPrefix(id, "usb-") || len(id) > 64 {
@@ -47,7 +57,8 @@ func ValidPort(id string) bool {
 		n, err := strconv.ParseUint(s, 10, 8)
 		return err == nil && (allowZero || n > 0) && strconv.FormatUint(n, 10) == s
 	}
-	if !number(bus, true) || strings.Count(path, ".") >= maxDepth {
+	win := len(bus) == 17 && bus[0] == 'w' && strings.Trim(bus[1:], "0123456789abcdef") == ""
+	if (!win && !number(bus, true)) || strings.Count(path, ".") >= maxDepth {
 		return false
 	}
 	for part := range strings.SplitSeq(path, ".") {

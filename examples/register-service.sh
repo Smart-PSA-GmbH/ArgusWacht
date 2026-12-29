@@ -139,6 +139,18 @@ else
     uid=$(id -u "$account") || fail "Dienstkonto nicht gefunden."
     [ "$uid" -gt 0 ] || fail "Der Dienst darf nicht als root laufen."
 
+    # Optional receiver failures must not prevent the core service from starting.
+    if grep -Fxq 'SupplementaryGroups=meshstick-usb' "$template"; then
+        if ! trusted_file setup-meshstick.sh || ! /bin/bash ./setup-meshstick.sh --prepare </dev/null; then
+            fallback=$(sed '/^BindPaths=-\/dev\/bus\/usb$/d; /^DeviceAllow=char-usb_device rw$/d; /^SupplementaryGroups=meshstick-usb$/d' "$template")
+            printf '%s\n' "$fallback" > "$template"
+            printf '%s\n' 'USB-Funkempfang nicht eingerichtet. Der Dienst startet ohne USB-Freigabe.' >&2
+            if [ "$role" = server ]; then
+                printf '%s\n' 'Nach Behebung des Fehlers ./install.sh --enable-meshstick aufrufen.' >&2
+            fi
+        fi
+    fi
+
     # Keep the binary, directories and unit under administrator control.
     chmod 0711 . private "$identity"
     chmod 0755 monitor

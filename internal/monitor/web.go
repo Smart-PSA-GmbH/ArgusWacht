@@ -219,6 +219,15 @@ func (m *Monitor) recordWeb(h policy.Host, e event.Record, id string, setting po
 				}
 				if d.warning {
 					item.Risk = "medium"
+					// Web thresholds apply per site. Keep this display-only
+					// comparison independent of the short-lived peer key.
+					context := fmt.Sprintf("web/%s/%d/%d", target, source.start, threshold)
+					pattern, err := m.archive.Recognize(item, context, false, 0)
+					if err != nil {
+						m.log.Warn("Mustervergleich für Webmeldungen nicht verfügbar")
+					} else {
+						item.Pattern = pattern
+					}
 				}
 				item.Analysis = d.analysis(item.Risk)
 				deliveryState(&item, alarm, messenger)

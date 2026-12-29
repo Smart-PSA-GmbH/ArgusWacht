@@ -37,7 +37,7 @@ type Registry interface {
 
 type Settings interface {
 	Enabled(host, service string) bool
-	NotificationDelivery() (alarm, messenger func(context.Context, flow.Alert) error, cooldown time.Duration, mode string)
+	NotificationDelivery() (alarm, messenger func(context.Context, flow.Alert) error, cooldown time.Duration, mode string, revision int)
 }
 
 type Directory interface {
@@ -170,7 +170,7 @@ func (m *Monitor) Process(ctx context.Context, name string, e event.Record) erro
 		log = log.With("ssh_key", e.SSHKey)
 	}
 	targets, cooldown := m.targets()
-	d, err := m.record(h, e, id, result, display, cooldown, targets.alarm != nil, targets.messenger != nil, log)
+	d, err := m.record(h, e, id, result, display, cooldown, targets, log)
 	if err != nil {
 		return err
 	}
@@ -193,7 +193,11 @@ func (m *Monitor) Process(ctx context.Context, name string, e event.Record) erro
 		log = log.With("failed_attempts", d.failedAttempts)
 	}
 	if d.repeated {
-		log.Warn("Wiederholung innerhalb der Sperrzeit", "suppressed", true)
+		if d.pattern != nil && d.pattern.Reason != "" {
+			log.Warn("Zusammenhängende Warnungen gebündelt", "suppressed", true, "pattern", d.pattern.ID, "count", d.pattern.Count)
+		} else {
+			log.Warn("Wiederholung innerhalb der Sperrzeit", "suppressed", true)
+		}
 		return nil
 	}
 	if d.code == "" {
@@ -239,6 +243,9 @@ func (m *Monitor) notify(ctx context.Context, h policy.Host, e event.Record, id 
 		}
 		if channel == messengerChannels {
 			a.Type = flow.WarningType
+			if p := d.pattern; p != nil && p.IntervalSeconds > 0 {
+				reason += fmt.Sprintf(" · %d Ereignisse seit %s, Abstand ca. %.1f s", p.Count, p.Since.Local().Format("15:04"), p.IntervalSeconds)
+			}
 			a.Message = fmt.Sprintf("IT-Warnung auf %s. %s. %s. Bitte Vorgang %s prüfen.", name, description(e), reason, id)
 		} else {
 			outcome := "erfolgreich"
@@ -283,6 +290,7 @@ func description(e event.Record) string {
 }
 
 type decision struct {
+	pattern             *incidents.Pattern
 	predictions         predictions
 	labels              []string
 	learning            *behavior.Context

@@ -91,6 +91,7 @@ case ${1:-} in
 ./install.sh --repair
 ./install.sh --migrate-arguswacht client|server
 ./install.sh --enable-docker
+./install.sh --enable-meshstick
 ./install.sh --update-client
 ./install.sh --update-server [-web-ip PRIVATE_LAN_IP]
 ./install.sh --update-central PROGRAMMORDNER
@@ -114,6 +115,9 @@ case ${1:-} in
                    auf ArgusWacht umstellen. Unterbricht kurz die Überwachung.
   --enable-docker  Lokalen Docker-Export für die Freigabe in der Zentrale
                    vorbereiten. Der systemd-Client läuft dabei weiter.
+  --enable-meshstick
+                   USB-Funkempfang für eine bestehende Linux-Zentrale einrichten.
+                   Startet den aktiven Dienst bei Bedarf einmal neu.
   --update-client  Bestehenden systemd-Client einmalig für zentrale Updates
                    nachrüsten. Der Dienst wird kurz neu gestartet.
   --update-server  Programm der Linux-Zentrale unter /opt sichern und ersetzen.
@@ -150,6 +154,11 @@ HELP
             fail 'Aufruf auf Linux mit systemd: ./install.sh --migrate-arguswacht client|server'
         source_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
         as_admin /bin/bash "$source_dir/examples/migrate-linux.sh" "$2"
+        exit 0 ;;
+    --enable-meshstick)
+        (( $# == 1 )) && [[ $(uname -s) == Linux ]] || fail '--enable-meshstick allein auf Linux verwenden.'
+        source_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
+        as_admin /bin/bash "$source_dir/examples/setup-meshstick.sh" "$1"
         exit 0 ;;
     --repair|--enable-docker)
         (( $# == 1 )) || fail "$1 allein aufrufen."

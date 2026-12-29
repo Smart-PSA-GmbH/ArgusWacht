@@ -5,8 +5,6 @@
 
 package meshstick
 
-import "errors"
-
 func load() (*usbAPI, error) {
-	return nil, errors.New("Dieser Build unterstützt keine USB-Meshsticks.")
+	return nil, failure{Unsupported, "Dieser Build unterstützt keine USB-Meshsticks."}
 }

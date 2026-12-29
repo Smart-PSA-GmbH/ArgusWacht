@@ -129,11 +129,12 @@ func (p deliveryPolicy) applyCooldown(d *decision, current *attempt, history []a
 type notificationTargets struct {
 	alarm, messenger func(context.Context, flow.Alert) error
 	mode             string
+	revision         int
 }
 
 func (m *Monitor) targets() (notificationTargets, time.Duration) {
-	alarm, messenger, cooldown, mode := m.cfg.NotificationDelivery()
-	return notificationTargets{alarm, messenger, mode}, cooldown
+	alarm, messenger, cooldown, mode, revision := m.cfg.NotificationDelivery()
+	return notificationTargets{alarm, messenger, mode, revision}, cooldown
 }
 
 // A rule can request two GroupAlarm flows. They share one local notification,

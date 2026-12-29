@@ -65,7 +65,7 @@ func (r *radio) waitReady(ctx context.Context) error {
 			return ctx.Err()
 		}
 		if time.Now().After(deadline) {
-			return errors.New("SX1262 bleibt belegt (BUSY).")
+			return failure{RadioFault, "SX1262 bleibt belegt (BUSY)."}
 		}
 		if err := pause(ctx, time.Millisecond); err != nil {
 			return err
@@ -96,15 +96,15 @@ func (r *radio) command(ctx context.Context, frame ...byte) ([]byte, error) {
 		return nil, err
 	}
 	if len(data) != len(frame) {
-		return nil, errors.New("Unvollständige SPI-Antwort.")
+		return nil, failure{RadioFault, "Unvollständige SPI-Antwort."}
 	}
 	status := data[1]
 	if status == 0 || status == 0xff {
-		return nil, errors.New("SX1262 antwortet nicht.")
+		return nil, failure{RadioFault, "SX1262 antwortet nicht."}
 	}
 	switch status & 0x0e {
 	case 0x06, 0x08, 0x0a:
-		return nil, fmt.Errorf("SX1262 lehnt Befehl ab (Status 0x%02x).", status)
+		return nil, failure{RadioFault, fmt.Sprintf("SX1262 lehnt Befehl ab (Status 0x%02x).", status)}
 	}
 	return data, nil
 }
@@ -115,7 +115,7 @@ func (r *radio) checkCalibration(ctx context.Context) error {
 		return err
 	}
 	if code := binary.BigEndian.Uint16(reply[2:]); code != 0 {
-		return fmt.Errorf("SX1262-Kalibrierung fehlgeschlagen (0x%04x).", code)
+		return failure{RadioFault, fmt.Sprintf("SX1262-Kalibrierung fehlgeschlagen (0x%04x).", code)}
 	}
 	return nil
 }
@@ -150,7 +150,7 @@ func (r *radio) configure(ctx context.Context) error {
 		return err
 	}
 	if string(result[4:10]) != "SX1261" {
-		return errors.New("Kein unterstützter SX126x-Funkchip.")
+		return failure{RadioFault, "Kein unterstützter SX126x-Funkchip."}
 	}
 	modulation := []byte{0x8b, 0x00, 0x50, 0x00, 0x00, 0x0b, 0x00, 0x66, 0x66} // 117.3 kHz
 	if r.narrow {
@@ -174,7 +174,7 @@ func (r *radio) configure(ctx context.Context) error {
 		return err
 	}
 	if reply[2] != 0 {
-		return errors.New("SX1262 meldet keinen GFSK-Modus.")
+		return failure{RadioFault, "SX1262 meldet keinen GFSK-Modus."}
 	}
 	if err := r.checkCalibration(ctx); err != nil {
 		return err
@@ -245,7 +245,7 @@ func (r *radio) measure(ctx context.Context, hz int64) (float64, error) {
 		return 0, err
 	}
 	if (status[1]>>4)&7 != 5 {
-		return 0, errors.New("SX1262 ist nicht im Empfangsmodus.")
+		return 0, failure{RadioFault, "SX1262 ist nicht im Empfangsmodus."}
 	}
 	var power float64
 	for range 3 {

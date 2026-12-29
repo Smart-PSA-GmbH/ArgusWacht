@@ -49,6 +49,7 @@ type Event struct {
 	Alarm       string    `json:"alarm"`
 	Messenger   string    `json:"messenger"`
 	Feedback    *Feedback `json:"feedback,omitempty"`
+	Pattern     *Pattern  `json:"pattern,omitempty"`
 }
 
 type Retention struct {
@@ -103,6 +104,14 @@ CREATE INDEX IF NOT EXISTS events_actor ON events(actor,seq) WHERE actor IS NOT 
 CREATE INDEX IF NOT EXISTS events_time ON events(at);
 CREATE INDEX IF NOT EXISTS events_window ON events(received) WHERE resume IS NOT NULL;
 CREATE INDEX IF NOT EXISTS events_pending ON events(seq) WHERE alarm='pending' OR messenger='pending';
+CREATE TABLE IF NOT EXISTS pattern_events (
+ event_seq INTEGER PRIMARY KEY REFERENCES events(seq) ON DELETE CASCADE,
+ signature BLOB NOT NULL,
+ paired INTEGER NOT NULL,
+ dispatched INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS pattern_recent ON pattern_events(signature,event_seq);
+CREATE INDEX IF NOT EXISTS pattern_dispatched ON pattern_events(signature,event_seq) WHERE dispatched=1;
 `
 
 func Open(state string) (*Store, error) {
@@ -172,7 +181,22 @@ func (s *Store) Close() error { return s.db.Close() }
 // Public history and transient replay data are committed in the same row.
 // The timestamp for expiry is local receipt time, independent of host clocks.
 func (s *Store) Add(e Event, resume []byte) error {
-	return addEvent(s.db, e, resume)
+	if e.Pattern == nil || e.Pattern.signature == nil {
+		return addEvent(s.db, e, resume)
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := addEvent(tx, e, resume); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`INSERT INTO pattern_events(event_seq,signature,paired,dispatched)
+ VALUES(last_insert_rowid(),?,?,?)`, e.Pattern.signature, e.Pattern.paired, !e.Suppressed); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func addEvent(q interface {

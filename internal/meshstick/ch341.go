@@ -39,7 +39,7 @@ func (b *ch341) read(data []byte) error {
 	for len(data) > 0 {
 		ms := time.Until(deadline).Milliseconds()
 		if ms <= 0 {
-			return errors.New("Zeitüberschreitung bei USB-Antwort.")
+			return failure{Timeout, "Zeitüberschreitung bei USB-Antwort."}
 		}
 		n, err := b.bulk(readEP, data, uint32(min(ms, 500)))
 		if err != nil {

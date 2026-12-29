@@ -69,46 +69,76 @@ Die Erfassung ist passiv. Der Empfänger sendet nichts und liest weder Sprache n
 
 ## USB am Messort einrichten
 
-Der aktuelle Treiber unterstützt die CH341/SX1262-Platine mit der USB-Kennung `1a86:5512`. Diese Kennung allein identifiziert nur die USB-Brücke. Nur dafür vorgesehene Geräte zuordnen. Der Empfänger steht während des Messens exklusiv für ArgusWacht bereit. Andere Programme wie `meshtasticd` und Meshstick Control müssen ihn zuvor freigeben. ArgusWacht beendet keine fremden Prozesse und löst keine Kernel-Treiber.
+Der Treiber unterstützt die CH341/SX1262-Platine mit der USB-Kennung `1a86:5512`. Diese Kennung identifiziert nur die USB-Brücke. Ordnet nur dafür vorgesehene Geräte zu. Andere Programme wie `meshtasticd` und Meshstick Control müssen den Empfänger vor der Messung freigeben. ArgusWacht beendet keine fremden Prozesse und löst keine Kernel-Treiber.
 
-```sh
-go run . meshstick-check
-```
+**Zentrale.** Die Zentrale sucht automatisch nach passenden USB-Anschlüssen. Schließt den Empfänger an und wählt unter **Funkspektrum → Bearbeiten** den USB-Port des Bands aus. Aktiviert **Messung einschalten**, speichert das Band und wartet auf einen vollständigen Durchlauf. Erst dabei prüft ArgusWacht den Funkchip.
 
-Im Ordner des installierten Programms `./monitor meshstick-check` verwenden. Bei einer neuen Linux-Zentrale mit Standardpfad funktioniert `/opt/arguswacht-server/monitor meshstick-check` aus jedem Verzeichnis. Der Befehl listet die Anschlüsse auf. Den Funkchip prüft erst der aktive Messauftrag. Die Kennung wie `usb-1-2.4` beschreibt Bus und Anschlussfolge. Nach Umstecken, Hubwechsel oder einer geänderten Busnummer die Zuordnung erneut prüfen. Ein anderer Empfänger am selben Anschluss kann dieselbe Kennung haben.
-
-**Zentrale.** Der reguläre Server sucht selbst nach passenden USB-Anschlüssen. Ein Messauftrag startet erst für ein eingeschaltetes Band mit zugewiesenem Port.
-
-**Client.** Im Einrichtungsdialog **Passive Funkmessung mit Meshsticks erlauben** wählen oder `-meshstick` bei `monitor install` mitgeben. Für bestehende Clients lässt sich `ARGUSWACHT_MESHSTICK=1` in der Dienstumgebung setzen. Dienst danach neu starten. Der lokale Sammler benötigt wie bisher eine freigegebene Quellenkonfiguration und ein Clientzertifikat. Die Zentrale muss den Client unter **Server** eingeschaltet haben. Nach einer Neuregistrierung Messstelle und Port prüfen und den Plan erneut speichern.
+**Client.** Erlaubt die Messung am Client bei der Einrichtung über **Passive Funkmessung mit Meshsticks erlauben** oder mit `-meshstick` bei `monitor install`. Bestehende Clients können die Freigabe über `ARGUSWACHT_MESHSTICK=1` in der Dienstumgebung erhalten. Startet den Clientdienst danach neu. Der lokale Sammler braucht eine freigegebene Quellenkonfiguration und ein Clientzertifikat. In der Zentrale muss der Client unter **Server** eingeschaltet sein. Prüft nach einer Neuregistrierung Messstelle und Port und speichert den Plan erneut.
 
 ### Linux
 
-Auf Debian oder Ubuntu das Paket `libusb-1.0-0` installieren. Bei einer neuen Installation mit systemd für Zentrale oder Client `./install.sh -meshstick` verwenden. Das richtet die Sichtbarkeit des USB-Busses im Dienst ein. Die Zugriffsrechte für passende Geräte über die [udev-Regel](../../examples/70-arguswacht-meshstick.rules) vergeben. Das folgende Beispiel gilt für den Client. Für die Zentrale in der ersten Zeile `dienst=arguswacht-server.service` setzen. Bei einer älteren Installation den [bisherigen Dienstnamen](Linux-Migration.md#bisherige-namen) verwenden.
+**Neue Zentrale mit systemd.** Startet `./install.sh` und wählt die Zentrale. Die USB-Freigabe erfolgt automatisch, auch auf einem Raspberry Pi. Ihr könnt den Empfänger später im laufenden Betrieb anschließen. Für einen neuen Linux-Client mit systemd wählt ihr die Funkmessung ausdrücklich aus, etwa mit `./install.sh -meshstick`.
+
+**Bestehende Zentrale mit systemd.** Führt auf der Zentrale einmal im aktuellen ArgusWacht-Quellordner folgenden Befehl aus. Ihr braucht dafür Root-Rechte über `sudo`. Ein Programmupdate über die Weboberfläche allein ändert die USB-Rechte des Dienstes nicht.
+
+```sh
+./install.sh --enable-meshstick
+```
+
+Der Befehl erkennt eine Standardinstallation als `arguswacht-server.service` oder unter dem früheren Namen `smart-psa-server.service`. Bei Änderungen sichert er die Dienstdateien im Installationsordner unter `.previous-usb.*` und startet eine laufende Zentrale einmal neu. Plant dafür eine kurze Unterbrechung ein. Ein gestoppter Dienst bleibt gestoppt. Bei unveränderter Dienstdatei ist ein Neustart nur nötig, wenn der Assistent die Bibliothek oder Gruppe nachrüstet oder der laufende Prozess den vorhandenen USB-Bus nicht sieht. Eigene Dienstanpassungen und zusätzliche systemd-Konfigurationsdateien müsst ihr manuell prüfen.
+
+**USB-Rechte.** Der Assistent benötigt udev und installiert bei Bedarf libusb 1.0 über APT (`libusb-1.0-0`) oder DNF (`libusb1`). Die [udev-Regel](../../examples/70-arguswacht-meshstick.rules) unter `/etc/udev/rules.d/99-zz-arguswacht-meshstick.rules` vergibt Lese- und Schreibrechte an die Gruppe `meshstick-usb` für Geräte mit `1a86:5512`. systemd gibt dem Dienst diese Zusatzgruppe und macht den USB-Bus bei aktivem `PrivateDevices=yes` sichtbar. Die Gruppe muss daher bei `id` für das Dienstkonto nicht erscheinen.
+
+Die Regel gilt für bereits angeschlossene und später eingesteckte Empfänger. Falls die Freigabe bei der Installation scheiterte, behebt die gemeldete Ursache und führt auf der Zentrale `./install.sh --enable-meshstick` erneut aus. Steckt den Empfänger bei Bedarf einmal ab und wieder an. Falls libusb erst im laufenden Betrieb installiert wurde und der Dienst weiter eine fehlende Bibliothek meldet, startet ihn einmal neu.
+
+#### Manuelle Einrichtung für bestehende Clients und angepasste Dienste
+
+Eine funktionierende manuelle Freigabe könnt ihr beibehalten. Das folgende Beispiel gilt für einen Client mit systemd. Wählt den tatsächlichen [Dienstnamen](Linux-Migration.md#bisherige-namen), installiert libusb 1.0 und prüft vorab, ob bereits eigene USB-Regeln vorhanden sind. Übernehmt die benötigten Einstellungen in eure Konfiguration, ohne eigene Regeln zu überschreiben. Nutzt bei einer Standardzentrale den obigen Nachrüstbefehl, da zusätzliche systemd-Konfigurationsdateien die automatische Prüfung beim Update verhindern können.
 
 ```sh
 dienst=arguswacht-client.service
-konto=$(systemctl show -p User --value "$dienst")
 getent group meshstick-usb >/dev/null || sudo groupadd --system meshstick-usb
-sudo install -m 0644 examples/70-arguswacht-meshstick.rules /etc/udev/rules.d/
+sudo install -m 0644 examples/70-arguswacht-meshstick.rules /etc/udev/rules.d/99-zz-arguswacht-meshstick.rules
 sudo udevadm control --reload-rules
-sudo usermod -aG meshstick-usb "$konto"
+sudo systemctl edit "$dienst"
 ```
 
-Für eine bestehende Installation mit privatem Geräteverzeichnis über `sudo systemctl edit "$dienst"` eine Ergänzung anlegen. Die letzte Zeile ist nur für Clients erforderlich, deren Installation die Funkmessung noch nicht erlaubt.
+Ergänzt bei einem privaten Geräteverzeichnis die folgenden Einstellungen. Die letzte Zeile ist nur für Clients erforderlich, deren Installation die Funkmessung noch nicht erlaubt.
 
 ```ini
 [Service]
 BindPaths=-/dev/bus/usb
 DeviceAllow=char-usb_device rw
+SupplementaryGroups=meshstick-usb
 Environment=ARGUSWACHT_MESHSTICK=1
 ```
 
-Empfänger neu einstecken und den Dienst mit `sudo systemctl restart "$dienst"` neu starten. Die angezeigte Portliste und einen vollständigen Durchlauf in der Webverwaltung prüfen.
+Steckt den Empfänger erneut ein und startet den Dienst mit `sudo systemctl restart "$dienst"` neu. Prüft anschließend einen vollständigen Durchlauf in der Webverwaltung.
+
+### Windows x64
+
+ArgusWacht kann den Empfänger direkt über **WinUSB** ohne zusätzliche libusb-DLL ansprechen. Dazu muss für das Gerät `USB\VID_1A86&PID_5512` der WinUSB-Treiber mit einer aktiven, registrierten Geräteschnittstelle eingerichtet sein. Prüft bei einem fehlenden Port im Geräte-Manager die Hardware-ID und den zugeordneten Treiber. Ein WCH-Treiber allein genügt für den direkten WinUSB-Zugriff nicht. ArgusWacht installiert oder wechselt keine Treiber. Klärt einen Wechsel mit eurer IT, da andere Anwendungen den bisherigen Treiber benötigen können.
+
+Eine kompatible `libusb-1.0.dll` in `System32` hat Vorrang. In diesem Fall braucht der Empfänger einen dazu passenden Treiber. Kann ArgusWacht die Bibliothek laden und einbinden, wechselt es bei einem Zugriffsfehler nicht automatisch zu WinUSB. Startet ArgusWacht nach einer Treiber- oder Bibliotheksänderung neu und prüft die Portzuordnung.
+
+### Anschluss und Messung prüfen
+
+Im Installationsordner listet `./monitor meshstick-check` unter Linux oder `.\monitor.exe meshstick-check` in PowerShell die erkannten Anschlüsse auf. Im Quellordner geht das mit `go run . meshstick-check`. Ein sichtbarer Port allein bestätigt weder die Zugriffsrechte des laufenden Dienstes noch die Funktion des Funkchips.
+
+Bei libusb beschreibt eine Kennung wie `usb-1-2.4` den Bus und die Anschlussfolge. WinUSB bildet eine feste Anschlusskennung aus dem USB-Controller und der Portfolge, etwa `usb-w…-11.3`. Ein anderer Empfänger am selben Anschluss kann dieselbe Kennung haben.
+
+Wählt nach einem Wechsel zwischen libusb und WinUSB unter **Funkspektrum → Bearbeiten** den Port erneut aus und speichert das Band. Prüft die Zuordnung auch nach dem Umstecken, einem Hubwechsel oder einer geänderten Busnummer.
+
+| Hinweis unter **Funkspektrum** | Prüfung vor Ort |
+| --- | --- |
+| USB-Bus nicht sichtbar oder USB-Zugriff verweigert | Unter Linux mit `lsusb -d 1a86:5512` das Gerät prüfen, danach Dienstfreigabe und udev-Regel. Unter Windows Treiber und Zugriffsrechte des Dienstkontos prüfen. |
+| USB-Anschluss belegt | Andere Programme schließen, die denselben Empfänger verwenden. |
+| Empfänger getrennt oder Zeitüberschreitung | Anschluss, Kabel und Stromversorgung prüfen. |
+| Funkchip antwortet nicht wie erwartet | Prüfen, ob hinter der USB-Brücke ein kompatibler SX1262 angeschlossen ist. |
 
 ### Weitere Plattformen
 
 - **macOS** als Zentrale benötigt libusb, etwa über `brew install libusb`.
-- **Windows x64** benötigt `libusb-1.0.dll` in System32 und einen mit libusb kompatiblen Treiber für die Schnittstelle. Der direkte WCH-Treiber von Meshstick Control ist hier nicht integriert.
 - **Docker auf Linux** benötigt die Freigabe der tatsächlich genutzten Gerätedateien und die numerische GID der Gruppe `meshstick-usb`. Mit `lsusb -d 1a86:5512` und `getent group meshstick-usb` die Werte für den Host ermitteln. Die folgende Ergänzung für [Compose](../docker.md) zeigt ein Beispiel für Bus 001, Gerät 004 und GID 985. Weitere Empfänger einzeln hinzufügen. Nach erneutem Einstecken die Gerätenummer prüfen und den Container bei geänderter Zuordnung neu erstellen.
 
 ```yaml

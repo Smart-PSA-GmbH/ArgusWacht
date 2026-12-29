@@ -1932,9 +1932,9 @@ const spectrum = (() => {
       'Buchstaben, Ziffern, Leerzeichen, Punkte, Klammern, Binde- und Unterstriche verwenden.');
     f.port.required = b.enabled;
     const taken = b.enabled && b.port && view.bands.find(x => x.id !== b.id && x.enabled && x.node === b.node && x.port === b.port);
-    const validPort = /^usb-(?:0|[1-9]\d{0,2})-[1-9]\d{0,2}(?:\.[1-9]\d{0,2}){0,6}$/.test(b.port) &&
-      b.port.slice(4).split(/[.-]/).every(part => Number(part) <= 255);
-    f.port.setCustomValidity(b.port && !validPort ? 'USB-Port im Format usb-1-2.4 eingeben.' :
+    const validPort = /^usb-(?:0|[1-9]\d{0,2}|w[0-9a-f]{16})-[1-9]\d{0,2}(?:\.[1-9]\d{0,2}){0,6}$/.test(b.port) &&
+      b.port.slice(4).split(/[.-]/).every(part => part.startsWith('w') || Number(part) <= 255);
+    f.port.setCustomValidity(b.port && !validPort ? 'USB-Port wie usb-1-2.4 oder usb-w0123456789abcdef-2.4 eingeben.' :
       taken ? 'Dieser Port misst bereits das Band „' + taken.name + '“.' : '');
     f.alarm_seconds.setCustomValidity(b.alarm_seconds <= b.warn_seconds ? 'Der Alarm muss später als die Warnung erfolgen.' : '');
     return b;
@@ -4733,6 +4733,7 @@ function createFeedbackEditor(row) {
   const select = node('select');
   const save = node('button', 'primary', 'Bewertung speichern');
   const status = node('span', 'minor');
+  const help = node('span', 'minor');
   status.setAttribute('role', 'status');
   select.append(new Option('Bewertung auswählen', ''));
   select.required = true;
@@ -4740,7 +4741,7 @@ function createFeedbackEditor(row) {
     if (key !== 'unreviewed') select.append(new Option(name, key));
   }
   label.append(select);
-  form.append(status, label, save, node('span', 'minor', 'Eine Bewertung erteilt keine Zugriffsrechte. Als Vorfall, Fehlalarm, Wartung oder ungeklärt markierte Ereignisse bleiben beim nächsten lokalen Training außen vor.'));
+  form.append(status, label, save, help);
   row.querySelector('.incidentAnalysis').after(form);
   const current = () => incidentItems.get(row).item;
   let draft, savedRevision, saving = false, problem = '';
@@ -4751,10 +4752,13 @@ function createFeedbackEditor(row) {
     const saved = feedback ? feedbackLabels[feedback.label] + ' · ' + new Date(feedback.updated_at).toLocaleString('de-DE') : 'Unbewertet';
     const value = draft?.label || feedback?.label || '';
     if (select.value !== value) select.value = value;
+    help.textContent = value === 'false_positive'
+      ? 'Ein Fehlalarm erteilt keine Rechte und bleibt beim nächsten lokalen Training außen vor. Bei regelmäßigen Mustern kann die Versandpause länger dauern. Abweichungen werden neu geprüft. Kritische Ereignisse und Alarmwege bleiben unberührt.'
+      : 'Eine Bewertung erteilt keine Zugriffsrechte. Als Vorfall, Fehlalarm, Wartung oder ungeklärt markierte Ereignisse bleiben beim nächsten lokalen Training außen vor.';
     select.disabled = saving;
     save.disabled = saving || !draft || value === feedback?.label;
     save.textContent = saving ? 'Speichert …' : conflict ? 'Änderung bestätigen' : 'Bewertung speichern';
-    form.toggleAttribute('data-draft', !!draft);
+    form.toggleAttribute('data-draft', !!draft || saving);
     const note = problem || (conflict ? 'Bewertung wurde inzwischen geändert.' :
       savedRevision && feedback?.revision === savedRevision ? 'Bewertung gespeichert' : '');
     status.className = conflict || problem ? 'minor hintTag' : 'minor';
@@ -4796,6 +4800,7 @@ function createFeedbackEditor(row) {
         savedRevision = stored.revision;
         loadModelComparison();
       }
+      if (row.isConnected) groupIncidentRows();
       loadIncidents(true);
     } catch {
       problem = 'Speichern nicht bestätigt. Bitte aktualisieren und die Bewertung prüfen.';
@@ -4831,6 +4836,29 @@ function incidentDelivery(item) {
   if (!delivery.childElementCount) delivery.textContent = item.suppressed ? 'Wiederholung' : 'Kein Versand';
   return delivery;
 }
+const patternReasons = {
+  pair: 'Im selben Container folgte auf exec_create innerhalb von zwei Sekunden exec_start. Das belegt keinen gemeinsamen Befehl.',
+  recurring: 'Das Ereignis passt zeitlich zu einem wiederkehrenden Muster. Der Auslöser bleibt offen.',
+  false_positive: 'Nach einer Bewertung als Fehlalarm gilt für das regelmäßige Muster eine längere Versandpause. Abweichungen werden neu geprüft.',
+};
+function addPatternFacts(facts, item) {
+  const pattern = item.pattern;
+  if (!pattern || pattern.count < 2) return;
+  const since = new Date(pattern.since);
+  if (Number.isSafeInteger(pattern.count) && pattern.count > 0 && Number.isFinite(since.getTime())) {
+    const count = pattern.count.toLocaleString('de-DE') + (pattern.count === 1 ? ' Ereignis' : ' Ereignisse');
+    const interval = Number.isFinite(pattern.interval_seconds) && pattern.interval_seconds > 0
+      ? ' · Abstand etwa ' + pattern.interval_seconds.toLocaleString('de-DE') + ' s' : '';
+    const pairs = item.service === 'docker' ? ' · Docker-Paare zählen als zwei Ereignisse' : '';
+    facts.append(node('dt', '', 'Muster bei der Entscheidung'),
+      node('dd', '', count + ' seit ' + since.toLocaleString('de-DE') + interval + pairs));
+  }
+  if (Object.hasOwn(patternReasons, pattern.reason)) {
+    facts.append(node('dt', '', 'Versand gebündelt'), node('dd', '', patternReasons[pattern.reason]));
+  } else if (item.suppressed && !pattern.reason) {
+    facts.append(node('dt', '', 'Versand unterdrückt'), node('dd', '', 'Sperrzeit für Wiederholungen'));
+  }
+}
 function incidentRow(item) {
   const row = node('details');
   row.name = 'incident';
@@ -4843,7 +4871,10 @@ function incidentRow(item) {
       item.account ? 'Gleicher Server und gleiches Konto' : 'Gleicher Server') + ' · 10 Min. davor und danach'),
     actionButton('Zeitraum in der Liste öffnen', () => openIncidentWindow(item)),
   );
-  body.append(node('dl'), incidentAnalysis(item.analysis), heading, node('div', 'incidentHistory'));
+  const groupHelp = node('p', 'minor incidentGroupHelp',
+    'Details und Bewertung gelten nur für den zuletzt eingegangenen Eintrag. Über „Einzelereignisse anzeigen“ kannst du jede Wiederholung prüfen.');
+  groupHelp.hidden = true;
+  body.append(groupHelp, node('dl'), incidentAnalysis(item.analysis), heading, node('div', 'incidentHistory'));
   row.append(summary, body);
   row.ontoggle = () => {
     if (!row.open) {
@@ -4901,6 +4932,7 @@ function updateIncidentRow(row, item) {
   ]) {
     if (value) facts.append(node('dt', '', label), node('dd', '', value));
   }
+  addPatternFacts(facts, item);
 }
 function incidentWindow(item) {
   const at = Date.parse(item.at);
@@ -4930,6 +4962,7 @@ async function loadIncidentHistory(row) {
     const at = Date.parse(entry.at);
     const currentEntry = data.items.find((item) => item.seq === entry.seq) || entry;
     updateIncidentRow(row, currentEntry);
+    groupIncidentRows();
     const related = data.items.filter((item) => item.seq !== entry.seq);
     const distance = (item) => Math.abs(Date.parse(item.at) - at);
     const nearby = related.sort((a, b) => distance(a) - distance(b)).slice(0, 8);
@@ -4959,6 +4992,57 @@ async function loadIncidentHistory(row) {
     if (historyRequest === controller) historyRequest = null;
   }
 }
+function incidentGroupKey(item) {
+  const id = item.pattern?.id;
+  if (typeof id !== 'string' || !id.trim() || item.suppressed !== true ||
+      !['medium', 'high'].includes(item.risk) || item.feedback || item.alarm || item.messenger || item.local_alarm ||
+      ['alarm', 'both'].includes(item.route) || item.result === 'failed' || item.action === 'sudo_failure' ||
+      ['repeated_login_failures', 'brute_force', 'sudo_failures'].includes(item.rule)) return null;
+  return JSON.stringify([id, item.host, item.service, item.risk]);
+}
+// Keep all entry nodes, editors and cursors. Only fold rows already on this
+// page, in receipt order. The running count in pattern can span many pages.
+function groupIncidentRows() {
+  const rows = [...$('incidentRows').querySelectorAll('details')];
+  const individual = $('incidentIndividual');
+  const allow = !incidentQuery.feedback && !incidentQuery.since && !incidentQuery.until &&
+    !incidentQuery.related_to && !['pending', 'critical'].includes(incidentQuery.level);
+  const first = new Map(), totals = new Map();
+  let available = false, hidden = 0;
+  for (const row of rows) {
+    const key = allow && incidentGroupKey(incidentItems.get(row).item);
+    let fold = false;
+    if (key && first.has(key)) {
+      available = true;
+      if (!individual.checked && !row.open && !row.contains(document.activeElement) && !row.querySelector('[data-draft]')) {
+        const latest = first.get(key);
+        totals.set(latest, (totals.get(latest) || 1) + 1);
+        fold = true;
+        hidden++;
+      }
+    } else if (key) first.set(key, row);
+    if (row.hidden !== fold) row.hidden = fold;
+  }
+  for (const row of rows) {
+    const count = totals.get(row) || 1;
+    const label = row.querySelector('.incidentGroup');
+    if (count > 1) {
+      const text = count + ' Wiederholungen auf dieser Seite';
+      if (!label) row.querySelector('.incidentSummary').append(node('small', 'incidentGroup', text));
+      else if (label.textContent !== text) label.textContent = text;
+    } else label?.remove();
+    const help = row.querySelector('.incidentGroupHelp');
+    if (help.hidden !== (count === 1)) help.hidden = count === 1;
+  }
+  $('incidentView').hidden = !available;
+  const text = 'Seite ' + incidentPages.length + ' · ' + rows.length + (rows.length === 1 ? ' Eintrag' : ' Einträge') +
+    (hidden ? ' · ' + (rows.length - hidden) + ' sichtbar' : '');
+  if ($('incidentCount').textContent !== text) $('incidentCount').textContent = text;
+}
+$('incidentIndividual').onchange = groupIncidentRows;
+function confirmIncidentChange() {
+  return !$('incidentRows').querySelector('[data-draft]') || confirm('Nicht gespeicherte Bewertungen verwerfen?');
+}
 function showIncidentPage(data, automatic) {
   const rows = $('incidentRows');
   rows.querySelector('.incidentLoading')?.remove();
@@ -4968,8 +5052,8 @@ function showIncidentPage(data, automatic) {
     previous.every((row, i) => incidentItems.get(row).item.seq === data.items[i].seq);
   // A new event must never move a focused row, close its details or change
   // the cursor attached to the visible page while someone is reading it.
-  const reading = rows.contains(document.activeElement) || rows.querySelector('details[open], [data-draft]');
-  const defer = automatic && !same && reading;
+  const reading = rows.contains(document.activeElement) || rows.querySelector('details[open]');
+  const defer = !same && ((automatic && reading) || rows.querySelector('[data-draft]'));
   $('incidentChanges').hidden = !defer;
   if (defer || same) {
     for (const row of previous) {
@@ -4977,7 +5061,10 @@ function showIncidentPage(data, automatic) {
       if (item) updateIncidentRow(row, item);
     }
     if (historyRow?.open && !historyRequest) loadIncidentHistory(historyRow);
-    if (defer) return;
+    if (defer) {
+      groupIncidentRows();
+      return;
+    }
   } else {
     historyRequest?.abort();
     historyRow = null;
@@ -4987,8 +5074,7 @@ function showIncidentPage(data, automatic) {
   incidentNext = data.next || 0;
   $('incidentPrevious').disabled = incidentPages.length === 1;
   $('incidentNext').disabled = !incidentNext;
-  $('incidentCount').textContent = 'Seite ' + incidentPages.length + ' · ' + data.items.length +
-    (data.items.length === 1 ? ' Eintrag' : ' Einträge');
+  groupIncidentRows();
   $('incidentUpdated').textContent = 'Nach Eingang, neueste zuerst · Stand ' + formatTime(Date.now()) + ' Uhr';
 }
 async function loadIncidents(automatic = false) {
@@ -5005,7 +5091,7 @@ async function loadIncidents(automatic = false) {
     store.textContent = data.available ? 'Verfügbar' : 'Inaktiv';
     $('incidentUnavailable').hidden = data.available;
     $('incidentFeedbackSummary').hidden = $('incidentModels').hidden = viewer() || !data.available;
-    $('incidentPending').hidden = $('incidentRetention').hidden =
+    $('incidentPending').hidden = $('incidentPendingHelp').hidden = $('incidentRetention').hidden =
       $('incidentFilters').hidden = $('incidentResults').hidden = !data.available;
     if (!data.available) {
       closeModelComparison();
@@ -5018,6 +5104,7 @@ async function loadIncidents(automatic = false) {
       return;
     }
     const { pending, retention } = data;
+    $('incidentPendingHelp').hidden = !pending;
     $('incidentPending').textContent = pending === 1 ? '1 Eintrag mit offenem Versand' : pending + ' Einträge mit offenem Versand';
     $('incidentPending').className = 'textAction' + (pending ? ' hintTag' : '');
     $('incidentRetention').textContent = 'Aufbewahrung in Tagen · Normale Ereignisse ' + retention.normal +
@@ -5044,7 +5131,7 @@ function browseIncidents(reset) {
   $('incidentNext').disabled = true;
   $('incidentPrevious').disabled = incidentPages.length === 1;
   $('incidentUpdated').textContent = $('incidentCount').textContent = '';
-  $('incidentChanges').hidden = true;
+  $('incidentChanges').hidden = $('incidentView').hidden = true;
   loadIncidents();
 }
 function openIncidentWindow(item) {
@@ -5105,6 +5192,10 @@ $('incidentFilters').onsubmit = (event) => {
   if (account) filters.account = account;
   if (since) filters.since = new Date(since).toISOString();
   if (until) filters.until = new Date(Date.parse(until) + 59999).toISOString();
+  if (!confirmIncidentChange()) {
+    $('incidentDraft').hidden = false;
+    return;
+  }
   incidentQuery = filters;
   $('incidentDraft').hidden = true;
   browseIncidents(true);
@@ -5124,17 +5215,19 @@ $('incidentLinkedFilter').onclick = () => {
 $('incidentReset').onclick = () => clearIncidentFilters('incident');
 $('incidentPending').onclick = () => clearIncidentFilters('pending');
 $('aiEvents').onclick = () => {
-  if ($('incidentRows').querySelector('[data-draft]') &&
-      !confirm('Nicht gespeicherte Bewertungen verwerfen und alle Ereignisse anzeigen?')) return;
   clearIncidentFilters('all');
-  location.hash = 'incidents';
+  if ($('incidentDraft').hidden) location.hash = 'incidents';
 };
 $('incidentRefresh').onclick = () => {
   loadIncidents();
   loadModelComparison();
 };
-$('incidentChanges').onclick = () => loadIncidents();
+$('incidentChanges').onclick = () => {
+  if (!$('incidentRows').querySelector('[data-draft]')) loadIncidents();
+  else if (confirmIncidentChange()) browseIncidents(false);
+};
 function turnIncidentPage(forward) {
+  if (!confirmIncidentChange()) return;
   if (forward) incidentPages.push(incidentNext);
   else incidentPages.pop();
   browseIncidents(false);

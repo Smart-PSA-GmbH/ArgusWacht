@@ -51,7 +51,7 @@ func (r receiver) read(ctx context.Context, w *reader, log *slog.Logger) {
 			ms := int(time.Since(start).Milliseconds())
 			sample := Sample{Key: w.job.Key, Levels: slices.Clone(levels), SweepMS: ms}
 			if ms > 45000 {
-				sample = Sample{Key: w.job.Key, Failed: true}
+				sample = Sample{Key: w.job.Key, Failed: true, fault: meshstick.Timeout}
 			}
 			select {
 			case <-ctx.Done():
@@ -73,11 +73,12 @@ func (r receiver) read(ctx context.Context, w *reader, log *slog.Logger) {
 		if ctx.Err() != nil {
 			return
 		}
-		log.Warn("Funkmessung unterbrochen", "port", w.job.Port, "error", err)
+		fault := meshstick.Classify(err)
+		log.Warn("Funkmessung unterbrochen", "port", w.job.Port, "reason", scanHint(fault))
 		select {
 		case <-ctx.Done():
 			return
-		case w.samples <- Sample{Key: w.job.Key, Failed: true}:
+		case w.samples <- Sample{Key: w.job.Key, Failed: true, fault: fault}:
 		}
 		select {
 		case <-ctx.Done():
@@ -102,19 +103,21 @@ func (r receiver) run(ctx context.Context, exchange ExchangeFunc, log *slog.Logg
 	}()
 	var token string
 	var ports []string
+	var fault meshstick.Fault
 	var failed, disconnected bool
 	var nextDiscovery time.Time
 	for ctx.Err() == nil {
 		if !time.Now().Before(nextDiscovery) {
 			discovered, err := r.devices()
 			failed = err != nil
+			fault = meshstick.Classify(err)
 			ports = nil
 			if !failed {
 				ports = discovered[:min(maxPorts, len(discovered))]
 			}
 			nextDiscovery = time.Now().Add(r.idle)
 		}
-		report := Report{Token: token, Ports: ports, Failed: failed}
+		report := Report{Token: token, Ports: ports, Failed: failed, fault: fault}
 		for port, w := range active {
 			if !slices.Contains(ports, port) {
 				stop(port)

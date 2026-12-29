@@ -222,12 +222,12 @@ func (c *Control) enabled(host, service string) bool {
 
 // NotificationDelivery snapshots both HTTP senders and their routing policy
 // under one lock, so a concurrent change cannot mix two settings revisions.
-func (c *Control) NotificationDelivery() (alarm, messenger func(context.Context, flow.Alert) error, cooldown time.Duration, mode string) {
+func (c *Control) NotificationDelivery() (alarm, messenger func(context.Context, flow.Alert) error, cooldown time.Duration, mode string, revision int) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	cooldown = time.Duration(c.current.Cooldown) * time.Second
 	if c.demo {
-		return nil, nil, cooldown, "app"
+		return nil, nil, cooldown, "app", c.current.Revision
 	}
 	if c.current.Enabled {
 		alarm = c.client.Send
@@ -235,17 +235,17 @@ func (c *Control) NotificationDelivery() (alarm, messenger func(context.Context,
 	if c.current.MessengerEnabled {
 		messenger = c.messenger.Send
 	}
-	return alarm, messenger, cooldown, c.current.deliveryMode()
+	return alarm, messenger, cooldown, c.current.deliveryMode(), c.current.Revision
 }
 
 func (c *Control) Delivery() (func(context.Context, flow.Alert) error, time.Duration) {
-	alarm, _, cooldown, _ := c.NotificationDelivery()
+	alarm, _, cooldown, _, _ := c.NotificationDelivery()
 	return alarm, cooldown
 }
 
 // Messenger is independent of alarm delivery and uses the same cooldown.
 func (c *Control) Messenger() func(context.Context, flow.Alert) error {
-	_, messenger, _, _ := c.NotificationDelivery()
+	_, messenger, _, _, _ := c.NotificationDelivery()
 	return messenger
 }
 

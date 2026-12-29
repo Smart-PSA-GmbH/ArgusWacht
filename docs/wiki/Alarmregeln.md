@@ -12,6 +12,8 @@ Unter **Alarmregeln** legt ihr für jede Regel fest, ob ArgusWacht einen Vorfall
 
 Unter [Benachrichtigung](GroupAlarm.md#versandweg-wählen) bestimmt ihr, wohin die Meldungen gehen. Mit **Nur App** erhalten gekoppelte Geräte bei allen drei meldepflichtigen Einstellungen eine lokale Mitteilung. Im Backup-Betrieb genügt ein fehlender oder fehlgeschlagener gewählter Flow, damit die Zentrale die Meldung einmal lokal bereitstellt. Alternativ könnt ihr parallel über die App und GroupAlarm oder ausschließlich über GroupAlarm benachrichtigen.
 
+Für wiederkehrende mittlere Messenger-Hinweise kann die Zentrale den Versand bündeln. Unter [Wiederkehrende Warnungen](Sicherheitsvorfaelle.md#wiederkehrende-warnungen) erfahrt ihr, wann eine Erinnerung kommt und wie sich eine Bewertung als Fehlalarm auswirkt.
+
 Die Risikobewertung bleibt von der Auswahl unabhängig. Die App behandelt nur als **Kritisch** eingestufte Ereignisse als kritische Alarme. Bei mehreren Befunden bestimmt die Hauptregel den Versand. Ein freigegebener Modellhinweis kann im adaptiven Modus einen weiteren Versandweg ergänzen. Das gilt auch im manuellen Modus für eine sonst erlaubte SSH-Anmeldung mit Benutzerschlüssel.
 
 ## Wenn das Modell zusätzlich eine ungewöhnliche Ereignisfolge erkennt

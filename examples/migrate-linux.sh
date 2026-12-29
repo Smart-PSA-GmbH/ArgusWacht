@@ -118,6 +118,9 @@ render_service() {
         if [[ $line == User=svc_monitor && $journal == yes ]]; then printf '%s\n' 'SupplementaryGroups=systemd-journal'; fi
         if [[ $line == PrivateDevices=yes ]] && grep -Fxq 'BindPaths=-/dev/bus/usb' "$app/smart-psa.service"; then
             printf '%s\n' 'BindPaths=-/dev/bus/usb' 'DeviceAllow=char-usb_device rw'
+            if grep -Fxq 'SupplementaryGroups=meshstick-usb' "$app/smart-psa.service"; then
+                printf '%s\n' 'SupplementaryGroups=meshstick-usb'
+            fi
         fi
     done < "$src/arguswacht.service"
 }

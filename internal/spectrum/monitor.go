@@ -44,7 +44,7 @@ type contact struct {
 	certificate string
 	seen        time.Time
 	ports       []string
-	fault       bool
+	problem     string
 	token       string
 }
 
@@ -79,9 +79,7 @@ func (m *Monitor) view(now time.Time) View {
 		default:
 			n.Online = true
 			n.Ports = append(n.Ports, c.ports...)
-			if c.fault {
-				n.Error = "USB-Geräteliste nicht verfügbar. libusb und Zugriffsrechte prüfen."
-			}
+			n.Error = c.problem
 		}
 		v.Nodes = append(v.Nodes, n)
 	}
@@ -146,17 +144,19 @@ func (p Plan) Valid() bool {
 }
 
 type Report struct {
-	Certificate string   `json:"-"` // Set exclusively from the verified TLS peer.
-	Token       string   `json:"token"`
-	Ports       []string `json:"ports"`
-	Failed      bool     `json:"failed"`
-	Samples     []Sample `json:"samples"`
+	Certificate string          `json:"-"` // Set exclusively from the verified TLS peer.
+	Token       string          `json:"token"`
+	Ports       []string        `json:"ports"`
+	Failed      bool            `json:"failed"`
+	Samples     []Sample        `json:"samples"`
+	fault       meshstick.Fault `json:"-"` // Local discovery only, never sent by clients.
 }
 type Sample struct {
-	Key     string `json:"key"`
-	SweepMS int    `json:"sweep_ms"`
-	Levels  Powers `json:"levels"`
-	Failed  bool   `json:"failed"`
+	Key     string          `json:"key"`
+	SweepMS int             `json:"sweep_ms"`
+	Levels  Powers          `json:"levels"`
+	Failed  bool            `json:"failed"`
+	fault   meshstick.Fault `json:"-"` // Local scan only.
 }
 
 type Powers []float64
@@ -242,12 +242,22 @@ func (m *Monitor) exchange(id string, instance int, r Report, now time.Time) (Pl
 			}
 		}
 	}
-	m.nodes[id] = contact{instance, t.Certificate, now, slices.Clone(r.Ports), r.Failed, p.Token}
+	var problem string
+	if r.Failed {
+		problem = "USB-Geräteliste nicht verfügbar. libusb und Zugriffsrechte prüfen."
+		if id == Central && r.fault != meshstick.Unknown {
+			problem = scanHint(r.fault)
+		}
+	}
+	m.nodes[id] = contact{instance, t.Certificate, now, slices.Clone(r.Ports), problem, p.Token}
 	for _, s := range jobs {
 		s.paused = false
-		if !seen[s.Band.Port] {
-			s.offline("Kein Messwert. USB-Anschluss, Treiber und Zugriffsrechte prüfen.")
-		} else if !fresh && !s.last.IsZero() {
+		switch {
+		case problem != "":
+			s.offline(problem)
+		case !seen[s.Band.Port]:
+			s.offline("Kein Empfänger am gewählten USB-Anschluss erkannt. Anschluss und Zuordnung prüfen.")
+		case !fresh && !s.last.IsZero(), s.reading.Status == "offline" && !slices.Contains(last.ports, s.Band.Port):
 			s.offline("Verbindung neu aufgebaut. Der nächste vollständige Durchlauf steht aus.")
 		}
 	}
@@ -257,7 +267,13 @@ func (m *Monitor) exchange(id string, instance int, r Report, now time.Time) (Pl
 			continue
 		}
 		if sample.Failed {
-			s.offline("Messung unterbrochen. Zugriff, Funkchip und Belegung durch andere Programme prüfen.")
+			if seen[s.Band.Port] {
+				fault := meshstick.Unknown
+				if id == Central {
+					fault = sample.fault
+				}
+				s.offline(scanHint(fault))
+			}
 			continue
 		}
 		if !s.last.IsZero() && now.Sub(s.last) > stale {
@@ -342,7 +358,10 @@ func (m *Monitor) audit(now time.Time) {
 			reference = s.started
 		}
 		if now.Sub(reference) > stale {
-			s.offline("Seit über 45 Sekunden kein vollständiger Durchlauf. Empfang und Client prüfen.")
+			// A live receiver may still be reporting a precise USB fault.
+			if _, online := m.nodes[s.Band.Node]; !online || s.reading.Status != "offline" {
+				s.offline("Seit über 45 Sekunden kein vollständiger Durchlauf. Empfang und Messstelle prüfen.")
+			}
 			if !s.Missing {
 				s.Missing = true
 				m.notice(s, now, "missing", "Seit über 45 Sekunden keine vollständige Messung. Stick und Client prüfen. Die Funklage ist unbekannt.")

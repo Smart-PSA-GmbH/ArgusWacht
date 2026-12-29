@@ -68,15 +68,15 @@ func bind(symbol func(string) (uintptr, error), register func(any, uintptr)) (*u
 func usbError(code int32) error {
 	switch code {
 	case -3:
-		return errors.New("Keine Berechtigung für den Meshstick.")
+		return failure{AccessDenied, "Keine Berechtigung für den Meshstick."}
 	case -4:
-		return errors.New("Meshstick wurde getrennt.")
+		return failure{Disconnected, "Meshstick wurde getrennt."}
 	case -6:
 		return errBusy
 	case -7:
-		return errors.New("Zeitüberschreitung am Meshstick.")
+		return failure{Timeout, "Zeitüberschreitung am Meshstick."}
 	case -12:
-		return errors.New("USB-Treiber unterstützt libusb nicht.")
+		return failure{Unsupported, "USB-Treiber unterstützt libusb nicht."}
 	}
 	return fmt.Errorf("USB-Fehler am Meshstick (%d).", code)
 }
@@ -156,7 +156,7 @@ func (a *usbAPI) discover(c uintptr, want string) ([]string, uintptr, error) {
 	}
 	dev, ok := byPort[want]
 	if !ok {
-		return nil, 0, errors.New("Am gewählten Anschluss fehlt der Meshstick.")
+		return nil, 0, failure{Disconnected, "Am gewählten Anschluss fehlt der Meshstick."}
 	}
 	var h uintptr
 	if rc := a.open(dev, &h); rc < 0 {

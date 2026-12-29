@@ -31,6 +31,12 @@ var registerLinux string
 //go:embed examples/arguswacht.service
 var systemdTemplate string
 
+//go:embed examples/setup-meshstick.sh
+var setupMeshstick []byte
+
+//go:embed examples/70-arguswacht-meshstick.rules
+var meshstickRule []byte
+
 //go:embed examples/setup-docker-export.sh
 var setupDocker []byte
 
@@ -84,10 +90,16 @@ func (c installation) serviceFiles(root, platform string) error {
 			journal = "yes"
 			unit = strings.Replace(unit, "User=svc_monitor", "User=svc_monitor\nSupplementaryGroups=systemd-journal", 1)
 		}
-		if c.Meshstick {
-			// Keep the private /dev tree and grant only USB device nodes.
-			// The host's udev permissions still restrict access to the stick.
-			unit = strings.Replace(unit, "PrivateDevices=yes", "PrivateDevices=yes\nBindPaths=-/dev/bus/usb\nDeviceAllow=char-usb_device rw", 1)
+		if c.Role == "server" || c.Meshstick {
+			// The group applies only to this unit. udev limits write access
+			// to matching devices, including receivers connected after boot.
+			unit = strings.Replace(unit, "PrivateDevices=yes", "PrivateDevices=yes\nBindPaths=-/dev/bus/usb\nDeviceAllow=char-usb_device rw\nSupplementaryGroups=meshstick-usb", 1)
+			if err := write("setup-meshstick.sh", setupMeshstick); err != nil {
+				return err
+			}
+			if err := write("70-arguswacht-meshstick.rules", meshstickRule); err != nil {
+				return err
+			}
 		}
 		if err := write("arguswacht.service", []byte(unit)); err != nil {
 			return err

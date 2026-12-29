@@ -38,6 +38,23 @@ Unter **Sicherheitsvorfälle** stehen Quell-IP, Risikostufe und Punkte direkt be
 
 Die Zentrale speichert das letzte Urteil mit Zeit und Versionsnummer in derselben lokalen Datenbank. Wenn zwei Personen gleichzeitig entscheiden, muss die zweite Person den neueren Stand prüfen und die Änderung bestätigen. Das Urteil ändert weder Zugriffsrechte noch laufende Modellgewichte oder bereits getroffene Alarmentscheidungen. Beim [nächsten lokalen Training](Ereignis-Transformer.md) scheiden bewertete Ereignisse aus, sofern sie nicht als legitim eingestuft wurden. Alle übrigen Eignungskriterien gelten auch für legitime Ereignisse. Beim Löschen des Ereignisses entfernt die Zentrale auch das Urteil. Die Zähler beziehen sich auf alle gespeicherten Einträge, einschließlich Wiederholungen.
 
+## Wiederkehrende Warnungen
+
+Unter **Sicherheitsvorfälle** fasst die Zentrale passende, bereits unterdrückte Wiederholungen auf der aktuellen Seite zusammen. **Einzelereignisse anzeigen** blendet alle Zeilen ein. Öffne den gewünschten Eintrag vor dem Bewerten. In der zusammengefassten Ansicht bearbeitest du den jüngsten sichtbaren Eintrag. Versandbelege und bewertete Einträge bleiben einzeln sichtbar.
+
+Die lokale statistische Auswertung vergleicht mittlere Warnungen unter anderem nach Server, Dienst, Regel, Aktion, Bereich und, wenn vorhanden, Konto und Quelladresse. Sie funktioniert mit Linux- und Windows-Ereignissen auch ohne persönliches Profil. Ab vier passenden Durchläufen erkennt sie einen regelmäßigen Abstand zwischen fünf Sekunden und 30 Minuten. Zugelassen sind fünf Prozent Abweichung vom ursprünglichen Takt, höchstens zwei Sekunden. In den Details stehen Beginn, Anzahl und Abstand zum Zeitpunkt der Entscheidung.
+
+Bei Docker kann auf `exec_create` innerhalb von zwei Sekunden `exec_start` folgen. Für denselben Container und denselben Kontext zählt dieses Paar als ein Durchlauf. Beide Einträge bleiben im Archiv. Die Zusammenfassung belegt weder denselben Befehl noch die Harmlosigkeit des Vorgangs. `exec_die` meldet das Ende des gestarteten Prozesses.
+
+### Wann bleibt der Messenger still?
+
+Bei einfachen adaptiven Hinweisen mit 30 Punkten und dem Versandweg **Messenger** kann die Zentrale weitere Meldungen bündeln. Dafür muss GroupAlarm den Versand angenommen haben oder bei ausgeschaltetem Messenger eine lokale Mitteilung für die App bereitstehen. Ein offener Versandbeleg reicht dafür nicht aus. Die normale Versandsperre gilt weiterhin.
+
+- Bei einem passenden Docker-Paar kann bereits die zweite Nachricht entfallen. Bei einer erkannten regelmäßigen Serie erinnert die Zentrale frühestens 15 Minuten nach der letzten bestätigten Meldung erneut.
+- Prüfe den Auslöser. Ist die Serie harmlos, markiere einen Eintrag der laufenden Serie als **Fehlalarm**. Die zusätzlichen Erinnerungen pausieren dann bis zum Ende dieser Serie, längstens 24 Stunden ab ihrem Beginn. Ändert sich der Takt oder der Kontext, wird neu geprüft. Auch ein Wechsel der Konfigurationsversion beginnt eine neue Auswertung.
+- Du kannst dein Urteil korrigieren. Ein **Bestätigter Sicherheitsvorfall** in der Serie hat Vorrang. Alte Bewertungen aus der Zeit vor Einführung der Mustererkennung bleiben im Archiv. Für neue Serien ist eine neue Bewertung erforderlich.
+- Kritische Ereignisse, Alarmwege und eigenständige Eskalationsregeln behalten ihre Versandlogik. Bei Web-Warnungen zeigt die Zentrale regelmäßige Schwellenüberschreitungen einer Website an. Der Versand folgt weiterhin den Web-Regeln.
+
 ## Modellvergleich und Qualität der lokalen KI
 
 Wähle unter **Sicherheitsvorfälle** den Punkt **Modellvergleich und Qualität der lokalen KI**. Beide Auswertungen verwenden die am Eingang gespeicherten Modellurteile und jeweils die letzte manuelle Bewertung. Die Filter der Ereignisliste ändern die Auswahl nicht. Ein Modellhinweis kann auch ohne Versand entstehen. Die Auswertung selbst löst kein Training aus.

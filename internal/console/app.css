@@ -2106,13 +2106,26 @@ label.profileRow:has(:checked) {
   padding: 4px 9px;
   border-radius: 6px;
 }
+#incidentPendingHelp,
 #incidentRetention,
 #incidentError {
   padding: 12px 22px;
   line-height: 1.65;
 }
+#incidentPendingHelp,
 #incidentRetention {
   background: #f8fafc;
+}
+#incidentPendingHelp:not([hidden]) + #incidentRetention {
+  padding-top: 0;
+}
+#incidentView {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  font-size: 13px;
+  cursor: pointer;
 }
 #incidentFeedbackSummary {
   display: flex;
@@ -2246,7 +2259,8 @@ details[open] > .incidentLine svg {
   color: var(--muted);
   font-size: 12px;
 }
-.incidentLine .incidentVerdict {
+.incidentLine .incidentVerdict,
+.incidentLine .incidentGroup {
   color: var(--blue);
   font-weight: 600;
 }
@@ -2420,6 +2434,7 @@ details[open] > .incidentLine svg {
 }
 @media (max-width: 730px) {
   #incidentFilters,
+  #incidentPendingHelp,
   #incidentRetention,
   #incidentFeedbackSummary,
   #incidentError,

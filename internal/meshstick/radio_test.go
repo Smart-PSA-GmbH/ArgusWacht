@@ -219,6 +219,9 @@ func TestNoPartialOrStaleValues(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), test.reason) || s.replies > 0 && s.cancel == nil {
 				t.Fatalf("%s: err=%v reads=%d", test.reason, err, s.replies)
 			}
+			if test.reason != "canceled" && Classify(err) != RadioFault {
+				t.Fatalf("radio diagnosis lost for %v", err)
+			}
 			if s.pins[len(s.pins)-1] != [2]byte{2, 1} {
 				t.Fatal("missing reset")
 			}

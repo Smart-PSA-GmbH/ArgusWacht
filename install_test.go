@@ -358,7 +358,7 @@ func TestInstallationServiceSources(t *testing.T) {
 	}
 }
 
-func TestMeshstickServiceOptIn(t *testing.T) {
+func TestMeshstickServiceAccess(t *testing.T) {
 	for _, role := range []string{"client", "server"} {
 		for _, on := range []bool{false, true} {
 			dir := t.TempDir()
@@ -366,11 +366,18 @@ func TestMeshstickServiceOptIn(t *testing.T) {
 			if err := c.serviceFiles(dir, "linux"); err != nil {
 				t.Fatal(err)
 			}
+			want := role == "server" || on
 			unit, err := os.ReadFile(filepath.Join(dir, "arguswacht.service"))
 			if err != nil || !bytes.Contains(unit, []byte("PrivateDevices=yes\n")) ||
-				bytes.Contains(unit, []byte("BindPaths=-/dev/bus/usb\n")) != on ||
-				bytes.Contains(unit, []byte("DeviceAllow=char-usb_device rw\n")) != on {
+				bytes.Contains(unit, []byte("BindPaths=-/dev/bus/usb\n")) != want ||
+				bytes.Contains(unit, []byte("DeviceAllow=char-usb_device rw\n")) != want ||
+				bytes.Contains(unit, []byte("SupplementaryGroups=meshstick-usb\n")) != want {
 				t.Fatalf("unexpected USB access for %s (requested %t): %s %v", role, on, unit, err)
+			}
+			for _, name := range []string{"setup-meshstick.sh", "70-arguswacht-meshstick.rules"} {
+				if _, err := os.Stat(filepath.Join(dir, name)); (err == nil) != want {
+					t.Fatalf("unexpected USB helper %s for %s (requested %t)", name, role, on)
+				}
 			}
 		}
 	}

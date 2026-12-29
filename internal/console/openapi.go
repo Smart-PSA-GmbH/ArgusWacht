@@ -154,13 +154,13 @@ func openAPIDocument() map[string]any {
 	server["responses"].(oas)["200"].(oas)["content"].(oas)["application/zip"] = oas{"schema": oas{"type": "string", "format": "binary"}}
 
 	list := get("incidents", all, "listIncidents", events, "Vorfälle durchsuchen",
-		"Neueste Einträge zuerst. alarm und messenger zeigen den GroupAlarm-Versand, local_alarm die Bereitstellung für die App. Nur die Risikostufe critical löst eine kritische App-Meldung aus. Jede Filteroption darf einmal vorkommen. Für die nächste Seite den positiven Wert next als before übergeben. Bei next gleich 0 ist das Ende erreicht.",
+		"Neueste Einträge zuerst. Das optionale Feld pattern beschreibt das erkannte Muster bei Eingang. Jedes Ereignis bleibt einzeln abrufbar. alarm und messenger zeigen den GroupAlarm-Versand, local_alarm die Bereitstellung für die App. Nur die Risikostufe critical löst eine kritische App-Meldung aus. Jede Filteroption darf einmal vorkommen. Für die nächste Seite den positiven Wert next als before übergeben. Bei next gleich 0 ist das Ende erreicht.",
 		"Incidents", "400")
 	list["parameters"] = append(list["parameters"].([]oas), oasIncidentFilters()...)
 	get("incidents/feedback", admin, "getFeedbackCounts", events, "Manuelle Bewertungen zählen",
 		"Zeigt die Verteilung der Bewertungen im gesamten lokalen Archiv.", "FeedbackCounts", "400")
 	post("incidents/feedback", admin, "setFeedback", events, "Vorfall bewerten",
-		"Sequenznummer und ID des Vorfalls sowie die letzte Bewertungsrevision senden. Für die erste Bewertung gilt Revision 0. Bei Konflikt den Eintrag neu laden.",
+		"Sequenznummer und ID des Vorfalls sowie die letzte Bewertungsrevision senden. Für die erste Bewertung gilt Revision 0. Bei Konflikt den Eintrag neu laden. false_positive kann Erinnerungen für dieselbe regelmäßige Messenger-Serie bis zu 24 Stunden ab Serienbeginn aussetzen.",
 		"FeedbackChange", "Feedback", 2048, "404", "409")
 	get("incidents/feedback/models", admin, "compareFeedbackModels", events, "Modellhinweise mit Bewertungen vergleichen",
 		"Vergleicht archivierte Modellhinweise mit den manuellen Bewertungen am Standort.", "Comparison", "400")

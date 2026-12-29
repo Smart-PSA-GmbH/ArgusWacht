@@ -9,6 +9,8 @@
 
 Die 30-tägige Lernphase beginnt mit dem ersten gültigen Ereignis eines eingeschalteten Servers. Maßgeblich ist die Uhr der Zentrale. Auch während der Lernphase gelten die Regeln für kritische Ereignisfolgen und Hinweise. Eine Pause der Überwachung stoppt die Datenerfassung. Die Kalendertage laufen weiter.
 
+**Lernphase, keine weiteren Auffälligkeiten** bedeutet, dass die Zentrale für diesen Eintrag keinen zusätzlichen Hinweis gefunden hat. Die [Erkennung regelmäßiger Warnungen](Sicherheitsvorfaelle.md#wiederkehrende-warnungen) beginnt bereits während der Lernphase und funktioniert auch bei Ereignissen ohne Konto.
+
 - Erfolgreiche Vorgänge mit geringem Risiko bilden Vorschläge. Jeder Vorschlag beschreibt einen Server, einen Dienst, Konto, Aktion, Bereich, Quellnetz, ein sechsstündiges UTC-Zeitfenster und gegebenenfalls Gerät oder MQTT-Client. Die Zentrale gruppiert IPv4-Adressen nach /24 und IPv6-Adressen nach /64. Ein Netz ist ein Vergleichsmerkmal. Für eine ausdrückliche Freigabe gilt immer das dort eingetragene Netz.
 - Fehlversuche, Sperren, unbestätigte MQTT-Publishes, Warnungen und Alarme fließen nicht in die Profile ein. Dasselbe gilt für Ereignisse, die beim Eingang mehr als 24 Stunden alt oder über fünf Minuten in der Zukunft sind. Ereignisfolgen und Freigaben werden weiterhin geprüft.
 - Nach 30 Tagen dienen wiederkehrende Muster mit Beobachtungen an mindestens drei verschiedenen UTC-Tagen automatisch als Vergleich. Der Monitor gewichtet die Zahl der Beobachtungstage je Muster bis maximal 30. Er vergleicht Quellnetz, Zeitfenster, Gerät oder Client sowie Aktion mit Bereich. Ein Merkmal unter fünf Prozent des Vergleichsgewichts gilt als ungewohnt. Die [Bewertung im Go-Code](../../internal/behavior/risk.go) zeigt die einzelnen Schwellen.
