@@ -58,7 +58,7 @@ func (c *Control) serviceView(name string) *RunningServices {
 			return nil
 		}
 		return &RunningServices{State: "docker", Time: at, Docker: docker,
-			Message: "Hinweise aus Docker-Ereignissen. Keine aktuelle Liste der Systemdienste."}
+			Message: "Hinweise aus Docker. Keine aktuelle Liste der Systemdienste."}
 	}
 	if !c.demo && v.State == "ok" && time.Since(v.Time) > inventoryLifetime {
 		v.State = "stale"
@@ -149,13 +149,17 @@ func (c *Control) ReportSSHServices(t Target, names []string, failed bool) bool 
 // certificate was replaced while a report was in flight.
 func (c *Control) ReportCollectorServices(name string, der []byte, names []string, failed bool) bool {
 	return c.reportServices(name, names, failed, func() bool {
-		if len(der) == 0 {
-			return false
-		}
-		if s, managed := c.current.Servers[name]; managed {
-			return s.Method == "collector" && bytes.Equal(s.Certificate, der)
-		}
-		_, ok := c.base[name]
-		return ok
+		return c.currentCollector(name, der)
 	})
+}
+
+func (c *Control) currentCollector(name string, der []byte) bool {
+	if len(der) == 0 {
+		return false
+	}
+	if s, managed := c.current.Servers[name]; managed {
+		return s.Method == "collector" && bytes.Equal(s.Certificate, der)
+	}
+	_, ok := c.base[name]
+	return ok
 }

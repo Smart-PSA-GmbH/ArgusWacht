@@ -9,13 +9,22 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"feuerwache.local/monitor/internal/services"
 )
 
 type webInventory struct {
 	docker map[string]map[uint64]dockerHint
+	// A broker process can predate both the first event and this connection.
+	brokers map[string]time.Time
 }
 
 func (c *Control) invalidateWebInventory() {
+	for host := range c.web.brokers {
+		if !c.enabled(host, "docker") {
+			delete(c.web.brokers, host)
+		}
+	}
 	for host, hints := range c.web.docker {
 		if !c.enabled(host, "docker") {
 			for _, hint := range hints {
@@ -38,6 +47,46 @@ type dockerHint struct {
 	at      time.Time
 	running bool
 	expiry  *time.Timer
+}
+
+// A sample only offers the MQTT reader. It cannot confirm readable broker
+// logs or arm a systemd outage, and it expires independently of the event log.
+func (c *Control) ReportSSHDockerMQTT(t Target, in SSHInput, running bool) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if in.Kind != "docker" || !in.Probe.IsZero() || !c.currentInput(t, in) {
+		return false
+	}
+	return c.recordDockerMQTT(t.Name, running)
+}
+
+func (c *Control) ReportCollectorDockerMQTT(name string, der []byte) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.currentCollector(name, der) && c.recordDockerMQTT(name, true)
+}
+
+func (c *Control) recordDockerMQTT(host string, running bool) bool {
+	if c.demo || c.hosts[host].Platform != "linux" || !c.enabled(host, "docker") {
+		return false
+	}
+	if !running {
+		delete(c.web.brokers, host)
+		// Only a complete CLI inventory supplies negative evidence. Retire
+		// older broker hints if a stop event was lost during disconnection.
+		for key, hint := range c.web.docker[host] {
+			if hint.service == "mqtt" && hint.running {
+				hint.running = false
+				c.web.docker[host][key] = hint
+			}
+		}
+		return true
+	}
+	if c.web.brokers == nil {
+		c.web.brokers = make(map[string]time.Time)
+	}
+	c.web.brokers[host] = time.Now().UTC()
+	return true
 }
 
 // ObserveDocker consumes existing authorized lifecycle events. Keep only a
@@ -66,12 +115,20 @@ func (c *Control) ObserveDocker(host, name, action string, at time.Time) {
 	case "apache", "apache2", "httpd":
 		service = "apache"
 	default:
-		return
+		if !services.DockerBrokerName(unit) {
+			return
+		}
+		service = "mqtt"
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.demo || !c.enabled(host, "docker") {
 		return
+	}
+	if service == "mqtt" && !running && !at.Before(c.web.brokers[host]) {
+		// Invalidate the aggregate hint until the next sample. Individual
+		// running replicas still have their own lifecycle observations.
+		delete(c.web.brokers, host)
 	}
 	if c.web.docker == nil {
 		c.web.docker = make(map[string]map[uint64]dockerHint)
@@ -109,6 +166,10 @@ func (c *Control) ObserveDocker(host, name, action string, at time.Time) {
 func (c *Control) dockerHints(host string, now time.Time) ([]string, time.Time) {
 	var result []string
 	var latest time.Time
+	if at := c.web.brokers[host]; !at.IsZero() && now.Sub(at) < inventoryLifetime {
+		result = append(result, "mqtt")
+		latest = at
+	}
 	for _, h := range c.web.docker[host] {
 		if !h.running || now.Sub(h.at) >= dockerHintLifetime {
 			continue

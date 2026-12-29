@@ -1082,6 +1082,74 @@ pre {
 #sshAuthLabel {
   margin-bottom: 16px;
 }
+.sshSetup {
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  background: #f5f9fe;
+  border: 1px solid #d5e2f0;
+  border-radius: 10px;
+  font-size: 13px;
+}
+.sshSetup summary {
+  cursor: pointer;
+  color: #193b60;
+  font-weight: 650;
+}
+.sshSetup summary + p {
+  margin-top: 10px;
+}
+.sshSetup ol {
+  padding-left: 20px;
+  margin: 10px 0 14px;
+}
+.sshSetup ol li {
+  margin: 5px 0;
+  font-size: 13px;
+  color: var(--ink);
+}
+.sshSetupChoices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 6px 0 12px;
+}
+#serverForm .sshSetupChoices label,
+.sshSetupChoices label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.sshSetupChoices input[type=checkbox] {
+  appearance: auto;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  padding: 0;
+  accent-color: #193b60;
+}
+.sshSetup textarea {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  resize: vertical;
+  margin-bottom: 10px;
+  border-radius: 7px;
+  border: 1px solid #d5e2f0;
+  padding: 10px;
+  color: #193b60;
+  background: white;
+  font: 12px/1.5 ui-monospace, Menlo, monospace;
+  white-space: pre;
+  overflow: auto;
+}
+.sshSetupStatus {
+  margin-top: 7px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
 #serverForm select {
   display: block;
   width: 100%;

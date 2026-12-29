@@ -230,6 +230,7 @@ func watchInputs(ctx context.Context, cfg *control.Control, t control.Target, pa
 			names, err := services.Remote(ctx, t.Platform, execute)
 			if ctx.Err() == nil {
 				cfg.ReportSSHServices(t, names, err != nil)
+				probeDockerMQTT(ctx, cfg, t, readers, execute)
 			}
 		}
 		if backlog {
@@ -244,4 +245,22 @@ func watchInputs(ctx context.Context, cfg *control.Control, t control.Target, pa
 		}
 	}
 	return ctx.Err()
+}
+
+// Check even if the Docker log is not installed yet. Only use the Docker
+// CLI when this active reader already has a working CLI event stream.
+func probeDockerMQTT(ctx context.Context, cfg *control.Control, t control.Target, readers map[control.SSHInput]*inputReader, execute executeCommand) {
+	if t.Platform != "linux" {
+		return
+	}
+	for in, r := range readers {
+		if in.Kind != "docker" || !in.Probe.IsZero() || !cfg.Reading(t, in) {
+			continue
+		}
+		running, known := services.RemoteDockerMQTT(ctx, execute, r.dockerCLI && r.failure == "")
+		if known && ctx.Err() == nil {
+			cfg.ReportSSHDockerMQTT(t, in, running)
+		}
+		return
+	}
 }

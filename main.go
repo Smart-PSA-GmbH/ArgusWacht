@@ -294,6 +294,7 @@ func runCommand(ctx context.Context, args []string, out io.Writer, installed *in
 		return nil
 	}
 	var learning console.Learning
+	learning.DockerRotation = dockerRotate
 	var tlsConfig *tls.Config
 	if !isDemo {
 		tlsConfig, err = identity.Server(dir)

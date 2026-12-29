@@ -15,7 +15,71 @@ import (
 
 	"feuerwache.local/monitor/internal/control"
 	"feuerwache.local/monitor/internal/event"
+	"feuerwache.local/monitor/internal/policy"
+	"golang.org/x/crypto/ssh"
 )
+
+func TestDockerBrokerDiscoveryWithoutLogAccess(t *testing.T) {
+	cfg, err := control.Open("", nil, "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg := control.Registration{
+		Host:   policy.Host{Name: "edge", Platform: "linux", Allow: []policy.Grant{}},
+		Method: "ssh", Address: "10.1.2.3", Port: 22, Account: "reader",
+		Fingerprint: ssh.FingerprintSHA256(testSigner(t).PublicKey()),
+	}
+	change := func(op, source string) {
+		t.Helper()
+		if _, err := cfg.Configure(control.ServerChange{Revision: cfg.View().Revision, Operation: op, Server: reg, Source: source}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	change("create", "")
+	if err := cfg.Update(control.Patch{Revision: cfg.View().Revision, Disabled: &[]string{}}); err != nil {
+		t.Fatal(err)
+	}
+	target := cfg.Targets()[reg.Name]
+	if _, err := cfg.ReportSSH(target, false, "online", "ok"); err != nil || !cfg.ReportSSHServices(target, []string{"docker.service"}, false) {
+		t.Fatal("unavailable SSH inventory", err)
+	}
+	readers := func() map[control.SSHInput]*inputReader {
+		result := make(map[control.SSHInput]*inputReader)
+		for _, in := range cfg.SSHInputs(target) {
+			result[in] = &inputReader{in: in, failure: "unreadable"}
+		}
+		return result
+	}
+	queries := 0
+	execute := func(ctx context.Context, cmd string) ([]byte, error) {
+		queries++
+		if strings.Contains(cmd, "sudo") || strings.Contains(cmd, "/usr/bin/docker ") || !strings.Contains(cmd, "/usr/bin/ps -ww -C mosquitto") {
+			t.Fatal("discovery requested privileges or used an unexpected command")
+		}
+		return []byte("1\n"), nil
+	}
+	change("probe_source", "docker")
+	probeDockerMQTT(t.Context(), cfg, target, readers(), execute)
+	if queries != 0 {
+		t.Fatal("one-shot log probe performed discovery")
+	}
+	change("enable_source", "docker")
+	active := readers()
+	probeDockerMQTT(t.Context(), cfg, target, active, execute)
+	v := cfg.Servers()[0].RunningServices
+	if queries != 1 || v == nil || len(v.Docker) != 1 || v.Docker[0] != "mqtt" || cfg.Enabled(reg.Name, "mqtt") {
+		t.Fatal("broker not offered as optional reader", v)
+	}
+	change("probe_source", "mqtt")
+	off := []string{"edge/docker"}
+	if err := cfg.Update(control.Patch{Revision: cfg.View().Revision, Disabled: &off}); err != nil {
+		t.Fatal(err)
+	}
+	probeDockerMQTT(t.Context(), cfg, target, active, execute)
+	if queries != 1 || len(cfg.Servers()[0].RunningServices.Docker) > 0 {
+		t.Fatal("stale worker ran after deactivation")
+	}
+}
 
 func TestDockerProbeHasNoSideEffects(t *testing.T) {
 	saved := filepath.Join(t.TempDir(), "existing")
