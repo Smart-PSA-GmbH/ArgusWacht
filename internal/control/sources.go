@@ -180,8 +180,9 @@ func (c *Control) changeSource(change ServerChange, s managed) error {
 	if s.Method == "ssh" && c.connections[s.Name].State != "online" {
 		return errors.New("Für die Abfrage muss die SSH-Verbindung aktiv sein")
 	}
-	found := false
-	if services := c.serviceView(s.Name); services != nil && services.State == "ok" {
+	services := c.serviceView(s.Name)
+	found := kind == "mqtt" && services != nil && slices.Contains(services.Docker, "mqtt")
+	if services != nil && services.State == "ok" {
 		for _, id := range detectedSources(s.Platform, services.Names) {
 			if id == kind {
 				found = true

@@ -18,6 +18,42 @@ Bei ausgeschalteter Überwachung nach der Einrichtung unter **Server → Einrich
 
 Das Lesekonto erhält durch die Einrichtung keine automatische Freigabe. Die eigene SSH-Anmeldung kann im überwachten Protokoll auftauchen. Im Vorschaumodus prüfen und nur für den passenden Dienst und die tatsächliche Quelladresse der Zentrale freigeben.
 
+## Neues SSH-Lesekonto per Skript
+
+Unter **Server → Server hinzufügen → Linux → Direktzugriff über SSH** die Anmeldung wählen. **Neues SSH-Lesekonto einrichten · Linux** öffnen und einen freien Kontonamen wie `svc_monitor` einsetzen. Der Assistent ist für Ubuntu und Debian mit systemd und eingerichtetem OpenSSH-Server gedacht. Bestehende Konten können direkt eingetragen werden.
+
+1. Nur die benötigten Zusatzquellen auswählen. Die Vorschau prüfen und **Skript kopieren** wählen. Das Skript als Administrator im Terminal des **Linux-Zielservers** einfügen. Die Zentrale führt es nicht selbst aus. Der einmalige Aufruf mit `sudo` legt ein eigenes Konto mit Lesezugriff auf das **gesamte Systemjournal** an. Es erhält keine sudo-Freigabe. Bei einem vorhandenen Konto, einer gleichnamigen Gruppe oder einem vorhandenen Home-Verzeichnis bricht das Skript ab.
+2. **Mit Passwort** das neue Passwort im Terminal zweimal verdeckt eingeben und im Formular hinterlegen. Nach dem Speichern unter **Einrichten → Serveridentität prüfen** den Fingerabdruck mit der Terminalausgabe vergleichen. Nur bei Übereinstimmung bestätigen. Die SSH-Passwortanmeldung muss am Ziel bereits erlaubt sein. Die Zwischenablage enthält kein Passwort.
+3. **Mit Schlüssel** den angezeigten SHA256-Wert im Formular eintragen und speichern. Unter **Einrichten → Anmeldeschlüssel kopieren** die öffentliche Schlüsselzeile holen und in das wartende Terminal einfügen. Alternativ nach dem Speichern das Skript direkt unter **Einrichten** mit dem öffentlichen Schlüssel kopieren. Nur eine Variante ausführen.
+4. Bei ausgeschalteter Überwachung **SSH-Zugang testen**, anschließend den Server einschalten und die [Leserechte je Quelle prüfen](Dienste.md).
+
+**Optionale Quellen** sind anfangs ausgeschaltet. Für Nginx, Apache und Mosquitto benötigt der Zielserver das Paket `acl`. Der Assistent gibt nur vorhandene Dateien an den [festen Lesepfaden](Dienste.md#feste-lesepfade) frei. Die Rechte nach der Logrotation erneut prüfen. Für einen neuen [Docker-Export](Dienste.md#docker-mit-einem-lesekonto) braucht der Host die lokale Docker Engine und `logrotate`. Der Exportdienst läuft als root. Die Datei und die Rotation verwenden die eigene Gruppe des neuen Kontos. Vorhandene Exporte bleiben bestehen.
+
+Bricht die Einrichtung nach dem Anlegen des Kontos ab, den gemeldeten Schritt gezielt prüfen und abschließen. Ein erneuter Skriptaufruf überschreibt das Konto nicht.
+
+## Systemjournal unter Ubuntu
+
+Für den Direktzugriff braucht der Zielserver keinen ArgusWacht-Client. Die Zentrale ruft `journalctl` mit dem gespeicherten SSH-Konto **ohne sudo** auf. Auch ein Konto, das `sudo` verwenden darf, kann dabei an fehlenden Leserechten scheitern.
+
+Auf dem **Zielserver** mit diesem SSH-Konto anmelden. Die Prüfung zeigt keine Journalinhalte an.
+
+```sh
+id -un
+id -nG
+/usr/bin/journalctl --system --no-pager --output=json --output-fields=_UID --lines=1 |
+  grep -q '"__CURSOR"' && echo 'Systemprotokoll lesbar'
+```
+
+Fehlen die Rechte, darf die Administration das Konto nur dann in `systemd-journal` aufnehmen, wenn es das **gesamte Systemjournal** lesen darf. In allen Beispielen `svc_monitor` durch den hinterlegten SSH-Benutzernamen ersetzen.
+
+```sh
+sudo usermod -aG systemd-journal svc_monitor
+```
+
+Nach jeder Gruppenänderung eine **neue SSH-Verbindung** aufbauen. Zum Nachprüfen neu anmelden und den ersten Block wiederholen. In der Zentrale die Überwachung dieses Servers ausschalten, unter **Server → Einrichten → SSH-Zugang testen** auf **Systemprotokoll lesbar** prüfen und die Überwachung wieder einschalten. Ein Serverneustart ist dafür nicht nötig.
+
+Der Test prüft nur das Systemprotokoll. Für [Docker](Dienste.md#docker-mit-einem-lesekonto) und [Nginx](Dienste.md#nginx-leserechte-unter-ubuntu) die Leserechte separat einrichten und bei bestehender SSH-Verbindung je ausgeschalteter Quelle **Leserechte prüfen** wählen.
+
 ## Linux mit Benutzername und Passwort
 
 1. Unter **Server → Server hinzufügen** die Optionen **Linux**, **Direktzugriff über SSH** und **Benutzername und Passwort** wählen. Das Lesekonto muss sich bereits über die SSH-Methode `password` anmelden können. Interaktive Rückfragen und Einmalcodes kann der Dienst nicht beantworten.

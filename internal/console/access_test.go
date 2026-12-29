@@ -105,6 +105,7 @@ func TestBrowserLoginAndOrigin(t *testing.T) {
 	site.check(nil, "GET", "/login.js", "", 200)
 	site.check(nil, "GET", "/login.css", "", 200)
 	site.check(nil, "GET", "/app.js", "", 401)
+	site.check(nil, "GET", "/ssh-setup.json", "", 401)
 	for _, path := range []string{"/api/state", "/api/users", "/api/settings"} {
 		site.check(nil, "GET", path, "", 401)
 	}
@@ -161,6 +162,9 @@ func TestUserRolesAndRevocation(t *testing.T) {
 	}
 	site.log.Info("Alarmprobe", "payload", map[string]string{"value": "secret-preview"})
 	viewer, admin := site.login("viewer1"), site.login("admin1")
+	site.check(viewer, "GET", "/ssh-setup.json", "", 403)
+	site.check(admin, "GET", "/ssh-setup.json", "", 200)
+	site.check(owner, "GET", "/ssh-setup.json", "", 200)
 	for _, cookie := range []*http.Cookie{viewer, admin} {
 		site.check(cookie, "POST", "/api/users", `{"operation":"disable","username":"admin1"}`, 403)
 		if strings.Contains(site.check(cookie, "GET", "/api/users", "", 200).Body.String(), "Leitung") {

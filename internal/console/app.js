@@ -689,6 +689,14 @@ const webTransfer = (h) => h.method === 'ssh'
   : 'Der Client wertet die Dateien vor Ort aus. Bei auffälligen Anfragen meldet er auch die Quell-IP an die Zentrale.';
 const webPrivacy = 'Die Zentrale gleicht die Quell-IP bis zu zehn Minuten im Arbeitsspeicher ab. Webereignisse werden ohne IP-Adressen, Benutzernamen und URLs archiviert.';
 const sourceEnabled = (h, id) => h.services.includes(id) && checked(h.name, id);
+const dockerBroker = (h) => h.running_services?.docker?.includes('mqtt');
+function handbookLink(page, title) {
+  const link = node('a', 'textAction', title + ' im GitHub-Wiki');
+  link.href = 'https://github.com/Smart-PSA-GmbH/ArgusWacht/wiki/' + page;
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  return link;
+}
 const managedDocker = (h) => h.managed && h.enrolled && h.platform === 'linux' && h.method === 'collector' &&
   !state.config.demo && !viewer();
 const dockerReports = {
@@ -768,7 +776,7 @@ function sourceState(h, id) {
     case 'checking':
       return ['waiting', prefix + 'Prüfung läuft', detail];
     case 'error':
-      return ['error', prefix + 'Fehler', detail];
+      return ['error', prefix + 'Fehler', enabled ? detail : 'Letzter Lesetest · ' + detail];
     case 'stale':
       return ['partial', prefix + 'Veraltet', detail];
     case 'ready':
@@ -965,6 +973,10 @@ function sourceRow(h, id, names) {
   title.append(node('strong', '', service(id)), badge);
   body.append(title);
   if (names.length) body.append(node('div', 'sourceUnits', names.join(', ')));
+  if (id === 'mqtt' && dockerBroker(h)) {
+    row.dataset.search += ' docker broker mosquitto';
+    body.append(node('div', 'minor', 'MQTT-Broker in Docker erkannt. Für Anmeldungen und Topic-Zugriffe braucht ArgusWacht zusätzlich das Brokerprotokoll.'));
+  }
   if (webSources.includes(id)) {
     const path = h.platform === 'windows'
       ? 'C:\\ProgramData\\ArgusWacht\\' + id + '\\'
@@ -984,6 +996,9 @@ function sourceRow(h, id, names) {
     );
     if (h.method === 'collector')
       help.append(node('p', '', 'Beim Client „' + id + '“ ausdrücklich auswählen. „auto“ lässt Webprotokolle aus. Der Ausfallalarm braucht zusätzlich „native“ und mindestens eine aktive Systemanmeldung zur Dienstabfrage.'));
+    if (h.method === 'ssh' && h.platform === 'linux' && id === 'nginx')
+      help.append(node('p', '', 'Das SSH-Konto muss beide Dateien auch nach der Logrotation ohne sudo öffnen können.'),
+        handbookLink('Dienste#nginx-leserechte-unter-ubuntu', 'Nginx-Leserechte'));
     body.append(help);
   }
   if (id === 'docker')
@@ -998,16 +1013,21 @@ function sourceRow(h, id, names) {
     download.href = '/downloads/arguswacht-docker-events.service';
     download.download = 'arguswacht-docker-events.service';
     help.append(node('summary', '', 'Docker ohne zusätzliche Kontorechte einrichten'),
-      node('p', '', 'Die IT kann Docker-Ereignisse mit einem eigenen privilegierten Exportdienst nach /var/log/arguswacht/docker.jsonl schreiben. Der Monitor braucht nur Leserechte auf diese Datei. Die Anleitung zur Installation und Logrotation steht in der README.'),
+      node('p', '', 'Ein separater Dienst auf dem Docker-Host schreibt Ereignisse nach /var/log/arguswacht/docker.jsonl. Das Lesekonto braucht nur Lesezugriff auf diese Datei.'),
       download);
     if (h.method === 'ssh')
-      help.append(node('p', '', 'Fehlt die Exportdatei, versucht die Zentrale die lokale Docker-CLI mit den vorhandenen Rechten. Die Docker-Gruppe gewährt weitreichende Systemrechte.'));
+      help.append(node('p', '', 'Bei SSH ohne Client den Export einmal auf dem Zielserver einrichten. Fehlt die Datei, versucht ArgusWacht dort die Docker-CLI mit den vorhandenen Rechten. Das SSH-Konto dafür nicht in die Docker-Gruppe aufnehmen.'));
     else
       help.append(node('p', '', 'Bei lokaler Docker Engine und gewählter Docker-Quelle richtet der Linux-Dienstassistent den Export ein und startet ihn. Fehlende Hilfspakete wie acl und logrotate installiert er über APT oder DNF. Bei einem vorhandenen Export prüfe, ob arguswacht-docker-events.service läuft.'));
+    help.append(handbookLink('Dienste#docker-mit-einem-lesekonto', 'Einrichtung und Logrotation'));
     body.append(help);
   }
-  if (id === 'mqtt' && h.method === 'ssh')
-    body.append(node('div', 'minor', 'Über SSH wird das Mosquitto-Protokoll gelesen. Für andere Broker den lokalen Sammler mit MQTT-Auditdaten verwenden.'));
+  if (id === 'mqtt' && h.method === 'ssh') {
+    const path = h.platform === 'linux' ? ' unter /var/log/mosquitto/mosquitto.log' : '';
+    body.append(node('div', 'minor', 'Das SSH-Konto muss das Mosquitto-Protokoll' + path + ' auf dem Host lesen können. Für andere Broker den lokalen Sammler mit MQTT-Auditdaten verwenden.'));
+  }
+  if (id === 'mqtt' && dockerBroker(h))
+    body.append(handbookLink('MQTT-Docker-Kubernetes#mqtt-broker-in-docker', 'Brokerprotokoll einrichten'));
   if (id === 'kubernetes' || id === 'keycloak')
     body.append(node('div', 'minor', 'Ein laufender Ereignisexport ist erforderlich.'));
   if (!configured && !h.managed) body.append(node('div', 'minor', 'In policy.json einrichten.'));
@@ -1074,6 +1094,7 @@ function updateServicePanel(panel, h, outages) {
     serviceSnapshots.set(panel, signature);
     const groups = new Map(h.services.map((id) => [id, []]));
     if (managedDocker(h) && !groups.has('docker')) groups.set('docker', []);
+    if (dockerBroker(h) && !groups.has('mqtt')) groups.set('mqtt', []);
     for (const id of webSources) {
       if (!groups.has(id) && (h.managed || data?.docker?.includes(id))) groups.set(id, []);
     }
@@ -1108,7 +1129,7 @@ function updateServicePanel(panel, h, outages) {
     if (id === 'docker' && managedDocker(h)) showDockerReport(row.querySelector('.dockerGuide'), h);
     const probe = row.querySelector('button');
     const checking = ssh && h.source_status?.[id]?.state === 'checking';
-    const manual = webSources.includes(id) || (id === 'docker' && managedDocker(h));
+    const manual = webSources.includes(id) || (id === 'docker' && managedDocker(h)) || (id === 'mqtt' && dockerBroker(h));
     if (probe) {
       probe.disabled = !enabled || h.connection?.state !== 'online' || checking || (!configured && !manual && data?.state !== 'ok');
       if (configured) row.querySelector('.switch').disabled = !active(h.name) || !!sshSetup(h) || checking;
@@ -2814,6 +2835,138 @@ const actionsByService = {
 const win = () => $('platform').value === 'windows';
 const direct = () => $('method').value === 'ssh';
 const passwordLogin = () => direct() && !win() && $('sshAuth').value === 'password';
+
+let sshTemplates;
+function sshSetupScript(templates, {account, passwordMode, key, fingerprint}, selected) {
+  // Only allow single, validated tokens in the shell template. The SSH
+  // password, target address and display name never enter this function.
+  if (!/^[a-z_][a-z0-9_.-]{0,31}$/.test(account) || account === 'root')
+    throw Error('Neues Dienstkonto eintragen, z. B. svc_monitor. Maximal 32 Zeichen, kein root.');
+  if (key && !/^ssh-ed25519 [A-Za-z0-9+/]{68}$/.test(key))
+    throw Error('Öffentlichen Anmeldeschlüssel prüfen.');
+  if (fingerprint && !/^SHA256:[A-Za-z0-9+/]{43}$/.test(fingerprint))
+    throw Error('Beim Fingerabdruck nur den SHA256-Wert eintragen.');
+  const paths = {
+    nginx: '/var/log/nginx/access.log /var/log/nginx/error.log',
+    apache: '/var/log/apache2/access.log /var/log/apache2/error.log',
+    mqtt: '/var/log/mosquitto/mosquitto.log',
+  };
+  const logs = Object.keys(paths).filter((name) => selected.includes(name)).map((name) => paths[name]);
+  const checks = [], extras = [];
+  if (selected.includes('docker')) {
+    if (!templates.checks || !templates.docker) throw Error('Docker-Vorlagen fehlen.');
+    checks.push(templates.checks);
+    extras.push(templates.docker);
+  }
+  if (logs.length) {
+    checks.push("command -v setfacl >/dev/null || fail 'Auf dem Zielserver zuerst sudo apt install acl ausführen.'");
+    extras.push(templates.logs.replace('@LOGS@', logs.join(' ')));
+  }
+  return templates.account
+    .replace('@CHECKS@', () => checks.join('\n'))
+    .replace('@EXTRAS@', () => extras.join('\n'))
+    .replaceAll('@ACCOUNT@', account)
+    .replace('@LOGIN@', passwordMode ? 'password' : 'key')
+    .replace('@KEY@', key)
+    .replace('@FINGERPRINT@', fingerprint).trimEnd();
+}
+
+function linuxSetupPanel(saved) {
+  const box = node('details', 'sshSetup');
+  const passwordMode = saved ? saved.ssh_auth === 'password' : passwordLogin();
+  const key = saved?.public_key || '';
+  const options = node('div', 'sshSetupChoices');
+  const status = node('div', 'sshSetupStatus');
+  status.setAttribute('role', 'status');
+  const preview = node('textarea');
+  preview.readOnly = true;
+  preview.spellcheck = false;
+  preview.rows = 7;
+  preview.setAttribute('aria-label', 'Skript für das Linux-Dienstkonto');
+  const copy = actionButton('Skript kopieren', async () => {
+    if (!update()) return;
+    const script = preview.value;
+    try {
+      await navigator.clipboard.writeText(script);
+      if (preview.value === script) status.textContent = 'Kopiert. Auf dem Linux-Zielserver ins Terminal einfügen.';
+    } catch {
+      preview.focus();
+      preview.select();
+      status.textContent = 'Skript markiert. Mit ⌘C oder Strg+C kopieren.';
+    }
+  }, 'primary');
+  copy.disabled = true;
+  const choices = new Map();
+  for (const [id, label] of [['docker', 'Docker-Export'], ['nginx', 'Nginx'], ['apache', 'Apache'], ['mqtt', 'Mosquitto']]) {
+    const field = node('input');
+    field.type = 'checkbox';
+    field.onchange = update;
+    choices.set(id, field);
+    const item = node('label');
+    item.append(field, label);
+    options.append(item);
+  }
+  const notes = node('div', 'sshSetupNotes');
+  const steps = node('ol');
+  steps.append(
+    node('li', '', 'Skript prüfen und als Administrator auf dem Linux-Zielserver mit sudo ausführen.'),
+    node('li', '', passwordMode
+      ? 'Neues Passwort im Terminal verdeckt eingeben und in ArgusWacht verwenden. Die SSH-Passwortanmeldung muss bereits erlaubt sein.'
+      : key ? 'Das Skript hinterlegt den öffentlichen Anmeldeschlüssel für dieses Konto.'
+        : 'Angezeigten SHA256-Wert hier eintragen, Server speichern und unter „Einrichten“ den Anmeldeschlüssel kopieren. Im wartenden Terminal einfügen.'),
+    node('li', '', passwordMode
+      ? 'Unter „Einrichten“ den Fingerabdruck mit der Terminalausgabe vergleichen, bestätigen und den SSH-Zugang testen.'
+      : 'Unter „Einrichten“ den SSH-Zugang testen. Danach die gewünschten Quellen einschalten.'),
+  );
+  const suggest = actionButton('svc_monitor einsetzen', () => {
+    $('account').value = 'svc_monitor';
+    $('account').dispatchEvent(new Event('input'));
+  });
+  box.append(node('summary', '', 'Neues SSH-Lesekonto einrichten · Linux'),
+    node('p', '', 'Für Ubuntu und Debian mit systemd. Das neue Konto darf das gesamte Systemjournal lesen. Bestehende Konten bleiben unverändert.'),
+    suggest, steps, node('strong', '', 'Zusätzlich vorbereiten (optional)'), options, notes,
+    preview, copy, status);
+  function update() {
+    const account = saved ? saved.account : $('account').value.trim();
+    const fingerprint = saved ? saved.fingerprint || '' : passwordMode ? '' : $('fingerprint').value.trim();
+    suggest.hidden = !!account;
+    const selected = [...choices].filter(([, input]) => input.checked).map(([id]) => id);
+    notes.replaceChildren();
+    if (selected.includes('docker'))
+      notes.append(node('p', '', 'Installiert und startet einen eigenen Exportdienst mit Root-Rechten und Logrotation. Nur für neue Exporte mit Docker Engine und logrotate. Das Lesekonto erhält keinen Docker-Zugriff.'));
+    if (selected.some(id => id !== 'docker'))
+      notes.append(node('p', '', 'Benötigt das Paket acl. Nur vorhandene Protokolldateien auf dem Host werden freigegeben. Rechte nach der Logrotation prüfen.'));
+    copy.disabled = true;
+    preview.hidden = true;
+    preview.value = '';
+    if (!sshTemplates || !box.open) return false;
+    try {
+      preview.value = sshSetupScript(sshTemplates, {account, passwordMode, key, fingerprint}, selected);
+      preview.hidden = copy.disabled = false;
+      status.textContent = 'Neues Konto · ' + account + ' · ' + (passwordMode ? 'Passwort wird im Terminal gesetzt' : 'SSH-Schlüssel');
+      return true;
+    } catch (error) {
+      status.textContent = error.message;
+      return false;
+    }
+  }
+  box.ontoggle = async () => {
+    if (box.open && !sshTemplates) {
+      status.textContent = 'Skript wird geladen …';
+      try {
+        sshTemplates = await request('/ssh-setup.json');
+      } catch {
+        status.textContent = 'Skript konnte nicht geladen werden. Zum erneuten Laden schließen und öffnen.';
+        return;
+      }
+    }
+    update();
+  };
+  box.addEventListener('setupchange', update);
+  update();
+  return box;
+}
+
 const sameSSHTarget = () =>
   editing?.method === 'ssh' &&
   editing.address === $('address').value.trim() &&
@@ -2868,6 +3021,9 @@ function serverFields() {
         ? 'Windows benötigt OpenSSH Server mit cmd.exe und Leserechte für das Sicherheitsprotokoll.'
         : 'Das Konto benötigt SSH-Zugriff und Leserechte im systemd-Journal.') +
       ' Die Zentrale erzeugt einen eigenen Schlüssel für diesen Server.';
+  const setup = $('sshSetupSlot');
+  setup.replaceChildren();
+  if (direct() && !win() && !demo && !viewer()) setup.append(linuxSetupPanel());
   passwordFields();
   $('fingerprint').disabled = $('fingerprintLabel').hidden = usePassword;
   $('fingerprintHelp').hidden = $('fingerprintCommand').hidden = usePassword;
@@ -4032,15 +4188,20 @@ function accessList() {
             : 'Ohne Freigaben gilt jede erfolgreiche Anmeldung als Verstoß.',
       ),
     );
+    if (!demo && isSSH && h.platform === 'linux' && h.public_key && !active(h.name))
+      info.append(linuxSetupPanel(h));
     const controls = node('div', 'actions');
     if (canTestSSH(h)) {
       info.append(
         node(
           'p',
           '',
-          'Der Test prüft einmalig die SSH-Anmeldung und die Leserechte für das Systemprotokoll. Die Überwachung bleibt aus.',
+          'Der Test prüft einmalig die SSH-Anmeldung und das Systemprotokoll. Die Überwachung bleibt aus. Für Docker, MQTT und Webserver prüfst du die Leserechte anschließend je Quelle.',
         ),
       );
+      if (h.platform === 'linux')
+        info.append(node('p', '', 'ArgusWacht liest das Systemjournal ohne sudo. Nach Gruppenänderungen eine neue SSH-Verbindung aufbauen.'),
+          handbookLink('SSH#systemjournal-unter-ubuntu', 'Journalzugriff unter Ubuntu'));
       controls.append(actionButton('SSH-Zugang testen', () => testSSH(h.name), 'primary sshTest'));
     }
     controls.append(
@@ -4085,10 +4246,14 @@ $('publicSSH').onchange = () => {
   $('fingerprint').value = '';
   serverFields();
 };
-for (const id of ['account', 'address', 'sshPort']) {
+for (const id of ['account', 'address', 'sshPort', 'fingerprint']) {
   $(id).oninput = () => {
-    $('sshPassword').value = '';
-    passwordFields();
+    if (id !== 'fingerprint') {
+      $('sshPassword').value = '';
+      passwordFields();
+    }
+    if (id === 'account' || id === 'fingerprint')
+      $('sshSetupSlot').firstElementChild?.dispatchEvent(new Event('setupchange'));
   };
 }
 for (const id of [

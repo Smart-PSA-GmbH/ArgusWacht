@@ -5,6 +5,20 @@
 
 Unter **Server → Server hinzufügen → Lokaler Sammler mit Zertifikat** die gewünschten Quellen auswählen. Alle drei lassen sich in der **Übersicht** getrennt schalten. Der [Beispielserver portal-01](../../examples/policy.json) zeigt passende Freigaben. Die entsprechenden SSH-Quellen lassen sich bei [erkannten Diensten](Dienste.md) einzeln einschalten. Alle folgenden Befehle laufen dort, wo die vertrauenswürdige Ereignisquelle verfügbar ist. Der Monitor benötigt keine offene Docker-, Kubernetes- oder MQTT-Schnittstelle im LAN.
 
+## MQTT-Broker in Docker
+
+Bei eingeschalteter **Docker**-Quelle erscheint ein erkannter Broker unter **Server → Einrichten → MQTT**, auch wenn auf dem Host kein eigener Mosquitto-Systemdienst läuft. Ein Beispiel ist der Compose-Dienst `mqtt-broker` im Container `portal-mqtt-broker-1` mit dem Image `eclipse-mosquitto:2.0.22`.
+
+- **Schon laufende Container unter Linux** erkennt ArgusWacht am Prozess `mosquitto` in einer Docker-Kontrollgruppe. Die Zentrale prüft das über SSH etwa einmal pro Minute. Ein Linux-Client meldet den Treffer beim nächsten Kontakt der Docker-Quelle. Dafür müssen `ps` und `awk` verfügbar und die Prozessinformationen für das Lesekonto sichtbar sein. Die Prüfung funktioniert unabhängig von der Lesbarkeit der Docker-Ereignisdatei.
+- **Bei vorhandener Docker-CLI-Verbindung über SSH** prüft die Zentrale laufende Container anhand von Image und Name. Bekannte Broker sind beispielsweise Mosquitto, EMQX, HiveMQ und VerneMQ. Die Bestandsprüfung übermittelt nur das Ergebnis. Zusätzliche Docker-Rechte sind dafür nicht vorgesehen.
+- **Docker-Ereignisse** liefern auf Linux und Windows weitere Hinweise über den Containernamen. Start, Neustart und Fortsetzen zählen je Instanz. Stopp, Beenden, Entfernen oder Pausieren nehmen den Hinweis zurück. Ohne neue Bestätigung verfallen Hinweise aus der Bestandsprüfung nach 150 Sekunden und aus Ereignissen nach 24 Stunden.
+
+**MQTT-Broker in Docker erkannt** bietet die Quelle zur Auswahl an. Das ist kein Verbindungstest zum Broker. Die Erkennung abonniert keine Topics, schaltet keine Protokolle ein und löst selbst keinen Ausfallalarm aus.
+
+Für Mosquitto unter Linux das [Brokerprotokoll](#mqtt-mit-mosquitto) auf dem Host als reguläre Datei unter `/var/log/mosquitto/mosquitto.log` bereitstellen. Bei einem Container dafür den vorhandenen Protokollordner über einen Bind-Mount auf dem Host zugänglich machen. Nur in die Standardausgabe des Containers geschriebene Meldungen reichen dafür nicht. Das Lesekonto muss die Datei auch nach der Rotation öffnen können.
+
+Über SSH zuerst **Leserechte prüfen** wählen. Bei **Aus · Lesbar** lässt sich MQTT einschalten. Ein lokaler Client braucht die Quelle `mqtt` auch in seiner eigenen Freigabe. Für andere Broker den unten beschriebenen MQTT-Auditstrom verwenden. Die Docker-Ereignisse allein enthalten keine MQTT-Anmeldungen oder Topic-Zugriffe.
+
 ## MQTT mit Mosquitto
 
 Der Sammler liest die Protokolldatei des Brokers ab dem aktuellen Ende. Er meldet keine MQTT-Sitzung an und abonniert keine Topics. Geprüft wurde Mosquitto 2.0.22 mit Unix-Zeitstempeln. Das folgende Beispiel setzt die [Protokolloptionen von Mosquitto](https://mosquitto.org/man/mosquitto-conf-5.html) voraus. Bestehende Ziele und Einstellungen vor der Übernahme abgleichen.
