@@ -2264,6 +2264,9 @@ details[open] > .incidentLine svg {
   color: var(--blue);
   font-weight: 600;
 }
+.incidentLine .incidentGroup {
+  margin-top: 4px;
+}
 .incidentDelivery span {
   display: block;
   width: fit-content;
@@ -2287,6 +2290,9 @@ details[open] > .incidentLine svg {
 .incidentBody .actions {
   margin-top: 18px;
   gap: 6px 12px;
+}
+.incidentBody .incidentGroupHelp {
+  margin: 0 0 14px;
 }
 .incidentBody button {
   white-space: normal;

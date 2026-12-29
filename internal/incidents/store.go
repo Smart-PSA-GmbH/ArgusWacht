@@ -25,31 +25,32 @@ import (
 type Event struct {
 	// Only the local training reader needs this grouping key. It is
 	// removed before returning events to the web administration.
-	TrainingKey string    `json:"training_key,omitempty"`
-	Successful  bool      `json:"successful,omitempty"`
-	Analysis    *Analysis `json:"analysis,omitempty"`
-	Seq         int64     `json:"seq"`
-	ID          string    `json:"id"`
-	At          time.Time `json:"at"`
-	Host        string    `json:"host"`
-	Service     string    `json:"service"`
-	Action      string    `json:"action"`
-	Account     string    `json:"account"`
-	Linked      bool      `json:"linked,omitempty"`
-	Principal   string    `json:"-"`
-	IP          string    `json:"ip"`
-	Scope       string    `json:"scope"`
-	Result      string    `json:"result"`
-	Risk        string    `json:"risk"`
-	Rule        string    `json:"rule"`
-	Reason      string    `json:"reason"`
-	Route       string    `json:"route"`
-	Suppressed  bool      `json:"suppressed"`
-	LocalAlarm  string    `json:"local_alarm,omitempty"`
-	Alarm       string    `json:"alarm"`
-	Messenger   string    `json:"messenger"`
-	Feedback    *Feedback `json:"feedback,omitempty"`
-	Pattern     *Pattern  `json:"pattern,omitempty"`
+	TrainingKey string       `json:"training_key,omitempty"`
+	Successful  bool         `json:"successful,omitempty"`
+	Analysis    *Analysis    `json:"analysis,omitempty"`
+	Seq         int64        `json:"seq"`
+	ID          string       `json:"id"`
+	At          time.Time    `json:"at"`
+	Host        string       `json:"host"`
+	Service     string       `json:"service"`
+	Action      string       `json:"action"`
+	Account     string       `json:"account"`
+	Linked      bool         `json:"linked,omitempty"`
+	Principal   string       `json:"-"`
+	IP          string       `json:"ip"`
+	Scope       string       `json:"scope"`
+	Result      string       `json:"result"`
+	Risk        string       `json:"risk"`
+	Rule        string       `json:"rule"`
+	Reason      string       `json:"reason"`
+	Route       string       `json:"route"`
+	Suppressed  bool         `json:"suppressed"`
+	LocalAlarm  string       `json:"local_alarm,omitempty"`
+	Alarm       string       `json:"alarm"`
+	Messenger   string       `json:"messenger"`
+	Feedback    *Feedback    `json:"feedback,omitempty"`
+	Pattern     *Pattern     `json:"pattern,omitempty"`
+	Repetitions *Repetitions `json:"repetitions,omitempty"`
 }
 
 type Retention struct {
@@ -221,7 +222,8 @@ func addEvent(q interface {
 		key := sha256.Sum256([]byte(e.Principal))
 		actor = key[:]
 	}
-	e.Feedback = nil // Only an administrator can review an archived event.
+	e.Repetitions = nil // Calculated from the current archive on read.
+	e.Feedback = nil    // Only an administrator can review an archived event.
 	b, err := json.Marshal(e)
 	if err != nil {
 		return err
@@ -306,7 +308,8 @@ type Filter struct {
 	Level, Host, Account, Feedback string
 	Since, Until                   time.Time
 	Before                         int64
-	RelatedTo                      int64
+	RelatedTo, RepeatOf            int64
+	Compact                        bool
 	Limit                          int
 }
 type Page struct {
@@ -330,8 +333,27 @@ func (s *Store) List(ctx context.Context, f Filter) (Page, error) {
 	if f.Limit < 1 || f.Limit > 100 || f.Before < 0 || f.RelatedTo < 0 || len(f.Host) > 63 || len(f.Account) > 512 || (!f.Until.IsZero() && f.Since.After(f.Until)) {
 		return page, ErrFilter
 	}
-	query := `SELECT seq,data,alarm,messenger,coalesce(f.label,''),coalesce(f.revision,0),coalesce(f.updated_at,0)
- FROM events LEFT JOIN feedback f ON f.event_seq=events.seq WHERE 1=1`
+	if f.RepeatOf < 0 || f.Compact && (f.RepeatOf != 0 || f.Level != "" && f.Level != "incident" ||
+		f.Feedback != "" || !f.Since.IsZero() || !f.Until.IsZero() || f.RelatedTo != 0) {
+		return page, ErrFilter
+	}
+	query := `SELECT seq,data,alarm,messenger,coalesce(f.label,''),coalesce(f.revision,0),coalesce(f.updated_at,0)`
+	if f.Compact || f.RepeatOf > 0 {
+		query = withRepetitions + query
+	}
+	if f.Compact {
+		query += repetitionSummary
+	} else {
+		query += ",NULL"
+	}
+	query += ` FROM events LEFT JOIN feedback f ON f.event_seq=events.seq WHERE 1=1`
+	var args []any
+	if f.Compact {
+		query += omitRepetitions
+	} else if f.RepeatOf > 0 {
+		query += onlyRepetitions
+		args = append(args, f.RepeatOf, f.RepeatOf)
+	}
 	switch f.Level {
 	case "", "incident":
 		query += " AND level>0"
@@ -343,7 +365,6 @@ func (s *Store) List(ctx context.Context, f Filter) (Page, error) {
 	default:
 		return page, ErrFilter
 	}
-	var args []any
 	add := func(clause string, value any) { query += " AND " + clause; args = append(args, value) }
 	switch f.Feedback {
 	case "":
@@ -391,15 +412,23 @@ func (s *Store) List(ctx context.Context, f Filter) (Page, error) {
 			break
 		}
 		var e Event
-		var data []byte
+		var data, summary []byte
 		var seq, updated int64
 		var review Feedback
 		var alarm, messenger string
-		if err := rows.Scan(&seq, &data, &alarm, &messenger, &review.Label, &review.Revision, &updated); err != nil {
+		if err := rows.Scan(&seq, &data, &alarm, &messenger, &review.Label, &review.Revision, &updated, &summary); err != nil {
 			return Page{}, err
 		}
 		if err := json.Unmarshal(data, &e); err != nil {
 			return Page{}, err
+		}
+		e.Repetitions = nil
+		if summary != nil {
+			var totals [3]int64
+			if err := json.Unmarshal(summary, &totals); err != nil {
+				return Page{}, err
+			}
+			e.Repetitions = &Repetitions{Count: int(totals[0]), LastAt: time.UnixMilli(totals[1]).UTC(), FalsePositives: int(totals[2])}
 		}
 		e.TrainingKey = ""
 		e.Seq, e.Alarm, e.Messenger = seq, alarm, messenger

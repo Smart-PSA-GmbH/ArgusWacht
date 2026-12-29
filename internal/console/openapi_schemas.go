@@ -96,6 +96,8 @@ func oasType(t reflect.Type) oas {
 				schema["description"] = "queued bedeutet „Für App bereitgestellt“. Der Empfang auf einem Gerät bleibt offen. failed steht für eine fehlgeschlagene Bereitstellung, no_devices für ein fehlendes Alarmgerät. Ohne lokalen Status fehlt das Feld."
 			case t == reflect.TypeFor[incidents.Event]() && name == "pattern":
 				schema["description"] = "Zeitlicher Zusammenhang bei Eingang. Gleiche id verbindet zusammengehörige Hinweise. count umfasst alle Einzelereignisse einschließlich beider Phasen eines Docker-Aufrufs."
+			case t == reflect.TypeFor[incidents.Event]() && name == "repetitions":
+				schema["description"] = "Nur in der kompakten Übersicht. count zählt die zusätzlich gebündelten Wiederholungen, last_at nennt deren jüngste Ereigniszeit und false_positives zählt die darunter ausdrücklich als Fehlalarm bewerteten Einträge. Das Original behält seine eigene Bewertung."
 			case t == reflect.TypeFor[incidents.Pattern]() && name == "reason":
 				schema = oasEnum("pair", "recurring", "false_positive")
 				schema["description"] = "Versand gebündelt wegen zeitlich passender Docker-Phasen, eines regelmäßigen Musters oder einer zusätzlichen Fehlalarmbewertung."
@@ -135,6 +137,8 @@ func oasIncidentFilters() []oas {
 	level := oasEnum("incident", "critical", "all", "pending")
 	level["default"] = "incident"
 	add("level", "Warnungen und Alarme, nur kritische Ereignisse, alle Ereignisse oder offene Versandbelege.", level)
+	add("view", "compact bündelt passende Wiederholungen vor der Seitenauswahl beim ursprünglichen Hinweis. Nur für level=incident, optional mit host und account. Ohne view erscheinen alle Einzeleinträge.", oasEnum("compact"))
+	add("repeat_of", "Sequenznummer des Originals. Liefert den Hinweis samt gebündelten Wiederholungen einzeln. Ohne view verwenden.", oas{"type": "integer", "format": "int64", "minimum": 1})
 	add("feedback", "Nach manueller Bewertung oder noch unbewerteten Einträgen filtern.", oasEnum("unreviewed", "legitimate", "incident", "false_positive", "maintenance", "unclear"))
 	add("host", "Technischer Servername.", oas{"type": "string", "maxLength": 63})
 	add("account", "Konto des Ereignisses mit höchstens 512 Bytes.", oas{"type": "string", "maxLength": 512})

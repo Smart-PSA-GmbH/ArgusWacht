@@ -82,7 +82,7 @@ type attempt struct {
 	code                                           string
 	dispatch                                       string
 	modelChannels                                  channels
-	login                                          bool
+	login, loggedExit                              bool
 	session, process                               string
 	sudoFailures                                   int
 }
@@ -193,9 +193,9 @@ func (m *Monitor) Process(ctx context.Context, name string, e event.Record) erro
 		log = log.With("failed_attempts", d.failedAttempts)
 	}
 	if d.repeated {
-		if d.pattern != nil && d.pattern.Reason != "" {
-			log.Warn("Zusammenhängende Warnungen gebündelt", "suppressed", true, "pattern", d.pattern.ID, "count", d.pattern.Count)
-		} else {
+		// A bundled Messenger event is already in the archive and has a
+		// confirmed predecessor. Keep ordinary cooldowns and alarms visible.
+		if d.pattern == nil || d.pattern.Reason == "" || d.route != "messenger" || d.risk() != "medium" {
 			log.Warn("Wiederholung innerhalb der Sperrzeit", "suppressed", true)
 		}
 		return nil
@@ -204,7 +204,7 @@ func (m *Monitor) Process(ctx context.Context, name string, e event.Record) erro
 		if a := d.assessment; a != nil {
 			if a.Full {
 				log.Warn("Profilspeicher voll")
-			} else {
+			} else if !d.quietExit {
 				log.Info(a.Reasons[0])
 			}
 		} else {
@@ -305,6 +305,7 @@ type decision struct {
 	sshMatch            string
 	sudoFailures        int
 	warning, repeated   bool
+	quietExit           bool
 	failures            int
 	failedAttempts      int
 	directory           string

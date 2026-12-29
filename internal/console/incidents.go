@@ -27,6 +27,16 @@ func incidentFilter(q url.Values) (incidents.Filter, error) {
 		}
 		var err error
 		switch key {
+		case "view":
+			if v != "compact" {
+				return f, incidents.ErrFilter
+			}
+			f.Compact = true
+		case "repeat_of":
+			f.RepeatOf, err = strconv.ParseInt(v, 10, 64)
+			if f.RepeatOf < 1 {
+				return f, incidents.ErrFilter
+			}
 		case "level":
 			f.Level = v
 		case "feedback":

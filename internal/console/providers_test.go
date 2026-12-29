@@ -68,7 +68,7 @@ func TestProviderSettings(t *testing.T) {
 		t.Helper()
 		w := request(h, req(body))
 		var v provider.View
-		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &v) != nil || v.Revision != revision || v.Demo || len(v.Providers) != 10 || v.IntervalSeconds != 300 {
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &v) != nil || v.Revision != revision || v.Demo || len(v.Providers) != 11 || v.IntervalSeconds != 300 {
 			t.Fatalf("unexpected view %d %s", w.Code, w.Body.String())
 		}
 		for _, p := range v.Providers {

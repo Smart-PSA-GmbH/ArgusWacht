@@ -4,8 +4,10 @@
 package monitor
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
@@ -77,17 +79,22 @@ func TestRecurringWarningsAcrossPlatforms(t *testing.T) {
 				t.Fatal(err)
 			}
 			m = archivedMonitor(t, dir, hosts, settings)
+			var logs bytes.Buffer
+			m.log = slog.New(slog.NewJSONHandler(&logs, nil))
 			for _, sec := range []int{1800, 2100, 2400, 2700} {
 				got := cycle(sec)
 				if got.Pattern.Reason != "false_positive" || !got.Suppressed || got.Messenger != "" || got.Alarm != "" || got.Risk != "medium" || got.Route != "messenger" || len(warnings) != 4 {
 					t.Fatalf("lost review after restart %+v %+v", got, got.Pattern)
 				}
 			}
+			if logs.Len() != 0 {
+				t.Fatalf("bundled false positives filled the operational log: %s", logs.String())
+			}
 			if _, err := m.archive.SetFeedback(t.Context(), first.Seq, first.ID, "incident", 1); err != nil {
 				t.Fatal(err)
 			}
 			extra := emit(3000, "docker", "exec_create", scope)
-			if extra.Suppressed || len(warnings) != 5 {
+			if extra.Suppressed || len(warnings) != 5 || !bytes.Contains(logs.Bytes(), []byte(extra.ID)) {
 				t.Fatal("confirmed incident was bundled")
 			}
 			if _, err := m.archive.SetFeedback(t.Context(), first.Seq, first.ID, "false_positive", 2); err != nil {
@@ -143,6 +150,8 @@ func TestDockerPairWithCooldownAndFailure(t *testing.T) {
 			return nil
 		}}
 		m := archivedMonitor(t, t.TempDir(), policy.Hosts{h.Name: h}, cfg)
+		var logs bytes.Buffer
+		m.log = slog.New(slog.NewJSONHandler(&logs, nil))
 		now := time.Now().UTC().Add(-20 * time.Minute)
 		for i := range 23 {
 			for j, action := range []string{"exec_create", "exec_start", "exec_die"} {
@@ -160,6 +169,68 @@ func TestDockerPairWithCooldownAndFailure(t *testing.T) {
 		if !succeed && (calls != 6 || page.Pending != calls) {
 			t.Fatalf("unconfirmed deliveries changed: %d, pending %d", calls, page.Pending)
 		}
+		if succeed {
+			compact, err := m.archive.List(t.Context(), incidents.Filter{Compact: true})
+			if err != nil || len(compact.Items) != 1 || compact.Items[0].Repetitions == nil ||
+				compact.Items[0].Repetitions.Count != 45 || compact.Items[0].Messenger != "accepted" {
+				t.Fatalf("expected one warning with 45 repeats, got %d rows: %v", len(compact.Items), err)
+			}
+		}
+		// During warm-up two creates are still ordinary cooldowns. All
+		// later cycles and paired starts have a confirmed predecessor.
+		want := 3
+		if !succeed {
+			want = 46
+			if bytes.Count(logs.Bytes(), []byte(`"level":"ERROR"`)) != calls {
+				t.Fatal("delivery errors hidden")
+			}
+		}
+		if bytes.Count(logs.Bytes(), []byte(`"risk":"medium"`)) != want ||
+			bytes.Count(logs.Bytes(), []byte(`"action":"exec_die"`)) != 1 {
+			t.Fatalf("unexpected operational log for success=%t:\n%s", succeed, logs.String())
+		}
+	}
+}
+
+func TestRoutineExitLogRequiresArchiveAndSameContainer(t *testing.T) {
+	h := policy.Host{Name: "edge", Platform: "windows", Collectors: []string{"docker"}, Detection: "adaptive"}
+	hosts := policy.Hosts{h.Name: h}
+	cfg := &fakeSettings{}
+	m := archivedMonitor(t, t.TempDir(), hosts, cfg)
+	var logs bytes.Buffer
+	m.log = slog.New(slog.NewJSONHandler(&logs, nil))
+	base := time.Now().UTC().Add(-time.Hour)
+	i := 0
+	emit := func(minutes int, scope, action string) {
+		t.Helper()
+		i++
+		emitArchived(t, m, h.Name, event.Record{ID: fmt.Sprint(i), Service: "docker", Action: action,
+			Scope: scope, Success: true, Time: base.Add(time.Duration(minutes) * time.Minute)})
+	}
+	emit(0, "portal", "exec_die")
+	emit(1, "api", "exec_die")
+	emit(14, "portal", "exec_die")
+	emit(15, "portal", "exec_die")
+	emit(16, "portal", "die")
+	emit(16, "portal", "die")
+	h.Instance++
+	hosts[h.Name] = h
+	emit(17, "portal", "exec_die")
+	emit(18, "portal", "exec_die")
+	page, err := m.archive.List(t.Context(), incidents.Filter{Level: "all"})
+	if err != nil || len(page.Items) != 8 || bytes.Count(logs.Bytes(), []byte(`"action":"exec_die"`)) != 4 ||
+		bytes.Count(logs.Bytes(), []byte(`"action":"die"`)) != 2 {
+		t.Fatalf("unexpected exit logs for %d archive rows: %v\n%s", len(page.Items), err, logs.String())
+	}
+	logs.Reset()
+	m, err = New(hosts, m.log, "", cfg, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	emit(19, "portal", "exec_die")
+	emit(20, "portal", "exec_die")
+	if bytes.Count(logs.Bytes(), []byte(`"action":"exec_die"`)) != 2 {
+		t.Fatal("lost exit without archive")
 	}
 }
 

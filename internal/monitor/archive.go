@@ -302,6 +302,20 @@ func (m *Monitor) record(h policy.Host, e event.Record, id string, r, display po
 	if d.learning != nil {
 		applied := m.store.Assess(h, e, r, *d.learning)
 		d.assessment.Full = applied.Full
+		// Only sample routine exec exits after durable storage. The bounded
+		// per-host history is reset on a new host generation. A quiet exit
+		// never renews the window or changes any notification decision.
+		if e.Service == "docker" && e.Action == "exec_die" && item.Risk == "low" &&
+			d.code == "" && !applied.Full && item.Reason == behavior.LearningReason {
+			d.quietExit = slices.ContainsFunc(list[:len(list)-1], func(prev attempt) bool {
+				if !prev.loggedExit || prev.scope != e.Scope {
+					return false
+				}
+				age := e.Time.Sub(prev.when)
+				return age >= 0 && age < 15*time.Minute
+			})
+			list[len(list)-1].loggedExit = !d.quietExit
+		}
 	}
 	return d, nil
 }

@@ -653,9 +653,10 @@
         </article>
         <article class="card" id="incidentResults" hidden>
           <div class="heading">
-            <h2 data-icon="shield" id="incidentHeading" tabindex="-1">Einträge</h2>
+            <h2 data-icon="shield" id="incidentHeading" tabindex="-1"><span id="incidentHeadingText">Einträge</span></h2>
+            <button type="button" class="textAction" id="incidentBack" hidden>Zurück zur Übersicht</button>
             <span class="minor" id="incidentUpdated"></span>
-            <label id="incidentView" hidden>
+            <label id="incidentView">
               <input type="checkbox" class="switch" id="incidentIndividual" role="switch" aria-controls="incidentRows" autocomplete="off" />
               Einzelereignisse anzeigen
             </label>

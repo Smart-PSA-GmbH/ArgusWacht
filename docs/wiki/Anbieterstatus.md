@@ -48,9 +48,15 @@ Der Störungsstand wird vor dem Versand gespeichert, um Wiederholungen nach Neus
 
 Die Statusseite von GroupAlarm ist selbst eine optionale Quelle. Eine Meldung dort sperrt keinen Versand. Im [Backup-Betrieb](GroupAlarm.md#versandweg-wählen) zählt das Ergebnis des jeweiligen Versandversuchs. Fehlt ein benötigter Flow oder bleibt die Annahme aus, stellt die Zentrale die Meldung einmal für die gekoppelten Geräte bereit.
 
+## FloriaX einschalten
+
+Legt unter **Anbieterstatus → FloriaX** die Regeln fest und aktiviert **Abfrage**. Die Abfrage ist anfangs ausgeschaltet. Die Zentrale liest den öffentlichen Status alle fünf Minuten. Eine Platzhalterseite, HTTP 404 oder ein veralteter Bericht ergeben **Unbekannt**. In diesem Fall verschickt die Zentrale keine Störungsmeldung oder Entwarnung.
+
+FloriaX prüft Web-App, API, MQTT und den veröffentlichten Zustand der GroupAlarm-API und der Flows. Bei Alarmverarbeitung, Push, Datenbank und mobilen Apps stammen die Meldungen vom FloriaX-Team. Eine Leistungseinschränkung oder ein Teilausfall erscheint als **Eingeschränkt**, ein Ausfall als **Ausfall gemeldet**. Wenn ihr auch die separate GroupAlarm-Quelle einschaltet, können beide Statusseiten dieselbe Störung melden.
+
 ## Geprüfte öffentliche Quellen
 
-Stand der Recherche am 23. Dezember 2026. Für neun Anbieter sind zehn Statusseiten einzeln auswählbar. Jede verlinkte JSON-Schnittstelle ließ sich bei der Prüfung ohne Anmeldung auslesen. Die Tabelle beschreibt den Umfang des jeweiligen öffentlichen Berichts. Sie ist keine laufende Betriebsanzeige.
+Die FloriaX-Schnittstelle ließ sich am 29. Dezember 2026 ohne Anmeldung auslesen, die übrigen zehn Quellen am 23. Dezember 2026. Die Tabelle beschreibt den Umfang des jeweiligen öffentlichen Berichts. Sie ist keine laufende Betriebsanzeige.
 
 | Öffentliche Statusseite | Was sich damit beurteilen lässt | Datenquelle |
 | --- | --- | --- |
@@ -64,6 +70,7 @@ Stand der Recherche am 23. Dezember 2026. Für neun Anbieter sind zehn Statussei
 | [AlarmPunkt](https://status.alarmpunkt.de/) | Portal, Alarmannahme, Push-Relay und Chat. ArgusWacht prüft jeweils den neuesten Messwert. | [Komponenten](https://status.alarmpunkt.de/api/status-page/alarmpunkt) und [Messwerte](https://status.alarmpunkt.de/api/status-page/heartbeat/alarmpunkt) |
 | [ConvoyPlan](https://web.convoyplan.de/status) | Gehostete Instanz für Marschverbandsplanung mit Anmeldung, Konvoidaten, Routen, Live-Tracking, Verkehr und Wetter. Selbst betriebene Installationen separat prüfen. | [Öffentliche API](https://web.convoyplan.de/api/status/public) |
 | [collact](https://status.collact.ch/) | Schweizer Plattform für Einsatzplanung und Einsatzführung, etwa bei den [Feuerwehren Basel-Landschaft](https://epla-fw-bl.ch/). | [Instatus v3](https://api.instatus.com/status/status.collact.ch/v3/summary.json) |
+| [FloriaX](https://status.floriax.de/) | Web-App, API, MQTT und GroupAlarm mit automatischen Prüfungen. Für die übrigen Komponenten werden Störungen und Wartungen redaktionell gemeldet. | [Öffentliche Zusammenfassung](https://status.floriax.de/api/summary) |
 
 Die Regeln werten den Gesamtstatus pro Seite aus. Komponentennamen erscheinen als Zusatzinformation, soweit der Anbieter sie bereitstellt. Eine einzelne Region lässt sich derzeit nicht auswählen. Zwei aktivierte Seiten können deshalb dasselbe Grundproblem getrennt melden.
 

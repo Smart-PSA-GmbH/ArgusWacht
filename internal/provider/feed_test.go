@@ -37,6 +37,7 @@ func TestCatalog(t *testing.T) {
 		"alarmpunkt":                "https://status.alarmpunkt.de/api/status-page/alarmpunkt",
 		"collact":                   "https://api.instatus.com/status/status.collact.ch/v3/summary.json",
 		"convoyplan":                "https://web.convoyplan.de/api/status/public",
+		"floriax":                   "https://status.floriax.de/api/summary",
 	}
 	client := newClient()
 	if client.Timeout != 10*time.Second {
@@ -49,6 +50,8 @@ func TestCatalog(t *testing.T) {
 			}
 			delete(expected, src.id)
 			switch src.path {
+			case floriaXFeed:
+				return response("application/json", floriaXSummary(time.Now(), "operational", "unreported")), nil
 			case instatus:
 				return response("application/json", fmt.Sprintf(`{"page":{"url":%q,"status":"UP"}}`, src.base)), nil
 			case fireplanFeed:

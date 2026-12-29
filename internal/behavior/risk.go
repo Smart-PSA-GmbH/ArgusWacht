@@ -44,6 +44,7 @@ func (a *Assessment) flag(code, reason string) {
 
 const (
 	BruteForceCode = "brute_force"
+	LearningReason = "Lernphase, keine weiteren Auffälligkeiten"
 	SequenceReason = "Ungewöhnliche Ereignisfolge im lokalen Modell"
 	SSHKeyReason   = "SSH-Anmeldung mit Benutzerschlüssel"
 	webLoginHint   = "Anmeldung nach auffälligen Webanfragen von derselben IP-Adresse innerhalb von zehn Minuten. Geteilte Adresse möglich"
@@ -279,7 +280,7 @@ func (a *Assessment) evaluate(h policy.Host, e event.Record, r policy.Result, p 
 		case a.Learned:
 			a.Reasons = []string{"Bestätigtes lokales Verhaltensmuster"}
 		case b.elapsed(now) < learningDays:
-			a.Reasons = []string{"Lernphase, keine weiteren Auffälligkeiten"}
+			a.Reasons = []string{LearningReason}
 		default:
 			a.Reasons = []string{"Keine weiteren Auffälligkeiten"}
 		}

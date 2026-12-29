@@ -204,3 +204,59 @@ func TestIncidentAPIFieldsAndErrors(t *testing.T) {
 		t.Fatal("database failure was hidden or disclosed internal error")
 	}
 }
+
+func TestIncidentCompactViewAndDrillDown(t *testing.T) {
+	s := incidentArchive(t)
+	h := incidentHandler(t, s, false)
+	at := time.Now().UTC().Truncate(time.Second)
+	for i, action := range []string{"exec_create", "exec_start", "exec_create", "exec_start"} {
+		e := incidents.Event{
+			ID: "docker-" + strconv.Itoa(i), At: at.Add(time.Duration(i/2) * time.Minute),
+			Host: "gateway", Service: "docker", Action: action, Scope: "portal", Rule: "container_review",
+			Result: "adaptive", Risk: "medium", Route: "messenger",
+		}
+		pattern, err := s.Recognize(e, "private-match-context", true, 5*time.Minute)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.Pattern = pattern
+		e.Suppressed = i != 0
+		if i == 0 {
+			e.Messenger = "accepted"
+		}
+		if err := s.Add(e, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.SetFeedback(t.Context(), 7, "docker-1", "false_positive", 0); err != nil {
+		t.Fatal(err)
+	}
+	get := func(query string) incidents.Page {
+		t.Helper()
+		w := request(h, incidentGet(query))
+		var page incidents.Page
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &page) != nil || strings.Contains(w.Body.String(), "private-match-context") {
+			t.Fatalf("invalid response for %q: %d", query, w.Code)
+		}
+		return page
+	}
+	page := get("level=incident&view=compact&limit=2")
+	if len(page.Items) != 2 || page.Items[0].ID != "docker-0" || page.Items[1].ID != "recent" || page.Next != 5 ||
+		page.Pending != 2 || page.Items[0].Feedback != nil {
+		t.Fatalf("unexpected page %+v", page)
+	}
+	if group := page.Items[0].Repetitions; group == nil || group.Count != 3 || group.FalsePositives != 1 || !group.LastAt.Equal(at.Add(time.Minute)) {
+		t.Fatalf("unexpected summary %+v", group)
+	}
+	for _, query := range []string{"level=incident&repeat_of=6", "level=incident&limit=4"} {
+		p := get(query)
+		if len(p.Items) != 4 || p.Items[3].ID != "docker-0" || p.Items[2].Feedback == nil || p.Items[3].Repetitions != nil {
+			t.Fatalf("unexpected raw page %+v", p)
+		}
+	}
+	for _, query := range []string{"view=unknown", "view=compact&view=compact", "view=compact&feedback=false_positive", "view=compact&level=all", "view=compact&repeat_of=6", "view=compact&related_to=6", "view=compact&since=2026-01-02T10:00:00Z", "repeat_of=0", "repeat_of=bad", "repeat_of=-1"} {
+		if w := request(h, incidentGet(query)); w.Code != 400 {
+			t.Errorf("invalid query %q returned %d", query, w.Code)
+		}
+	}
+}

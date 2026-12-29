@@ -47,6 +47,7 @@ var catalog = [...]source{
 	{"alarmpunkt", "AlarmPunkt", "Portal, Alarmannahme, Push-Relay und Chat", "https://status.alarmpunkt.de", alarmPunktFeed},
 	{"collact", "collact", "Schweiz · Gesamtstatus für digitale Einsatzplanung und Einsatzführung", "https://status.collact.ch", instatus},
 	{"convoyplan", "ConvoyPlan", "Gehostete Marschverbandsplanung, Routen und Live-Tracking", "https://web.convoyplan.de", convoyPlan},
+	{"floriax", "FloriaX", "Web-App, API, MQTT, GroupAlarm und gemeldete Störungen weiterer FloriaX-Dienste", "https://status.floriax.de", floriaXFeed},
 }
 
 var errFeed = errors.New("Anbieterstatus nicht abrufbar")
@@ -253,6 +254,8 @@ func (f *field) UnmarshalJSON(raw []byte) error {
 func parse(src source, data []byte) (report, error) {
 	var r report
 	switch src.path {
+	case floriaXFeed:
+		return floriaXReport(data, time.Now())
 	case convoyPlan:
 		return parseConvoyPlan(data)
 	case fireplanFeed:
