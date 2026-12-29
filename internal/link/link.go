@@ -42,6 +42,7 @@ type HealthHandler func(ctx context.Context, host, source, status string, at tim
 
 const heartbeatInterval = 30 * time.Second
 const lostAfter = 3 * heartbeatInterval
+const dockerMQTTHeader = "X-ArgusWacht-Docker-MQTT"
 
 type origin struct{ host, source string }
 
@@ -325,6 +326,10 @@ type Registry interface {
 	Collector(string, []byte) (policy.Host, bool)
 }
 
+type dockerMQTTReporter interface {
+	ReportCollectorDockerMQTT(name string, der []byte) bool
+}
+
 // Handler derives the machine identity exclusively from a verified client certificate.
 func Handler(ctx context.Context, hosts Registry, process Process, log *slog.Logger, statusPath string, health ...HealthHandler) (http.Handler, func(string, string)) {
 	return HandlerWithHost(ctx, hosts, process, log, statusPath, nil, health...)
@@ -395,6 +400,13 @@ func HandlerWithHost(ctx context.Context, hosts Registry, process Process, log *
 				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
+			// A positive hint is independent of whether the event log is readable.
+			// Ignore absent or malformed hints without disrupting the heartbeat.
+			if source == "docker" && h.Platform == "linux" && slices.Equal(r.Header.Values(dockerMQTTHeader), []string{"1"}) {
+				if reporter, ok := hosts.(dockerMQTTReporter); ok && ctx.Err() == nil && inputEnabled(hosts, h, source) {
+					reporter.ReportCollectorDockerMQTT(name, cert.Raw)
+				}
+			}
 			observe(h, cert.Raw, source, "")
 		case "event":
 			limit := int64(8192)
@@ -437,11 +449,12 @@ func HandlerWithHost(ctx context.Context, hosts Registry, process Process, log *
 }
 
 type Client struct {
-	http         *http.Client
-	base         string
-	webSource    string
-	webStart     int
-	serviceProbe func(context.Context) ([]string, error)
+	http            *http.Client
+	base            string
+	webSource       string
+	webStart        int
+	serviceProbe    func(context.Context) ([]string, error)
+	dockerMQTTProbe func(context.Context) (running, known bool)
 }
 
 func NewClient(addr, platform, source string, config *tls.Config) (*Client, error) {
@@ -462,6 +475,9 @@ func NewClient(addr, platform, source string, config *tls.Config) (*Client, erro
 	}}
 	if source == "native" {
 		client.serviceProbe = services.Local
+	}
+	if source == "docker" && platform == "linux" {
+		client.dockerMQTTProbe = services.LocalDockerMQTT
 	}
 	if event.IsWeb(source) {
 		client.webSource = source
@@ -494,6 +510,13 @@ func (c *Client) postJSON(ctx context.Context, action string, data []byte) (bool
 	req.Header.Set("Content-Type", "application/json")
 	if c.webSource != "" {
 		req.Header.Set(webStartHeader+c.webSource, strconv.Itoa(c.webStart))
+	}
+	if c.dockerMQTTProbe != nil && (action == "heartbeat" || action == "unavailable") {
+		probe, cancel := context.WithTimeout(ctx, time.Second)
+		if running, known := c.dockerMQTTProbe(probe); running && known && probe.Err() == nil {
+			req.Header.Set(dockerMQTTHeader, "1")
+		}
+		cancel()
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {

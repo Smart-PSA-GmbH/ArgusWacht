@@ -49,6 +49,15 @@ var messengerTemplate []byte
 //go:embed arguswacht-docker-events.service
 var dockerUnit []byte
 
+//go:embed ssh-account.sh
+var sshAccountTemplate string
+
+//go:embed ssh-logs.sh
+var sshLogsTemplate string
+
+//go:embed ssh-docker.sh
+var sshDockerTemplate string
+
 // Logs accepts one complete slog.JSONHandler record per Write.
 type Logs struct {
 	mu          sync.Mutex
@@ -194,6 +203,7 @@ func readPatch(raw []byte) *control.Patch {
 }
 
 type Learning struct {
+	DockerRotation []byte
 	Users          *users.Store
 	RetirePassword func() error
 	AI             *localai.Manager
@@ -542,6 +552,19 @@ func HandlerWithLearning(serverCA []byte, cfg *control.Control, logs *Logs, stat
 		switch r.URL.Path {
 		case "/", "/app.css", "/app.js":
 			files.ServeHTTP(w, r)
+		case "/ssh-setup.json":
+			if cfg.View().Demo {
+				reject(w, 404, "Die Demo richtet keine SSH-Konten ein.")
+				return
+			}
+			// No credentials or host data leave the form to build the preview.
+			rotation := strings.ReplaceAll(strings.TrimSpace(string(learning.DockerRotation)), "root arguswacht-logs", "root @ACCOUNT@")
+			var checks, docker string
+			if strings.Contains(rotation, "create 0640 root @ACCOUNT@") {
+				checks, docker, _ = strings.Cut(sshDockerTemplate, "# Install after account creation\n")
+				docker = strings.NewReplacer("@UNIT@", strings.TrimSpace(string(dockerUnit)), "@ROTATION@", rotation).Replace(docker)
+			}
+			reply(w, 200, map[string]string{"account": sshAccountTemplate, "logs": sshLogsTemplate, "docker": docker, "checks": checks})
 		case "/downloads/arguswacht-docker-events.service", "/downloads/smart-psa-docker-events.service":
 			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 			w.Header().Set("Content-Disposition", `attachment; filename="arguswacht-docker-events.service"`)
