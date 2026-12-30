@@ -170,6 +170,9 @@ func (m *Monitor) processWeb(ctx context.Context, h policy.Host, e event.Record,
 		return err
 	}
 	log := m.log.With("host", h.Name, "service", e.Service, "rule", d.code, "route", d.route, "event_id", id, "time_utc", e.Time.UTC(), "scope", e.Scope)
+	if d.origin.IPCountry != "" {
+		log = log.With("ip_country", d.origin.IPCountry, "ip_country_edition", d.origin.IPCountryEdition)
+	}
 	if d.warning {
 		log.Warn(d.reason, "risk", "medium")
 	} else {
@@ -202,6 +205,9 @@ func (m *Monitor) recordWeb(h policy.Host, e event.Record, id string, setting po
 		d.code, d.route, d.reason = e.Action, setting.Route, policy.RuleTitle(e.Action)
 		d.warning = setting.Threshold > 0
 		if d.warning {
+			// Only enrich a threshold finding. Never retain a web visitor's
+			// address or prefix, or create a case for a routine page view.
+			d.origin = incidents.LocateIP(e.IP)
 			d.reason = fmt.Sprintf("%s · %d Treffer in einer Kalenderminute (Schwelle %d)", d.reason, count, threshold)
 		}
 		if m.archive != nil {
@@ -215,13 +221,16 @@ func (m *Monitor) recordWeb(h policy.Host, e event.Record, id string, setting po
 				item := incidents.Event{
 					ID: id, Host: h.Name, Service: e.Service, Scope: e.Scope, At: e.Time.UTC(),
 					Action: e.Action, Rule: d.code, Route: d.route, Reason: d.reason,
-					Result: string(policy.WebObservation), Risk: "low",
+					Result: string(policy.WebObservation), Risk: "low", IPOrigin: d.origin,
 				}
 				if d.warning {
 					item.Risk = "medium"
 					// Web thresholds apply per site. Keep this display-only
 					// comparison independent of the short-lived peer key.
 					context := fmt.Sprintf("web/%s/%d/%d", target, source.start, threshold)
+					if d.origin.IPCountry != "" {
+						context += "/" + d.origin.IPCountry
+					}
 					pattern, err := m.archive.Recognize(item, context, false, 0)
 					if err != nil {
 						m.log.Warn("Mustervergleich für Webmeldungen nicht verfügbar")

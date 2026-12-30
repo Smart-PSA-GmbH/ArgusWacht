@@ -68,6 +68,42 @@ func incidentGet(query string) *http.Request {
 	return r
 }
 
+func TestIncidentIPAttributionPreservesHistoricalDecisions(t *testing.T) {
+	store := incidentArchive(t)
+	for id, origin := range map[string]incidents.IPOrigin{
+		"legacy":   {},
+		"then":     {IPCountry: "DE", IPCountryEdition: "2025-01-01"},
+		"unmapped": {IPCountryEdition: "2025-01-01"},
+	} {
+		e := incidents.Event{ID: id, Host: "gateway", IP: "31.151.1.1", At: time.Now(), Service: "ssh", Action: "login",
+			Risk: "critical", Rule: "brute_force", Analysis: &incidents.Analysis{Score: 90}, IPOrigin: origin}
+		if err := store.Add(e, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h := incidentHandler(t, store, false)
+	w := request(h, incidentGet("host=gateway&level=critical"))
+	var p incidents.Page
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &p) != nil || len(p.Items) != 3 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	for _, e := range p.Items {
+		if e.Analysis.Score != 90 || e.Rule != "brute_force" || !e.IPPublic || e.IPASN != 33915 || e.IPNetwork == "" || e.IPPrefix == "" || e.IPNetworkEdition == "" {
+			t.Fatalf("changed decision or missing local network: %+v", e)
+		}
+		switch e.ID {
+		case "legacy":
+			if !e.IPCountryCurrent || e.IPCountry != "NL" || e.IPCountryEdition == "" {
+				t.Fatal(e)
+			}
+		case "then", "unmapped":
+			if e.IPCountryCurrent || e.IPCountryEdition != "2025-01-01" || (e.ID == "then" && e.IPCountry != "DE") || (e.ID == "unmapped" && e.IPCountry != "") {
+				t.Fatal(e)
+			}
+		}
+	}
+}
+
 func TestIncidentAPIAccess(t *testing.T) {
 	h := incidentHandler(t, incidentArchive(t), false)
 	for _, tc := range []struct {

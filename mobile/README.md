@@ -16,6 +16,8 @@ Die App verbindet sich direkt per HTTPS mit der angegebenen Zentrale. Der Hostna
 
 Der persönliche Zugang gilt bis zu 30 Tage. Der Schlüsselbund unter iOS und ein eigener Schlüssel im Android Keystore schützen den Zugang auf dem Gerät. Die App speichert die abgerufenen Berichte nicht dauerhaft. Bei einem Verbindungsfehler bleibt die Anmeldung erhalten. Bei Ablauf oder einer Widerrufsantwort der Zentrale löscht die App den lokalen Zugang.
 
+Unter **Vorfälle** zeigen die Details bei verfügbarer Zuordnung die Quell-IP, das Länderkürzel und den Netzbetreiber. Die App erhält diese Angaben von der Zentrale. Bei älteren Vorfällen kennzeichnet sie die nachträgliche Zuordnung. Das angezeigte Land beschreibt die IP-Adresse und kann vom Aufenthaltsort der Person abweichen.
+
 ## Lokalen Alarmempfang einrichten
 
 **Vor dem Server-Update zuerst die App auf allen Geräten aktualisieren.** Ältere Apps können das neue Meldungsformat nicht verarbeiten. Nach der Umstellung den [Empfang auf jedem Gerät testen](#mitteilungen-testen).

@@ -1,0 +1,26 @@
+ArgusWacht – lokale Länderzuordnung von IP-Adressen
+
+country.gz basiert auf „user-country“ aus sapics/ip-location-db, Stand
+25. Dezember 2026. Die Quelldaten stehen unter der Open Data Commons
+Public Domain Dedication and License v1.0 (PDDL-1.0). Die Lizenz des
+ArgusWacht-Programmcodes gilt für den Code zur Verarbeitung der Daten.
+
+Für die lokale Suche sind die Adressbereiche spaltenweise komprimiert.
+Lücken und Länderkennungen außerhalb von ISO 3166-1 alpha-2 ergeben
+keine Zuordnung. Der Datenstand beschreibt eine Schätzung für eine
+IP-Adresse. Der Standort einer Person lässt sich daraus nicht ableiten.
+
+SHA-256 der Quelldateien aus dem Release „latest“, abgeglichen mit
+den Dateien aus dem Release „checksum“ des Datenanbieters
+
+eaab696097a240191a6d2b2104c23da120abc8d54951412a3518b8e852574e5e  user-country-ipv4.csv
+c48c758af87a55998c23375bc554dc8fdc4cc9469daabdc440d3d72d183e954f  user-country-ipv6.csv
+
+Für die Reproduktion im Ordner internal/ipcountry die lokal geprüften
+Quelldateien derselben Ausgabe verwenden und mit Go 1.26 ausführen
+
+go run generate.go 2026-12-25 user-country-ipv4.csv user-country-ipv6.csv
+
+Bei einer Aktualisierung Datum und Prüfsummen hier sowie Edition in
+country.go anpassen. Mit go test . die eingebetteten Daten prüfen.
+Nur die aufbereitete Datei country.gz wird eingebettet.

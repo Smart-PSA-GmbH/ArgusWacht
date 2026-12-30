@@ -2332,6 +2332,15 @@ details[open] > .incidentLine svg {
   color: var(--blue);
   font-weight: 600;
 }
+.incidentLine .ipForeign {
+  color: #885619;
+  font-weight: 600;
+}
+.ipOrigin .minor {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+}
 .incidentLine .incidentGroup {
   margin-top: 4px;
 }

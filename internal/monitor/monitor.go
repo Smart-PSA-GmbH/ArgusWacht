@@ -174,6 +174,9 @@ func (m *Monitor) Process(ctx context.Context, name string, e event.Record) erro
 	if err != nil {
 		return err
 	}
+	if d.origin.IPCountryEdition != "" {
+		log = log.With("ip_public", true, "ip_country", d.origin.IPCountry, "ip_country_edition", d.origin.IPCountryEdition)
+	}
 	if d.code != "" {
 		log = log.With("rule", d.code, "route", d.route)
 	}
@@ -188,6 +191,8 @@ func (m *Monitor) Process(ctx context.Context, name string, e event.Record) erro
 		if h.Adaptive() {
 			log = log.With("directory", d.directory, "learned", a.Learned)
 		}
+	} else if d.foreignSource() {
+		log = log.With("risk", d.risk())
 	}
 	if d.failedAttempts > 0 {
 		log = log.With("failed_attempts", d.failedAttempts)
@@ -290,6 +295,7 @@ func description(e event.Record) string {
 }
 
 type decision struct {
+	origin              incidents.IPOrigin
 	pattern             *incidents.Pattern
 	predictions         predictions
 	labels              []string
@@ -315,11 +321,12 @@ type decision struct {
 type loginSeries struct {
 	failures                     int
 	warned, alarmed, recentAlarm bool
+	foreignWarned                bool
 }
 
 // Count one local series, independent of cross-host identity mappings.
 // The bounded history already separates servers and generations.
-func loginFailures(history []attempt, current attempt, alarmRoute, warningRoute string) loginSeries {
+func loginFailures(history []attempt, current attempt, delivery deliveryPolicy) loginSeries {
 	const window = 10 * time.Minute
 	matches := func(a attempt) bool {
 		age := current.when.Sub(a.when)
@@ -334,6 +341,9 @@ func loginFailures(history []attempt, current attempt, alarmRoute, warningRoute 
 		}
 	}
 	var series loginSeries
+	alarmRoute := delivery.key(behavior.BruteForceCode)
+	warningRoute := delivery.key("repeated_login_failures")
+	foreignRoute := delivery.key("foreign_ip")
 	for i, a := range history {
 		if a.result != policy.Failed || !matches(a) {
 			continue
@@ -347,6 +357,8 @@ func loginFailures(history []attempt, current attempt, alarmRoute, warningRoute 
 		series.failures++
 		if current.when.Sub(a.when) < window {
 			switch a.code {
+			case "foreign_ip":
+				series.foreignWarned = series.foreignWarned || a.dispatch == foreignRoute
 			case "repeated_login_failures":
 				series.warned = series.warned || a.dispatch == warningRoute
 			case behavior.BruteForceCode:
@@ -385,11 +397,14 @@ func (m *Monitor) decide(h policy.Host, e event.Record, id string, r policy.Resu
 		m.remember(h.Name, list, current, d, delivery.key(d.code))
 		return d
 	}
+	d.origin = incidents.LocateIP(e.IP)
 	var context behavior.Context
+	context.ForeignIP = d.origin.Foreign()
 	context.AlarmAt = rules.Get(behavior.BruteForceCode).Threshold
 	context.WarningAt = rules.Get("repeated_login_failures").Threshold
+	var series loginSeries
 	if current.login {
-		series := loginFailures(list, current, delivery.key(behavior.BruteForceCode), delivery.key("repeated_login_failures"))
+		series = loginFailures(list, current, delivery)
 		ip, _ := netip.ParseAddr(current.ip)
 		identified := strings.TrimSpace(user) != "" && ip.IsValid() && !ip.IsUnspecified()
 		if r == policy.Failed {
@@ -513,6 +528,21 @@ func (m *Monitor) decide(h policy.Host, e event.Record, id string, r policy.Resu
 			d.code, d.reason, d.warning = string(r), r.Text(), true
 		}
 	}
+	// A foreign source warrants review even during learning. Keep the
+	// existing rule and delivery channels whenever another finding applies.
+	if d.foreignSource() {
+		if d.code == "" {
+			d.code, d.warning = "foreign_ip", true
+			d.reason = policy.RuleTitle(d.code)
+			if d.failedAttempts > 0 {
+				d.reason = "Fehlanmeldung mit Quell-IP außerhalb Deutschlands"
+				d.repeated = d.repeated || series.foreignWarned
+			}
+		}
+		if a := d.assessment; a != nil && a.Risk == "low" {
+			a.Risk, a.Code, a.Reasons = "medium", d.code, []string{d.reason}
+		}
+	}
 	d.route = rules.Get(d.code).Route
 	key := delivery.key(d.code)
 	// Login series handle their own suppression, including the subsequent success.
@@ -521,6 +551,12 @@ func (m *Monitor) decide(h policy.Host, e event.Record, id string, r policy.Resu
 	}
 	m.remember(h.Name, list, current, d, key)
 	return d
+}
+
+// Ban and release records describe a protection system acting on a target
+// address, not a new connection from that address.
+func (d decision) foreignSource() bool {
+	return d.origin.Foreign() && d.code != string(policy.Block) && d.code != string(policy.Release)
 }
 
 func (m *Monitor) remember(host string, list []attempt, current attempt, d decision, key string) {

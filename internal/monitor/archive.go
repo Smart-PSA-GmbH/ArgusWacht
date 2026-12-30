@@ -211,7 +211,7 @@ func (m *Monitor) record(h policy.Host, e event.Record, id string, r, display po
 	a := list[len(list)-1]
 	item := incidents.Event{
 		ID: id, At: e.Time.UTC(), Host: h.Name, Service: e.Service, Action: e.Action,
-		Account: e.User, IP: e.IP, Scope: e.Scope, Result: string(display), Risk: d.risk(),
+		Account: e.User, IP: e.IP, IPOrigin: d.origin, Scope: e.Scope, Result: string(display), Risk: d.risk(),
 		Rule: d.code, Reason: d.reason, Route: d.route, Suppressed: d.repeated,
 	}
 	// Use precisely the identity resolved at ingestion. Unlinked local

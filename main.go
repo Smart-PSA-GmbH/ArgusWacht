@@ -171,7 +171,7 @@ type installedServer struct {
 func serviceLogger(out io.Writer, logs *console.Logs) *slog.Logger {
 	options := &slog.HandlerOptions{ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
 		switch a.Key {
-		case "account", "ip", "client_id", "device", "ssh_key", "scope", "payload":
+		case "account", "ip", "ip_public", "ip_country", "ip_country_edition", "client_id", "device", "ssh_key", "scope", "payload":
 			return slog.Attr{}
 		}
 		return a

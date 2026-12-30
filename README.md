@@ -34,6 +34,8 @@ Den [Docker-Sammler auf Linux-Clients](docs/wiki/Installation.md#docker-sammler-
 
 **Direktzugriff über SSH ohne Client** braucht eigene Leserechte auf dem Zielserver. Die Zentrale führt die Abfragen ohne `sudo` aus. Prüft den Zugriff auf das [Systemjournal unter Ubuntu](docs/wiki/SSH.md#systemjournal-unter-ubuntu), den [Docker-Export mit Logrotation](docs/wiki/Dienste.md#docker-mit-einem-lesekonto) und die [Nginx-Protokolle](docs/wiki/Dienste.md#nginx-leserechte-unter-ubuntu) jeweils für die gewünschten Quellen.
 
+Unter **Sicherheitsvorfälle** zeigt die Zentrale die [Herkunft der Quell-IP](docs/wiki/Sicherheitsvorfaelle.md#herkunft-der-quell-ip). Land, Netzbetreiber und Netzblock werden lokal ermittelt. Ein Zugriff aus einem Netz außerhalb Deutschlands erhält mindestens die Stufe **Mittel**. Der zusätzliche Hinweis bleibt standardmäßig lokal.
+
 ## Lokal ausprobieren
 
 Im Projektverzeichnis mit Go ab 1.26.0 starten und [http://127.0.0.1:8787](http://127.0.0.1:8787/) öffnen.

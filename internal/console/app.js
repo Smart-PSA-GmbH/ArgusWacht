@@ -1278,6 +1278,36 @@ function kind(entry) {
 }
 const riskLabels = { low: 'Gering', medium: 'Mittel', high: 'Hoch', critical: 'Kritisch' };
 const directoryLabels = { active: 'Aktiv', disabled: 'Deaktiviert', unknown: 'Unbekannt' };
+const countryNames = Intl.DisplayNames && new Intl.DisplayNames('de', { type: 'region' });
+function ipCountry(item) {
+  const code = item.ip_country;
+  if (typeof code !== 'string' || !/^[A-Z]{2}$/.test(code)) return '';
+  const name = countryNames?.of(code) || code;
+  return code === 'DE' ? name : name + ' · Ausland';
+}
+function ipDataDate(edition) {
+  const date = /^(\d{4})-(\d{2})-(\d{2})$/.exec(edition);
+  return date ? date[3] + '.' + date[2] + '.' + date[1] : edition;
+}
+function addIPFacts(facts, item) {
+  const country = ipCountry(item);
+  const asn = Number.isSafeInteger(item.ip_asn) && item.ip_asn > 0 ? 'AS' + item.ip_asn : '';
+  const network = item.ip && [item.ip_network, asn, item.ip_prefix && 'Netzblock ' + item.ip_prefix].filter(Boolean).join(' · ');
+  if (!country && !network && !item.ip_public) return;
+  const origin = node('dd', 'ipOrigin', country || 'Land unbekannt');
+  if (item.ip_country_edition) origin.append(node('span', 'minor', 'Datenstand ' + ipDataDate(item.ip_country_edition)));
+  if (item.ip_country_current)
+    origin.append(node('span', 'minor', 'Nachträglich zugeordnet. Die ursprüngliche Bewertung bleibt erhalten.'));
+  if (country)
+    origin.append(node('span', 'minor', 'Die Zuordnung zum Netz kann vom Standort der Person abweichen.'));
+  facts.append(node('dt', '', 'IP-Herkunft'), origin);
+  if (network) {
+    const net = node('dd', 'ipOrigin', network);
+    const edition = item.ip_network_edition ? ' vom ' + ipDataDate(item.ip_network_edition) : '';
+    net.append(node('span', 'minor', 'Aktueller lokaler Datenbestand' + edition + '. Zum Ereigniszeitpunkt kann das Netz abgewichen sein.'));
+    facts.append(node('dt', '', 'Netz'), net);
+  }
+}
 function fact(key, value) {
   switch (key) {
     case 'host':
@@ -1358,6 +1388,11 @@ function show(entry) {
     revision: 'Revision',
   };
   for (const [k, v] of Object.entries(labels)) {
+    if (k === 'ip') {
+      if (entry.ip) facts.append(node('dt', '', v), node('dd', '', entry.ip));
+      addIPFacts(facts, entry);
+      continue;
+    }
     if (entry[k] == null || entry[k] === '' || entry[k]?.length === 0) continue;
     const key = entry.service === 'provider' && (k === 'result' || k === 'action') ? 'status' : k;
     facts.append(node('dt', '', v), node('dd', '', k === 'service' ? service(entry[k]) : fact(key, entry[k])));
@@ -1409,7 +1444,7 @@ function notices(entries, level) {
       node(
         'small',
         '',
-        [serverLabel(e.host) || 'Zentrale', service(e.service || e.source), e.account, e.ip].filter(Boolean).join(' · '),
+        [serverLabel(e.host) || 'Zentrale', service(e.service || e.source), e.account, e.ip, ipCountry(e)].filter(Boolean).join(' · '),
       ),
     );
     row.append(sig, description, node('time', '', formatTime(e.time_utc || e.time)));
@@ -1431,7 +1466,7 @@ function logs() {
   const results = entries.filter(
     (e) =>
       (cat === 'all' || kind(e)[0] === cat) &&
-      (!q || [...Object.values(e), serverLabel(e.host), service(e.service), kind(e)[1]].join(' ').toLowerCase().includes(q)),
+      (!q || [...Object.values(e), serverLabel(e.host), service(e.service), kind(e)[1], ipCountry(e)].join(' ').toLowerCase().includes(q)),
   );
   const list = page === 'overview' ? results.slice(0, 7) : results;
   const rows = $('rows');
@@ -5084,6 +5119,8 @@ function updateIncidentRow(row, item, individual = false) {
   const web = webSources.includes(item.service);
   identity.append(node('strong', '', hostLabel || '–'), node('small', '', web ? item.scope || 'Webserver' : item.account || 'Ohne Konto'));
   if (item.ip) identity.append(node('small', '', item.ip));
+  const country = ipCountry(item);
+  if (country) identity.append(node('small', item.ip_country === 'DE' ? '' : 'ipForeign', country));
   const risk = node('span');
   risk.append(incidentRisk(item));
   if (item.analysis) risk.append(node('small', '', item.analysis.score + ' / 100'));
@@ -5106,9 +5143,10 @@ function updateIncidentRow(row, item, individual = false) {
   }
   row.querySelector('summary').replaceChildren(stamp, risk, identity, detail, incidentDelivery(item), icon('next'));
   const facts = row.querySelector('dl');
-  facts.replaceChildren();
+  facts.replaceChildren(node('dt', '', 'Ereigniszeit'), node('dd', '', new Date(item.at).toLocaleString('de-DE')));
+  if (item.ip) facts.append(node('dt', '', 'Quelladresse'), node('dd', '', item.ip));
+  addIPFacts(facts, item);
   for (const [label, value] of [
-    ['Ereigniszeit', new Date(item.at).toLocaleString('de-DE')], ['Quelladresse', item.ip],
     ['Server-ID', hostLabel !== item.host && item.host],
     [web ? 'Website' : 'Bereich', item.scope], ['Ergebnis', web && item.result === 'web_observation' ? incidentResults.web_observation : fact('status', item.result)], ['Regelcode', item.rule],
     ['Begründung', item.reason], ['Versandweg nach Regel', fact('route', item.route)],
@@ -5163,7 +5201,7 @@ async function loadIncidentHistory(row) {
       time.dateTime = item.at;
       time.title = new Date(item.at).toLocaleString('de-DE');
       line.append(time, incidentRisk(item), node('span', '', [entry.linked && serverLabel(item.host), entry.linked && item.account,
-        service(item.service), webSources.includes(item.service) ? item.scope : fact('status', item.action), item.ip].filter(Boolean).join(' · ')),
+        service(item.service), webSources.includes(item.service) ? item.scope : fact('status', item.action), item.ip, ipCountry(item)].filter(Boolean).join(' · ')),
         node('span', '', (current ? 'Auswahl · ' : '') + incidentTitle(item)));
       list.append(line);
     }

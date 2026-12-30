@@ -102,6 +102,10 @@ func (p deliveryPolicy) applyCooldown(d *decision, current *attempt, history []a
 		if age < 0 || age >= p.cooldown {
 			continue
 		}
+		// A rejected attempt must never silence the following successful access.
+		if d.code == "foreign_ip" && (a.result == policy.Failed) != (current.result == policy.Failed) {
+			continue
+		}
 		model &^= a.modelChannels
 		if a.dispatch == key && a.code == d.code {
 			primary = 0
