@@ -51,6 +51,14 @@ type Event struct {
 	Feedback    *Feedback    `json:"feedback,omitempty"`
 	Pattern     *Pattern     `json:"pattern,omitempty"`
 	Repetitions *Repetitions `json:"repetitions,omitempty"`
+
+	IPOrigin
+	IPPublic         bool   `json:"ip_public,omitempty"`
+	IPCountryCurrent bool   `json:"ip_country_current,omitempty"`
+	IPASN            uint32 `json:"ip_asn,omitempty"`
+	IPNetwork        string `json:"ip_network,omitempty"`
+	IPPrefix         string `json:"ip_prefix,omitempty"`
+	IPNetworkEdition string `json:"ip_network_edition,omitempty"`
 }
 
 type Retention struct {
@@ -431,6 +439,7 @@ func (s *Store) List(ctx context.Context, f Filter) (Page, error) {
 			e.Repetitions = &Repetitions{Count: int(totals[0]), LastAt: time.UnixMilli(totals[1]).UTC(), FalsePositives: int(totals[2])}
 		}
 		e.TrainingKey = ""
+		e.sourceDetails()
 		e.Seq, e.Alarm, e.Messenger = seq, alarm, messenger
 		e.Feedback = nil
 		if review.Revision > 0 {

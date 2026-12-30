@@ -143,6 +143,12 @@ func TestOpenAPINotificationContract(t *testing.T) {
 	items := schemas["Incidents"].(oas)["properties"].(oas)["items"].(oas)
 	event := items["anyOf"].([]oas)[0]["items"].(oas)
 	checkEnum(event, "local_alarm", false, "queued", "failed", "no_devices")
+	for _, name := range []string{"ip_country", "ip_country_edition", "ip_country_current", "ip_public", "ip_asn", "ip_network", "ip_prefix", "ip_network_edition"} {
+		property, _ := event["properties"].(oas)[name].(oas)
+		if property["description"] == nil || slices.Contains(event["required"].([]string), name) {
+			t.Errorf("missing or required IP metadata %s", name)
+		}
+	}
 }
 
 func TestOpenAPIAppAlarmContract(t *testing.T) {

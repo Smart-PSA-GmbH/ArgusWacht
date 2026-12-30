@@ -177,6 +177,12 @@ class CentralReport {
         for (final event in events) {
           final risk = event.field('risk');
           final score = event.object('analysis')['score'];
+          final country = event.field('ip_country', '');
+          final network = [
+            event.field('ip_network', ''),
+            if (event['ip_asn'] is int) 'AS${event['ip_asn']}',
+            event.field('ip_prefix', ''),
+          ].where((part) => part.isNotEmpty).join(' · ');
           final preview = [
             [
               event.field('host'),
@@ -186,6 +192,14 @@ class CentralReport {
           ].where((field) => field.isNotEmpty && field != '–').join('\n');
           final details = [
             if (score is num) '$score von 100 Risikopunkten',
+            if (event.field('ip', '').isNotEmpty) 'Quell-IP · ${event['ip']}',
+            if (RegExp(r'^[A-Z]{2}$').hasMatch(country))
+              country == 'DE'
+                  ? 'IP-Land · Deutschland'
+                  : 'IP-Land · $country · Ausland',
+            if (event['ip_country_current'] == true)
+              'Nachträgliche Zuordnung ohne Neubewertung',
+            if (network.isNotEmpty) 'Aktuelles Netz · $network',
             if (event['suppressed'] == true) 'Wiederholung unterdrückt',
           ];
           const receipts = {

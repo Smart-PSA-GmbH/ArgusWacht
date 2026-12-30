@@ -169,6 +169,9 @@ func (d decision) analysis(risk string) *incidents.Analysis {
 	default:
 		add("Geringe Risikostufe", 0)
 	}
+	if d.foreignSource() {
+		add("Quell-IP außerhalb Deutschlands ("+d.origin.IPCountry+")", 10)
+	}
 	if n := max(d.failedAttempts, d.failures); n > 0 {
 		add(fmt.Sprintf("Fehlanmeldungen im Regelkontext (%d)", n), min(n, 10))
 	}

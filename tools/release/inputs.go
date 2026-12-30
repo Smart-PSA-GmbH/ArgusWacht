@@ -52,6 +52,13 @@ func thirdParty() ([]byte, map[string]string, error) {
 		}
 	}
 	var text bytes.Buffer
+	for _, path := range []string{"internal/ipcountry/NOTICE.txt", "internal/ipasn/NOTICE.txt"} {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return nil, nil, err
+		}
+		fmt.Fprintf(&text, "===== %s =====\n\n%s\n\n", path, data)
+	}
 	dirs["Go "+runtime.Version()] = runtime.GOROOT()
 	var names []string
 	for key := range dirs {

@@ -14,6 +14,10 @@ Unter [Benachrichtigung](GroupAlarm.md#versandweg-wählen) bestimmt ihr, wohin d
 
 Für wiederkehrende mittlere Messenger-Hinweise kann die Zentrale den Versand bündeln. Unter [Wiederkehrende Warnungen](Sicherheitsvorfaelle.md#wiederkehrende-warnungen) erfahrt ihr, wann eine Erinnerung kommt und wie sich eine Bewertung als Fehlalarm auswirkt.
 
+**Anmeldungen → Quell-IP außerhalb Deutschlands** steht zunächst auf **Nur protokollieren**. Die Regel `foreign_ip` erzeugt bei einem ansonsten unauffälligen Zugriff aus dem Ausland einen Verdachtsfall. Das gilt auch in der Lernphase und bei manuellen Freigaben. Die Zentrale übernimmt diesen Zugriff nicht als normales Verhalten. Die [Herkunft der Quell-IP](Sicherheitsvorfaelle.md#herkunft-der-quell-ip) fließt mit bis zu zehn Punkten in den Risikowert ein.
+
+Wenn ihr den Versand aktiviert, meldet die Zentrale die erste passende Fehlanmeldung einer Serie. Weitere Auslandshinweise derselben Serie werden für zehn Minuten zusammengefasst. Eine erfolgreiche Anmeldung beendet die Serie. Eine bereits greifende Regel, etwa **Wiederholte Fehlanmeldungen** oder **Brute-Force-Verdacht**, behält ihren eigenen Versandweg. Die Herkunft löst dann keine zusätzliche Nachricht aus.
+
 Die Risikobewertung bleibt von der Auswahl unabhängig. Die App behandelt nur als **Kritisch** eingestufte Ereignisse als kritische Alarme. Bei mehreren Befunden bestimmt die Hauptregel den Versand. Ein freigegebener Modellhinweis kann im adaptiven Modus einen weiteren Versandweg ergänzen. Das gilt auch im manuellen Modus für eine sonst erlaubte SSH-Anmeldung mit Benutzerschlüssel.
 
 ## Wenn das Modell zusätzlich eine ungewöhnliche Ereignisfolge erkennt

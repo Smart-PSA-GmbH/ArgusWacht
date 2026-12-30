@@ -35,6 +35,8 @@ RUN apt-get update \
     && chmod 0700 /var/lib/arguswacht
 COPY --from=build --chmod=0555 /out/arguswacht /usr/local/bin/arguswacht
 COPY --chmod=0444 LICENSE docs/licenses/go-qrcode.txt docs/licenses/purego.txt /usr/share/licenses/arguswacht/
+COPY --chmod=0444 internal/ipcountry/NOTICE.txt /usr/share/licenses/arguswacht/ipcountry.txt
+COPY --chmod=0444 internal/ipasn/NOTICE.txt /usr/share/licenses/arguswacht/ipasn.txt
 
 WORKDIR /var/lib/arguswacht
 USER 10001:10001
