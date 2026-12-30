@@ -1,0 +1,42 @@
+ArgusWacht – lokale Zuordnung autonomer Systeme
+
+Die Datei network.gz enthält eine aufbereitete Kopie des Datensatzes
+origin-asn von sapics/ip-location-db, Stand 25. Dezember 2026.
+https://github.com/sapics/ip-location-db#asn
+
+Für die Daten gilt die Open Data Commons Public Domain Dedication and
+License 1.0 (PDDL). https://opendatacommons.org/licenses/pddl/1-0/
+Der Go-Code des Generators und der Suche steht unter der MIT-Lizenz.
+
+ArgusWacht speichert die sortierten CIDR-Bereiche kompakt und führt gleiche
+AS-Nummern in einem Verzeichnis zusammen. Steuer- und Formatzeichen in
+Namen werden durch Leerzeichen ersetzt. Der angezeigte Netzblock stammt
+aus diesem Datenbestand und kann mehrere geroutete Präfixe zusammenfassen.
+Die AS-Zuordnung kann sich seit dem Ereignis geändert haben. Sie gibt
+keinen verlässlichen Aufschluss über die Person hinter einem Zugriff.
+
+SHA-256 der geprüften Quelldateien
+
+0c5f443aaeaa1e278d575a8176809e3ec4a164004bf27a3522b9298d087d2a6e  origin-asn-ipv4-cidr.csv
+c8c95bd2f8bcce426522eae78f2b47270d16ac44f7aa251b8e7e4dd6f92b454c  origin-asn-ipv6-cidr.csv
+
+Aktualisierung
+
+1. Beide CSV-Dateien und die zugehörigen SHA-256-Dateien aus demselben
+   Datenstand lokal ablegen. Die Veröffentlichung wird regelmäßig ersetzt.
+   Für eine exakte Wiederholung die geprüften Originaldateien aufbewahren.
+
+   https://github.com/sapics/ip-location-db/releases/download/latest/origin-asn-ipv4-cidr.csv
+   https://github.com/sapics/ip-location-db/releases/download/latest/origin-asn-ipv6-cidr.csv
+   https://github.com/sapics/ip-location-db/releases/download/checksum/origin-asn-ipv4-cidr.csv.sha256
+   https://github.com/sapics/ip-location-db/releases/download/checksum/origin-asn-ipv6-cidr.csv.sha256
+
+2. Im Verzeichnis internal/ipasn beide Dateipfade übergeben. Der Generator
+   prüft die gleichnamigen .sha256-Dateien, die Reihenfolge der Bereiche
+   und die Präfixlängen. Dieser Stand wurde mit Go 1.26.4 erzeugt.
+
+   go run generate.go /pfad/origin-asn-ipv4-cidr.csv /pfad/origin-asn-ipv6-cidr.csv
+
+3. Edition in lookup.go sowie Datum und Prüfsummen in diesem Hinweis
+   aktualisieren. Bei geänderten Zuordnungen die Testfälle mit den CSV-Dateien
+   abgleichen und anschließend go test -race . ausführen.

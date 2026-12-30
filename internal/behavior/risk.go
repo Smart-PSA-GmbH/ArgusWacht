@@ -21,6 +21,7 @@ type Context struct {
 	WarningAt, AlarmAt int
 	Directory          string
 	AfterBan           bool
+	ForeignIP          bool
 	WebBeforeLogin     bool
 	Unusual            bool
 	ModelConflict      bool
@@ -118,7 +119,7 @@ func (s *Store) assess(h policy.Host, e event.Record, r policy.Result, ctx Conte
 		a.Reasons = append(a.Reasons, "Zeitstempel außerhalb des Lernfensters")
 		return a
 	}
-	if !learn {
+	if !learn || ctx.ForeignIP {
 		return a
 	}
 	if exact == nil {

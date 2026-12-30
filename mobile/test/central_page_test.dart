@@ -134,6 +134,9 @@ class _Api extends CentralApi {
           {
             'host': 'werk-1',
             'reason': 'Mehrere Fehlversuche',
+            'ip_country': 'NL',
+            'ip_asn': 64500,
+            'ip_network': 'Beispielnetz',
             'analysis': {'score': 95},
             'risk': 'critical',
           },
@@ -355,6 +358,8 @@ void main() {
     expect(find.textContaining('95 von 100 Risikopunkten'), findsNothing);
     await _press(tester, 'Mehrere Fehlversuche');
     expect(find.textContaining('95 von 100 Risikopunkten'), findsOneWidget);
+    expect(find.textContaining('IP-Land · NL · Ausland'), findsOneWidget);
+    expect(find.textContaining('Beispielnetz · AS64500'), findsOneWidget);
     await _press(tester, 'Mehr');
     expect(find.text('schicht · Nur lesen'), findsOneWidget);
     expect(find.text('Abmelden'), findsOneWidget);

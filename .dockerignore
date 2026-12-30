@@ -15,6 +15,10 @@
 !internal/gpu/kernel/event_forward.cl
 !internal/serverupdate/server.pub
 !internal/updates/client.pub
+!internal/ipcountry/country.gz
+!internal/ipcountry/NOTICE.txt
+!internal/ipasn/network.gz
+!internal/ipasn/NOTICE.txt
 !*.go
 !internal/**/*.go
 **/*_test.go
@@ -29,6 +33,12 @@
 !internal/console/groupalarm-flow.json
 !internal/console/groupalarm-messenger-flow.json
 !internal/console/arguswacht-docker-events.service
+!internal/console/apidoc/index.html
+!internal/console/apidoc/portal.css
+!internal/console/apidoc/portal.js
+!internal/console/ssh-account.sh
+!internal/console/ssh-logs.sh
+!internal/console/ssh-docker.sh
 !examples/policy.json
 !examples/transformer/model.json
 !examples/transformer/train.txt
@@ -37,6 +47,8 @@
 !examples/register-service.ps1
 !examples/register-server-macos.sh
 !examples/register-service.sh
+!examples/setup-meshstick.sh
+!examples/70-arguswacht-meshstick.rules
 !examples/arguswacht.service
 !examples/setup-docker-export.sh
 !examples/arguswacht-docker-logrotate

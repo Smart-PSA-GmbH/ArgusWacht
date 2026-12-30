@@ -175,6 +175,10 @@ var ruleCatalog = map[string]Rule{
 		Group: "Selbstüberwachung", Title: "Überwachungsquelle wieder erreichbar", DefaultRoute: "local",
 		Description: "Nach einem Ausfall meldet sich die Quelle wieder. Der erste reguläre Kontakt nach dem Einschalten löst keine Meldung aus.",
 	},
+	"foreign_ip": {
+		Group: "Anmeldungen", Title: "Quell-IP außerhalb Deutschlands", DefaultRoute: "local",
+		Description: "Eine öffentliche Quell-IP ist einem anderen Land zugeordnet. Der Verdacht erhöht den Risikowert um bis zu 10 Punkte. Greift bereits eine andere Regel, bleibt deren Versandweg erhalten.",
+	},
 	"repeated_login_failures": {
 		Group: "Anmeldungen", Title: "Wiederholte Fehlanmeldungen", DefaultRoute: "messenger", DefaultThreshold: 3, Min: 1, Max: 99,
 		Description: "Mehrere Anmeldungen am selben Dienst scheitern innerhalb von zehn Minuten.",

@@ -25,11 +25,24 @@ Der Zähler für offene Vorgänge zählt jeden Eintrag einmal, auch wenn beide G
 
 Die Zentrale gleicht Belege in `state/alerts` beim Start und täglich ab. Sie übernimmt auch offene Belege früherer Versionen. Bei bestätigter HTTP-Annahme kann die Administration den zugehörigen Beleg von `.pending.json` in `.accepted.json` umbenennen. Zuerst den Kanal und die Vorgangs-ID abgleichen. Einen Beleg niemals als angenommen markieren, solange die Annahme ungeklärt ist. Allein durch den Neustart wird kein alter Versand ausgelöst.
 
+## Herkunft der Quell-IP
+
+Bei öffentlichen Quelladressen zeigt die Liste das geschätzte Land. Öffne den Eintrag für die **IP-Herkunft**, den Datenstand und, soweit bekannt, den Netzbetreiber, die Nummer des autonomen Systems (AS) und den Netzblock. Mehrere geroutete Netze können im selben Datenbankblock liegen. VPN, Mobilfunk und vorgeschaltete Server können dazu führen, dass der angezeigte Anschluss in einem anderen Land liegt als die Person.
+
+Die Zentrale schlägt IPv4- und IPv6-Adressen in zwei mitgelieferten Tabellen nach. Sie sendet dafür keine IP-Adressen an Dritte und nimmt keinen Kontakt mit der Gegenstelle auf. Die Tabellen stammen aus `user-country` und `origin-asn` von sapics/ip-location-db. Sie werden mit dem Programm ausgeliefert. Der angezeigte Stand gilt bis zu einem Update mit neueren Daten.
+
+- Bei neuen Ereignissen bleibt das für die Bewertung verwendete Land einschließlich Datenstand gespeichert. Bei älteren Vorfällen mit gespeicherter IP kennzeichnet ArgusWacht die nachträgliche Zuordnung. Punktzahl und Versand bleiben unverändert.
+- Der Netzbetreiber und der Netzblock werden beim Öffnen des Archivs nachgeschlagen. Für Nginx und Apache bleibt die Quelladresse aus dem Archiv. Bei auffälligen Anfragen mit Quelladresse ergänzt die Zentrale das Land erst beim Erreichen der Webregel.
+- Bei privaten, reservierten oder unbekannten Adressen entfällt der Zuschlag. Für Meldungen über eine IP-Sperre oder deren Aufhebung zeigt die Zentrale die Zuordnung an, ohne einen neuen Zugriff zu zählen.
+
+Unter **Alarmregeln → Anmeldungen → Quell-IP außerhalb Deutschlands** kannst du den Versandweg für eigenständige Auslandsverdachtsfälle ändern. Die [Alarmregeln](Alarmregeln.md) für Fehlanmeldungen und Brute Force gelten weiter.
+
 ## Risikowert und manuelle Bewertung
 
 Unter **Sicherheitsvorfälle** stehen Quell-IP, Risikostufe und Punkte direkt beim Eintrag. Der Wert von 0 bis 100 hilft beim Sortieren nach Dringlichkeit. Er sagt nichts darüber aus, mit welcher Wahrscheinlichkeit ein Angriff vorliegt. Für die Benachrichtigung zählt weiterhin die auslösende [Alarmregel](Alarmregeln.md).
 
 - Die Regelentscheidung setzt den Grundwert auf 0, 30, 60 oder 80 Punkte für geringes, mittleres, hohes oder kritisches Risiko.
+- Ein Zugriff mit einer Quell-IP außerhalb Deutschlands erreicht mindestens **Mittel** und erhält zehn zusätzliche Punkte bis zur Obergrenze der Stufe. Ein sonst unauffälliger Zugriff erhält so 40 Punkte. Bei zehn fehlgeschlagenen Anmeldungen mit Brute-Force-Verdacht ergeben sich 80 Grundpunkte, zehn Punkte für die Herkunft und zehn für die Fehlversuche, zusammen 100. Für eine erfolgreiche Anmeldung gibt es gesonderte Befunde.
 - Fehlanmeldungen und fehlgeschlagene sudo-Versuche im jeweiligen Regelkontext zählen je einen weiteren Punkt, bis zu zehn je Serie. Ein Erfolg nach Brute-Force-Verdacht zählt fünf weitere Punkte.
 - Jedes für Hinweise aktive Modell, das die aktuelle Aktion als selten einstuft, trägt fünf Punkte bei. Im Beobachtungsmodus bleibt die Modellbewertung ohne Einfluss auf die Punkte. Die Summe bleibt innerhalb der von den Regeln festgelegten Stufe. Die Obergrenzen liegen bei 29, 59, 79 und 100 Punkten. Die Detailansicht zeigt die angerechneten Beiträge.
 - Frühere Einträge behalten ihre ursprüngliche Bewertung. Die Zentrale berechnet für sie keine nachträglichen Modellwerte.

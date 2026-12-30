@@ -91,6 +91,25 @@ func oasType(t reflect.Type) oas {
 			switch {
 			case t == reflect.TypeFor[policy.Rule]() && (name == "route" || name == "default_route"):
 				schema = oasRoute()
+			case t == reflect.TypeFor[incidents.IPOrigin]() && name == "ip_country":
+				schema["description"] = "Lokal geschätztes Land der Quell-IP (ISO 3166-1 alpha-2). Fehlt bei unbekannter Herkunft. Kein Standortnachweis."
+				schema["pattern"] = "^[A-Z]{2}$"
+			case t == reflect.TypeFor[incidents.IPOrigin]() && name == "ip_country_edition":
+				schema["description"] = "Stand der lokalen Ländertabelle. Bei älteren Ereignissen gilt ip_country_current."
+				schema["format"] = "date"
+			case t == reflect.TypeFor[incidents.Event]() && name == "ip_country_current":
+				schema["description"] = "Das Land wurde beim Lesen nachträglich ermittelt. Die ursprüngliche Risikobewertung bleibt erhalten."
+			case t == reflect.TypeFor[incidents.Event]() && name == "ip_public":
+				schema["description"] = "Die gespeicherte Quelladresse ist für die lokale Herkunftssuche geeignet."
+			case t == reflect.TypeFor[incidents.Event]() && name == "ip_asn":
+				schema["description"] = "Nummer des autonomen Systems gemäß aktuellem lokalen Datenbestand."
+			case t == reflect.TypeFor[incidents.Event]() && name == "ip_network":
+				schema["description"] = "Netzbetreiber laut lokaler ASN-Tabelle."
+			case t == reflect.TypeFor[incidents.Event]() && name == "ip_prefix":
+				schema["description"] = "Netzblock der lokalen ASN-Tabelle in CIDR-Schreibweise. Kann vom gerouteten Präfix abweichen."
+			case t == reflect.TypeFor[incidents.Event]() && name == "ip_network_edition":
+				schema["description"] = "Datenstand für die angezeigte Netzzuteilung."
+				schema["format"] = "date"
 			case t == reflect.TypeFor[incidents.Event]() && name == "local_alarm":
 				schema = oasEnum("queued", "failed", "no_devices")
 				schema["description"] = "queued bedeutet „Für App bereitgestellt“. Der Empfang auf einem Gerät bleibt offen. failed steht für eine fehlgeschlagene Bereitstellung, no_devices für ein fehlendes Alarmgerät. Ohne lokalen Status fehlt das Feld."
